@@ -1,0 +1,59 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Testing & Coverage
+coverage/
+
+# Production builds
+dist/
+build/
+release/
+**/release/
+**/*.exe
+**/*.dll
+**/*.bin
+
+# Environment Variables & Secrets
+.env
+.env.*
+!.env.example
+*.env
+**/.env
+**/.env.*
+!**/.env.example
+server/.env
+server/.env.local
+server/config/google_drive_credentials.json
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+*.log
+
+# Editor & OS files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Database dumps and large binaries (if any)
+server/uploads/*
+!server/uploads/.gitkeep
+server/*.sql
+server/backups/*
+!server/backups/.htaccess
+!server/backups/.gitkeep
+
+
+server/config/google_drive_token_cache.json
+*token_cache*.json
+
+server/error_log
+
+# Secret Backups
+*-secrets-backup.zip
+cca-env-secrets-backup.zip
+*.secret.*

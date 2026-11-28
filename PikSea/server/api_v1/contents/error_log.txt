@@ -1,0 +1,38 @@
+2026-07-22 15:37:34 - Duplicate entry 'eco-friendly' for key 'slug'
+2026-07-22 15:38:09 - Duplicate entry 'eco-friendly' for key 'slug'
+2026-07-27 11:13:12 - Upload Limit Reached: আপনার এই সপ্তাহের আপলোড লিমিট শেষ! আগামী শনিবার আবার রিনিউ হবে।
+2026-07-27 11:13:14 - Upload Limit Reached: আপনার এই সপ্তাহের আপলোড লিমিট শেষ! আগামী শনিবার আবার রিনিউ হবে।
+2026-07-28 17:39:09 - Upload Limit Reached: You have exhausted your weekly upload limit! It will renew next Saturday.
+2026-07-28 17:39:58 - Upload Limit Reached: You have exhausted your weekly upload limit! It will renew next Saturday.
+2026-07-28 17:40:43 - Upload Limit Reached: You have exhausted your weekly upload limit! It will renew next Saturday.
+2026-08-02 13:21:28 - Main file folder-এ save করা যায়নি।
+2026-08-02 13:22:59 - Main file folder-এ save করা যায়নি।
+2026-09-13 11:42:17 - Title, category and content type required.
+2026-09-13 11:42:26 - Call to undefined function imagecreatefrompng()
+2026-09-13 11:42:35 - Call to undefined function imagecreatefrompng()
+2026-09-13 11:42:36 - Call to undefined function imagecreatefrompng()
+2026-09-13 11:43:14 - Call to undefined function imagecreatefromjpeg()
+2026-09-30 13:10:09 - The number of elements in the type definition string must match the number of bind variables
+2026-09-30 13:15:47 - Main file must be EPS, SVG, AI, PSD, ZIP or Video (MP4/MOV/WEBM).
+2026-09-30 14:01:20 - At least a main file or preview file is required.
+2026-10-01 11:37:39 - Content folder rename করা যায়নি (temp → 3)।
+2026-10-01 11:37:51 - Content folder rename করা যায়নি (temp → 5)।
+2026-10-01 11:37:56 - Content folder rename করা যায়নি (temp → 6)।
+2026-10-01 11:38:00 - Content folder rename করা যায়নি (temp → 7)।
+2026-10-01 11:38:04 - Content folder rename করা যায়নি (temp → 8)।
+2026-10-01 11:38:10 - Content folder rename করা যায়নি (temp → 9)।
+2026-10-01 11:38:15 - Content folder rename করা যায়নি (temp → 10)।
+2026-10-01 11:38:18 - Content folder rename করা যায়নি (temp → 11)।
+2026-10-01 11:38:44 - Content folder rename করা যায়নি (temp → 12)।
+2026-10-03 12:07:44 - Content folder rename করা যায়নি (temp → 13)।
+2026-10-03 12:07:47 - Content folder rename করা যায়নি (temp → 14)।
+2026-10-03 12:07:52 - Content folder rename করা যায়নি (temp → 15)।
+2026-10-03 12:07:56 - Content folder rename করা যায়নি (temp → 16)।
+2026-10-03 12:08:00 - Content folder rename করা যায়নি (temp → 17)।
+2026-10-03 12:08:09 - Content folder rename করা যায়নি (temp → 18)।
+2026-10-03 12:08:13 - Content folder rename করা যায়নি (temp → 19)।
+2026-10-03 12:08:21 - Content folder rename করা যায়নি (temp → 20)।
+2026-10-03 12:08:27 - Content folder rename করা যায়নি (temp → 21)।
+2026-10-03 12:08:32 - Content folder rename করা যায়নি (temp → 22)।
+2026-10-03 12:08:47 - Content folder rename করা যায়নি (temp → 23)।
+2026-10-03 12:08:53 - Content folder rename করা যায়নি (temp → 24)।

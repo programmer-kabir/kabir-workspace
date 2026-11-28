@@ -1,0 +1,38 @@
+# Dependencies
+node_modules/
+*/node_modules/
+
+# Production build outputs
+dist/
+build/
+*/dist/
+
+# Test artifacts
+test-results/
+playwright-report/
+*/test-results/
+*/playwright-report/
+
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# Databases & Runtime Data
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+
+# Logs
+*.log
+npm-debug.log*
+
+# Binaries
+bin/
+*/bin/
+*.exe
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

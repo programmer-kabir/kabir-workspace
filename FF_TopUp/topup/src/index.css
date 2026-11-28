@@ -1,0 +1,56 @@
+@import "tailwindcss";
+@import "./modals.css";
+
+/* Base Typography & Background */
+html, body {
+  font-family: 'Hind Siliguri', 'Outfit', sans-serif;
+  background-color: #f8fafc;
+  color: #0f172a;
+}
+
+/* App Container (Expanded Modern Wide Layout) */
+.app-container {
+  width: 100%;
+  max-width: 1560px;
+  margin-left: auto;
+  margin-right: auto;
+  padding-left: 1rem;
+  padding-right: 1rem;
+}
+
+@media (min-width: 640px) {
+  .app-container {
+    padding-left: 1.5rem;
+    padding-right: 1.5rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .app-container {
+    padding-left: 2.5rem;
+    padding-right: 2.5rem;
+  }
+}
+
+@media (min-width: 1440px) {
+  .app-container {
+    padding-left: 3rem;
+    padding-right: 3rem;
+  }
+}
+
+/* Notice Ticker Marquee Animation */
+@keyframes marquee {
+  0% { transform: translateX(100%); }
+  100% { transform: translateX(-100%); }
+}
+
+.notice-scroller {
+  display: inline-block;
+  white-space: nowrap;
+  animation: marquee 25s linear infinite;
+}
+
+.notice-scroller:hover {
+  animation-play-state: paused;
+}
