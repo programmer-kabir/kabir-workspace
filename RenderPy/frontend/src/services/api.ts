@@ -147,6 +147,16 @@ class StudioApiService implements PyWebViewAPI {
     return res.json();
   }
 
+  async reset_render(): Promise<{ success: boolean }> {
+    const res = await fetch(`${API_BASE}/render/reset`, { method: 'POST' });
+    return res.json();
+  }
+
+  getRenderedVideoUrl(path: string, download = false): string {
+    const params = new URLSearchParams({ path, download: download ? '1' : '0' });
+    return `${API_BASE}/rendered-video?${params.toString()}`;
+  }
+
   async get_render_status(): Promise<Record<string, any>> {
     if (this.hasPyWebView) {
       return window.pywebview!.api.get_render_status();
@@ -166,6 +176,46 @@ class StudioApiService implements PyWebViewAPI {
     });
     const data = await res.json();
     return !!data.success;
+  }
+
+  async get_ai_status(): Promise<{
+    ready: boolean;
+    models: string[];
+    available_models?: Array<{ id: string; name: string; tag: string; desc: string }>;
+    masked_key?: string;
+  }> {
+    try {
+      const res = await fetch(`${API_BASE}/ai/status`);
+      if (!res.ok) return { ready: false, models: [] };
+      return res.json();
+    } catch {
+      return { ready: false, models: [] };
+    }
+  }
+
+  async generate_ai_script(params: {
+    prompt: string;
+    duration?: number;
+    width?: number;
+    height?: number;
+    fps?: number;
+    api_key?: string;
+    model?: string;
+  }): Promise<{
+    success: boolean;
+    filename?: string;
+    script_path?: string;
+    code?: string;
+    model_used?: string;
+    inspection?: ScriptMetadata;
+    error?: string;
+  }> {
+    const res = await fetch(`${API_BASE}/ai/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    return res.json();
   }
 }
 
