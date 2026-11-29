@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   RefreshCw,
   Sparkles,
+  UploadCloud,
 } from 'lucide-react';
 import { ScriptMetadata } from '../types/pywebview';
 import { studioApi, SampleScript } from '../services/api';
@@ -77,23 +78,23 @@ export default function ScriptSelector({
   // 1. Error State
   if (metadata && !metadata.success) {
     return (
-      <div className="rounded-2xl border border-red-500/20 bg-red-950/20 p-6 backdrop-blur">
+      <div className="glass-panel rounded-2xl border border-rose-500/30 bg-rose-950/20 p-6 backdrop-blur-xl">
         {hiddenInput}
         <div className="flex items-start gap-4">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-500/10 text-red-400 ring-1 ring-red-500/30">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-rose-500/10 text-rose-400 ring-1 ring-rose-500/30 shadow-lg shadow-rose-500/10">
             <AlertTriangle className="h-5 w-5" />
           </div>
           <div className="flex-1 min-w-0">
-            <h3 className="text-sm font-semibold text-red-200">Script Contract Error</h3>
-            <p className="mt-1 text-xs text-red-300/80 leading-relaxed break-words font-mono">
-              {metadata.error || 'Failed to import script.'}
+            <h3 className="text-sm font-bold text-rose-200">Script Contract Validation Error</h3>
+            <p className="mt-1 text-xs text-rose-300/80 leading-relaxed break-words font-mono bg-rose-950/40 p-3 rounded-xl border border-rose-500/20 mt-2">
+              {metadata.error || 'Failed to inspect animation script.'}
             </p>
             <button
               onClick={handleBrowseClick}
-              className="mt-4 inline-flex items-center gap-2 rounded-lg bg-red-500/20 px-3 py-1.5 text-xs font-medium text-red-200 transition hover:bg-red-500/30 ring-1 ring-red-500/30"
+              className="mt-4 inline-flex items-center gap-2 rounded-xl bg-rose-500/20 px-4 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/30 border border-rose-500/30"
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              Select Different Script
+              <span>Select Another Script</span>
             </button>
           </div>
         </div>
@@ -107,24 +108,25 @@ export default function ScriptSelector({
     const isFHD = (metadata.width || 0) >= 1920 && !is4K;
 
     return (
-      <div className="rounded-2xl border border-surface-50 bg-surface-200/90 p-5 shadow-xl backdrop-blur transition hover:border-surface-50/80">
+      <div className="glass-panel rounded-2xl p-6 transition-all duration-300 hover:border-white/15">
         {hiddenInput}
-        {/* Header */}
-        <div className="flex items-center justify-between gap-4 pb-4 border-b border-surface-50">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent ring-1 ring-accent/25 shadow-sm shadow-accent/20">
+        {/* Header Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-white/[0.08]">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-sky-500/20 to-indigo-500/20 text-sky-400 ring-1 ring-sky-500/30 shadow-lg shadow-sky-500/10">
               <FileCode2 className="h-5 w-5" />
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h3 className="text-sm font-semibold text-slate-100 truncate">
+              <div className="flex items-center gap-2.5">
+                <h3 className="text-base font-bold text-white tracking-tight truncate">
                   {metadata.filename}
                 </h3>
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-400 ring-1 ring-emerald-500/30">
-                  <CheckCircle2 className="h-2.5 w-2.5" /> Ready
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300 border border-emerald-500/30">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  Validated
                 </span>
               </div>
-              <p className="text-[11px] text-slate-400 font-mono truncate" title={metadata.script_path}>
+              <p className="text-xs text-slate-400 font-mono truncate mt-0.5" title={metadata.script_path}>
                 {metadata.script_path}
               </p>
             </div>
@@ -133,86 +135,86 @@ export default function ScriptSelector({
           <button
             onClick={handleBrowseClick}
             disabled={isLoading}
-            className="flex items-center gap-1.5 rounded-lg border border-surface-50 bg-surface-100 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-surface-50 hover:text-slate-100 disabled:opacity-50 shrink-0 shadow-sm"
+            className="flex items-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.04] px-4 py-2 text-xs font-semibold text-slate-200 transition hover:bg-white/[0.08] hover:text-white disabled:opacity-50 shrink-0 shadow-sm"
           >
-            <FolderOpen className="h-3.5 w-3.5 text-accent" />
-            <span>Change File</span>
+            <FolderOpen className="h-3.5 w-3.5 text-sky-400" />
+            <span>Switch Script</span>
           </button>
         </div>
 
-        {/* Stats Grid */}
-        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {/* Technical Stats Grid */}
+        <div className="mt-5 grid grid-cols-2 gap-3.5 sm:grid-cols-4">
           {/* Resolution */}
-          <div className="rounded-xl border border-surface-50/80 bg-surface-300/60 p-3">
-            <div className="flex items-center gap-1.5 text-slate-400 text-[11px]">
-              <Monitor className="h-3.5 w-3.5 text-accent" />
-              <span>Resolution</span>
+          <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3.5 transition hover:bg-white/[0.04]">
+            <div className="flex items-center gap-1.5 text-slate-400 text-xs">
+              <Monitor className="h-3.5 w-3.5 text-sky-400" />
+              <span>Native Resolution</span>
             </div>
-            <div className="mt-1 flex items-baseline gap-1.5">
-              <span className="font-mono text-sm font-bold text-slate-100">
+            <div className="mt-1.5 flex items-baseline gap-2">
+              <span className="font-mono text-base font-extrabold text-white">
                 {metadata.width}×{metadata.height}
               </span>
-              <span className="text-[10px] font-semibold text-accent/80">
-                {is4K ? '4K' : isFHD ? '1080p' : 'Custom'}
+              <span className="text-[10px] font-bold text-sky-400/90 uppercase tracking-wide">
+                {is4K ? '4K UHD' : isFHD ? '1080p' : 'Custom'}
               </span>
             </div>
           </div>
 
           {/* Framerate */}
-          <div className="rounded-xl border border-surface-50/80 bg-surface-300/60 p-3">
-            <div className="flex items-center gap-1.5 text-slate-400 text-[11px]">
-              <Activity className="h-3.5 w-3.5 text-sky-400" />
+          <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3.5 transition hover:bg-white/[0.04]">
+            <div className="flex items-center gap-1.5 text-slate-400 text-xs">
+              <Activity className="h-3.5 w-3.5 text-indigo-400" />
               <span>Framerate</span>
             </div>
-            <div className="mt-1">
-              <span className="font-mono text-sm font-bold text-slate-100">
+            <div className="mt-1.5">
+              <span className="font-mono text-base font-extrabold text-white">
                 {metadata.fps} <span className="text-xs font-normal text-slate-400">FPS</span>
               </span>
             </div>
           </div>
 
           {/* Duration */}
-          <div className="rounded-xl border border-surface-50/80 bg-surface-300/60 p-3">
-            <div className="flex items-center gap-1.5 text-slate-400 text-[11px]">
+          <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3.5 transition hover:bg-white/[0.04]">
+            <div className="flex items-center gap-1.5 text-slate-400 text-xs">
               <Clock className="h-3.5 w-3.5 text-amber-400" />
-              <span>Duration</span>
+              <span>Default Duration</span>
             </div>
-            <div className="mt-1">
-              <span className="font-mono text-sm font-bold text-slate-100">
+            <div className="mt-1.5">
+              <span className="font-mono text-base font-extrabold text-white">
                 {metadata.duration}s
               </span>
             </div>
           </div>
 
           {/* Total Frames */}
-          <div className="rounded-xl border border-surface-50/80 bg-surface-300/60 p-3">
-            <div className="flex items-center gap-1.5 text-slate-400 text-[11px]">
-              <Layers className="h-3.5 w-3.5 text-indigo-400" />
+          <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3.5 transition hover:bg-white/[0.04]">
+            <div className="flex items-center gap-1.5 text-slate-400 text-xs">
+              <Layers className="h-3.5 w-3.5 text-emerald-400" />
               <span>Total Frames</span>
             </div>
-            <div className="mt-1">
-              <span className="font-mono text-sm font-bold text-slate-100">
+            <div className="mt-1.5">
+              <span className="font-mono text-base font-extrabold text-white">
                 {metadata.frames}
               </span>
             </div>
           </div>
         </div>
 
-        {/* Audio Track Badge (if defined) */}
+        {/* Audio Track Badge */}
         {metadata.audio && (
-          <div className="mt-3 flex items-center gap-2 rounded-lg bg-surface-300/40 px-3 py-1.5 border border-surface-50/50 text-xs text-slate-300">
-            <Music className="h-3.5 w-3.5 text-violet-400" />
-            <span className="text-slate-400">Audio Track:</span>
-            <span className="font-mono text-slate-200 truncate">{metadata.audio}</span>
+          <div className="mt-3.5 flex items-center gap-2 rounded-xl bg-violet-500/10 px-3.5 py-2 border border-violet-500/20 text-xs text-violet-300">
+            <Music className="h-4 w-4 text-violet-400 shrink-0" />
+            <span className="text-violet-400/80 font-medium">Audio Muxing:</span>
+            <span className="font-mono truncate">{metadata.audio}</span>
           </div>
         )}
       </div>
     );
   }
 
-  // 3. Empty State (Dropzone)
+  // 3. Empty State (Studio Dropzone)
   return (
-    <div className="space-y-3">
+    <div className="space-y-3.5">
       {hiddenInput}
       <div
         onClick={handleBrowseClick}
@@ -224,47 +226,48 @@ export default function ScriptSelector({
         }}
         onDragLeave={() => setIsDragging(false)}
         onDrop={handleDrop}
-        className={`group relative flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-8 transition-all duration-200 ${
+        className={`group relative flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-10 transition-all duration-300 ${
           isHovered || isDragging
-            ? 'border-accent/60 bg-surface-200/80 shadow-lg shadow-accent/5'
-            : 'border-surface-50 bg-surface-200/40 hover:border-slate-600 hover:bg-surface-200/60'
+            ? 'glass-panel-glow border-sky-400 scale-[1.008]'
+            : 'glass-panel border-white/10 hover:border-white/20 hover:bg-white/[0.03]'
         }`}
       >
         <div
-          className={`flex h-14 w-14 items-center justify-center rounded-2xl transition-all duration-200 ${
+          className={`flex h-16 w-16 items-center justify-center rounded-2xl transition-all duration-300 ${
             isHovered || isDragging
-              ? 'bg-accent/20 text-accent scale-105 shadow-md shadow-accent/20'
-              : 'bg-surface-100 text-slate-400 group-hover:text-slate-200'
+              ? 'bg-gradient-to-tr from-sky-500 to-indigo-500 text-slate-950 scale-110 shadow-lg shadow-sky-500/30'
+              : 'bg-white/[0.05] text-slate-300 group-hover:text-white group-hover:scale-105'
           }`}
         >
-          <FolderOpen className="h-7 w-7" />
+          <UploadCloud className="h-8 w-8" />
         </div>
 
-        <h3 className="mt-4 text-sm font-semibold text-slate-200 group-hover:text-white">
-          {isLoading ? 'Inspecting Animation Script...' : 'Select or Drop PyCairo Animation Script'}
+        <h3 className="mt-5 text-base font-bold text-white tracking-tight group-hover:text-sky-300 transition">
+          {isLoading ? 'Inspecting Animation Script...' : 'Drop your PyCairo script or click to browse'}
         </h3>
 
-        <p className="mt-1 text-center text-xs text-slate-400 max-w-sm">
-          Click to browse or drag & drop a <span className="font-mono text-accent">.py</span> animation script containing{' '}
-          <span className="font-mono text-slate-300">render(t)</span>
+        <p className="mt-1.5 text-center text-xs text-slate-400 max-w-md leading-relaxed">
+          Select any Python script implementing <span className="font-mono text-sky-300 font-semibold">render(t)</span>. RenderPy auto-detects vector canvas dimensions, duration, and frame rate.
         </p>
 
-        <div className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-surface-50 bg-surface-100/60 px-3 py-1 text-[11px] font-medium text-slate-400">
-          <span>Supported: 4K, 1080p, 60fps, MP4/WebM</span>
+        <div className="mt-5 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.03] px-3.5 py-1 text-xs font-medium text-slate-400">
+          <Sparkles className="h-3.5 w-3.5 text-sky-400" />
+          <span>Supports 4K UHD, 60fps, WebM Alpha & MP4</span>
         </div>
       </div>
 
-      {/* Quick Sample Selector */}
+      {/* Quick Sample Chips */}
       {samples.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 px-1">
-          <span className="text-[11px] text-slate-400 flex items-center gap-1">
-            <Sparkles className="h-3 w-3 text-accent" /> Quick test sample:
+          <span className="text-xs text-slate-400 flex items-center gap-1.5 font-medium">
+            <Sparkles className="h-3.5 w-3.5 text-sky-400" /> Instant Demo Scripts:
           </span>
           {samples.map((s) => (
             <button
               key={s.path}
+              type="button"
               onClick={() => onSelectSample(s.path)}
-              className="rounded-lg border border-surface-50 bg-surface-200 px-2.5 py-1 text-xs font-mono text-accent hover:bg-surface-100 hover:border-accent/40 transition"
+              className="rounded-xl border border-white/[0.08] bg-white/[0.04] px-3 py-1.5 text-xs font-mono text-sky-300 hover:bg-sky-500/15 hover:border-sky-500/40 hover:text-white transition shadow-sm"
             >
               {s.filename}
             </button>

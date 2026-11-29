@@ -20,6 +20,7 @@ if PROJECT_ROOT not in sys.path:
 
 from bottle import Bottle, ServerAdapter, request, response, static_file
 from desktop.bridge import RenderPyBridge
+from desktop.ai_generator import generate_animation_script, _get_api_key, DEFAULT_MODELS, AVAILABLE_MODELS
 
 app = Bottle()
 bridge = RenderPyBridge()
@@ -89,6 +90,47 @@ def get_sample_scripts():
                     "path": full_path,
                 })
     return {"samples": samples}
+
+
+@app.get("/api/ai/status")
+def ai_status():
+    response.content_type = "application/json"
+    key = _get_api_key()
+    return {
+        "ready": bool(key),
+        "models": DEFAULT_MODELS,
+        "available_models": AVAILABLE_MODELS,
+        "masked_key": f"{key[:6]}...{key[-4:]}" if len(key) > 10 else ("Configured" if key else "")
+    }
+
+
+@app.post("/api/ai/generate")
+def ai_generate():
+    """Generate a PyCairo animation script from a user prompt using Gemini."""
+    response.content_type = "application/json"
+    data = request.json or {}
+    user_prompt = str(data.get("prompt", "")).strip()
+
+    if not user_prompt:
+        return {"success": False, "error": "Prompt cannot be empty."}
+
+    duration = float(data.get("duration", 6.0))
+    width = int(data.get("width", 1920))
+    height = int(data.get("height", 1080))
+    fps = int(data.get("fps", 30))
+    api_key = data.get("api_key")
+    model = data.get("model")
+
+    result = generate_animation_script(
+        user_prompt=user_prompt,
+        duration=duration,
+        width=width,
+        height=height,
+        fps=fps,
+        api_key=api_key,
+        model=model,
+    )
+    return result
 
 
 @app.post("/api/upload-script")
@@ -169,6 +211,25 @@ def start_render():
 def cancel_render():
     response.content_type = "application/json"
     return bridge.cancel_render()
+
+
+@app.post("/api/render/reset")
+def reset_render():
+    response.content_type = "application/json"
+    bridge.cancel_render()
+    return {"success": True, "message": "Render job state reset."}
+
+
+@app.get("/api/rendered-video")
+def serve_rendered_video():
+    path = request.query.get("path", "")
+    if not path or not os.path.isfile(path):
+        response.status = 404
+        return "File not found"
+    dirname = os.path.dirname(os.path.abspath(path))
+    filename = os.path.basename(path)
+    download = request.query.get("download", "0") == "1"
+    return static_file(filename, root=dirname, download=filename if download else False)
 
 
 @app.get("/api/render/status")

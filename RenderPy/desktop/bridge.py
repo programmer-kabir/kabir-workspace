@@ -134,6 +134,7 @@ class RenderJob:
         self.result: Optional[RenderResult] = None
         self.error: Optional[str] = None
         self.is_running = False
+        self.latest_progress: Optional[Dict[str, Any]] = None
 
     def start(self) -> None:
         if self.is_running:
@@ -146,7 +147,25 @@ class RenderJob:
         self.cancel_event.set()
 
     def _run(self) -> None:
-        reporter = BridgeProgressReporter(self.on_event)
+        def on_event_wrapper(event_type: str, data: Dict[str, Any]) -> None:
+            if event_type == "progress":
+                self.latest_progress = data
+            elif event_type == "finish":
+                self.latest_progress = {
+                    "percent": 100.0,
+                    "frame": data.get("frames_rendered", 0),
+                    "total_frames": data.get("frames_rendered", 0),
+                    "elapsed_seconds": data.get("elapsed_seconds", 0),
+                    "eta_seconds": 0.0,
+                    "finished": True,
+                }
+            if self.on_event:
+                try:
+                    self.on_event(event_type, data)
+                except Exception:
+                    pass
+
+        reporter = BridgeProgressReporter(on_event_wrapper)
         renderer = FrameRenderer()
         pipeline = None
         try:
@@ -205,6 +224,7 @@ class RenderPyBridge:
         except FFmpegNotFoundError:
             # Fallback check for common local ffmpeg paths if on Windows
             fallback_candidates = [
+                r"C:\Users\CCAcademy\AppData\Local\Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-9.1-full_build\bin\ffmpeg.exe",
                 r"C:\Users\CCA\Desktop\downloader\server\node_modules\ffmpeg-static\ffmpeg.exe",
             ]
             for cand in fallback_candidates:
@@ -373,10 +393,16 @@ class RenderPyBridge:
         """
         with self._lock:
             if self._active_job and self._active_job.is_running:
-                return {
-                    "success": False,
-                    "error": "A render job is already running.",
-                }
+                if self._active_job.thread and not self._active_job.thread.is_alive():
+                    self._active_job.is_running = False
+                elif not options.get("force", False):
+                    return {
+                        "success": False,
+                        "error": "A render job is already running.",
+                    }
+                else:
+                    self._active_job.cancel()
+                    self._active_job.is_running = False
 
         script_path = options.get("script_path", "")
         if not script_path or not os.path.isfile(script_path):
@@ -432,15 +458,15 @@ class RenderPyBridge:
                 width=script.width,
                 height=script.height,
                 fps=script.fps,
-                crf=int(options.get("crf", 16)),
-                preset=options.get("preset", "medium"),
+                crf=int(options.get("crf", 18)),
+                preset=options.get("preset", "ultrafast"),
                 output_path=os.path.abspath(output_path),
                 ffmpeg_path=ffmpeg_path,
                 codec=codec,
                 output_format=output_format,
                 transparent=bool(options.get("transparent", False)),
                 audio_path=options.get("audio_path") or script.audio,
-                workers=int(options.get("workers", 1)),
+                workers=int(options.get("workers", os.cpu_count() or 4)),
             )
 
             # Run preflight validation
@@ -477,9 +503,11 @@ class RenderPyBridge:
     def cancel_render(self) -> Dict[str, Any]:
         """Cancel any currently running render job."""
         with self._lock:
-            if not self._active_job or not self._active_job.is_running:
+            if not self._active_job:
                 return {"success": False, "message": "No active render job."}
             self._active_job.cancel()
+            self._active_job.is_running = False
+            self._active_job = None
             return {"success": True, "message": "Cancellation signal sent."}
 
     def get_render_status(self) -> Dict[str, Any]:
@@ -489,6 +517,7 @@ class RenderPyBridge:
                 return {"running": False, "status": "idle"}
             return {
                 "running": self._active_job.is_running,
+                "progress": getattr(self._active_job, "latest_progress", None),
                 "error": self._active_job.error,
                 "result": asdict(self._active_job.result) if self._active_job.result else None,
             }
