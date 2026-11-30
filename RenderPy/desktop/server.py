@@ -23,6 +23,11 @@ from bottle import Bottle, ServerAdapter, request, response, static_file
 from desktop.bridge import RenderPyBridge
 from desktop.ai_generator import generate_animation_script, _get_api_key, DEFAULT_MODELS, AVAILABLE_MODELS
 from desktop.svg_animator import parse_svg_document, generate_svg_animation
+from desktop.icon_factory import (
+    rig_svg_document,
+    ai_direct_icon,
+    build_icon_animation_package,
+)
 
 app = Bottle()
 bridge = RenderPyBridge()
@@ -216,6 +221,78 @@ def svg_generate():
         model=model,
     )
     return result
+
+
+# ── Icon Animator (AI-Powered SVG Microstock Factory) ──────────────────────
+
+@app.post("/api/icon-factory/rig")
+def icon_factory_rig():
+    """Auto-rig SVG document into primary base vs cutout/accent layers."""
+    response.content_type = "application/json"
+    data = _get_json_body()
+    svg_content = str(data.get("svg_content", "")).strip()
+    if not svg_content:
+        return {"success": False, "error": "SVG content cannot be empty."}
+
+    return rig_svg_document(svg_content)
+
+
+@app.post("/api/icon-factory/ai-direct")
+def icon_factory_ai_direct():
+    """Gemini AI motion director: commercial title, 48 keywords, preset & colors."""
+    response.content_type = "application/json"
+    data = _get_json_body()
+    svg_content = str(data.get("svg_content", "")).strip()
+    if not svg_content:
+        return {"success": False, "error": "SVG content cannot be empty."}
+
+    name_hint = str(data.get("name_hint", "")).strip()
+    user_direction = str(data.get("user_direction", "")).strip()
+    api_key = data.get("api_key")
+    model = data.get("model")
+
+    return ai_direct_icon(
+        svg_text=svg_content,
+        name_hint=name_hint,
+        user_direction=user_direction,
+        api_key=api_key,
+        model=model,
+    )
+
+
+@app.post("/api/icon-factory/generate-script")
+def icon_factory_generate_script():
+    """Compile PyCairo animation script with custom backdrop & preset, then inspect."""
+    response.content_type = "application/json"
+    data = _get_json_body()
+    svg_content = str(data.get("svg_content", "")).strip()
+    if not svg_content:
+        return {"success": False, "error": "SVG content cannot be empty."}
+
+    preset = str(data.get("preset", "stagger_pop")).strip()
+    backdrop = str(data.get("backdrop", "white")).strip()
+    primary_color = str(data.get("primary_color", "#2563eb")).strip()
+    secondary_color = str(data.get("secondary_color", "#ffffff")).strip()
+    duration = float(data.get("duration", 5.0))
+    width = int(data.get("width", 1920))
+    height = int(data.get("height", 1080))
+    fps = int(data.get("fps", 30))
+    name_hint = str(data.get("name_hint", "icon_anim")).strip()
+    model = data.get("model")
+
+    return build_icon_animation_package(
+        svg_text=svg_content,
+        preset=preset,
+        backdrop=backdrop,
+        primary_color=primary_color,
+        secondary_color=secondary_color,
+        duration=duration,
+        width=width,
+        height=height,
+        fps=fps,
+        name_hint=name_hint,
+        model=model,
+    )
 
 
 @app.post("/api/upload-script")

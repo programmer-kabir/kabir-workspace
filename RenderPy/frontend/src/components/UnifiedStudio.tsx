@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { ScriptMetadata, SystemInfo } from '../types/pywebview';
 import { studioApi, SampleScript } from '../services/api';
+import { IconAnimatorStudio } from './IconAnimatorStudio';
 
 interface UnifiedStudioProps {
   systemInfo: SystemInfo | null;
@@ -212,8 +213,8 @@ const SAMPLE_SVGS = [
 ];
 
 export default function UnifiedStudio({ systemInfo, isReady }: UnifiedStudioProps) {
-  // Mode: AI Prompt vs SVG Vector vs Custom Script
-  const [creationMode, setCreationMode] = useState<'ai' | 'svg' | 'script'>('ai');
+  // Mode: AI Prompt vs SVG Vector vs Icon Animator vs Custom Script
+  const [creationMode, setCreationMode] = useState<'ai' | 'svg' | 'icon_animator' | 'script'>('ai');
 
   // SVG Vector Motion State
   const [svgContent, setSvgContent] = useState<string>('');
@@ -561,7 +562,15 @@ export default function UnifiedStudio({ systemInfo, isReady }: UnifiedStudioProp
         <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-white/[0.08]">
           <div className="flex items-center gap-3.5">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-sky-500 to-indigo-500 text-slate-950 shadow-lg shadow-sky-500/20 ring-1 ring-white/20">
-              {creationMode === 'ai' ? <Wand2 className="h-5 w-5" /> : creationMode === 'svg' ? <Layers className="h-5 w-5" /> : <Sliders className="h-5 w-5" />}
+              {creationMode === 'ai' ? (
+                <Wand2 className="h-5 w-5" />
+              ) : creationMode === 'svg' ? (
+                <Layers className="h-5 w-5" />
+              ) : creationMode === 'icon_animator' ? (
+                <Sparkles className="h-5 w-5" />
+              ) : (
+                <Sliders className="h-5 w-5" />
+              )}
             </div>
             <div>
               <div className="flex items-center gap-2">
@@ -570,6 +579,8 @@ export default function UnifiedStudio({ systemInfo, isReady }: UnifiedStudioProp
                     ? 'AI Text-to-Video Studio'
                     : creationMode === 'svg'
                     ? 'SVG Vector Motion Studio'
+                    : creationMode === 'icon_animator'
+                    ? 'Microstock Icon Animator Factory'
                     : 'Custom Script Studio'}
                 </h3>
                 <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-sky-300 border border-sky-500/30">
@@ -581,6 +592,8 @@ export default function UnifiedStudio({ systemInfo, isReady }: UnifiedStudioProp
                   ? 'Describe your vision, set output specs, and generate video directly'
                   : creationMode === 'svg'
                   ? 'Upload SVG logos or icons, select motion presets, and render vector videos'
+                  : creationMode === 'icon_animator'
+                  ? 'Auto-rig SVG icons, direct motion with AI, and export commercial stock video loops'
                   : 'Load any PyCairo script, customize output specs, and render to video'}
               </p>
             </div>
@@ -619,6 +632,21 @@ export default function UnifiedStudio({ systemInfo, isReady }: UnifiedStudioProp
             </button>
             <button
               type="button"
+              onClick={() => setCreationMode('icon_animator')}
+              className={`flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                creationMode === 'icon_animator'
+                  ? 'bg-gradient-to-r from-sky-500 to-indigo-500 text-slate-950 font-bold shadow-md shadow-sky-500/20'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>Icon Animator</span>
+              <span className="rounded bg-sky-400/20 px-1.5 py-0.2 text-[9px] font-bold text-sky-200">
+                Factory
+              </span>
+            </button>
+            <button
+              type="button"
               onClick={() => setCreationMode('script')}
               className={`flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
                 creationMode === 'script'
@@ -632,8 +660,14 @@ export default function UnifiedStudio({ systemInfo, isReady }: UnifiedStudioProp
           </div>
         </div>
 
-        {/* ── 1. Input Section (AI Prompt OR Script Dropzone) ── */}
-        {creationMode === 'ai' ? (
+        {creationMode === 'icon_animator' ? (
+          <div className="pt-2 animate-fadeIn">
+            <IconAnimatorStudio systemInfo={systemInfo} />
+          </div>
+        ) : (
+          <>
+            {/* ── 1. Input Section (AI Prompt OR Script Dropzone) ── */}
+            {creationMode === 'ai' ? (
           <div className="space-y-3.5 animate-fadeIn">
             <div className="flex items-center justify-between">
               <label className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
@@ -1285,10 +1319,12 @@ export default function UnifiedStudio({ systemInfo, isReady }: UnifiedStudioProp
             </div>
           </div>
         )}
+          </>
+        )}
       </div>
 
       {/* ── 4. Final Video Player & Download Box (Appears directly here when ready!) ── */}
-      {completedOutput && (
+      {creationMode !== 'icon_animator' && completedOutput && (
         <div className="glass-panel rounded-3xl p-6 sm:p-7 space-y-5 border border-emerald-500/30 shadow-[0_0_50px_rgba(16,185,129,0.1)] animate-fadeIn">
           {/* Header */}
           <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/[0.08]">

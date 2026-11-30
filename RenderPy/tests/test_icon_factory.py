@@ -1,0 +1,169 @@
+"""
+tests/test_icon_factory.py
+==========================
+Unit and integration tests for the Microstock Icon Animation Factory.
+Verifies SVG auto-rigging, PyCairo code generation across all presets & backdrops,
+seamless frame rendering, and API endpoint integration.
+"""
+import cairo
+import json
+import pytest
+from desktop.icon_factory import (
+    rig_svg_document,
+    ai_direct_icon,
+    generate_microstock_animation_code,
+    build_icon_animation_package,
+)
+from desktop.server import app
+
+SAMPLE_PET_SVG = """<svg viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect x="48" y="48" width="416" height="416" rx="64" fill="#2563eb" />
+  <circle cx="170" cy="180" r="42" fill="#ffffff" />
+  <circle cx="342" cy="180" r="42" fill="#ffffff" />
+  <circle cx="210" cy="270" r="32" fill="#ffffff" />
+  <circle cx="302" cy="270" r="32" fill="#ffffff" />
+  <ellipse cx="256" cy="350" rx="72" ry="54" fill="#ffffff" />
+</svg>"""
+
+SAMPLE_CLOUD_SVG = """<svg viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect x="32" y="64" width="448" height="384" rx="28" fill="#3b82f6" />
+  <rect x="72" y="112" width="368" height="44" rx="12" fill="#ffffff" />
+  <rect x="72" y="184" width="104" height="96" rx="16" fill="#facc15" />
+  <rect x="204" y="184" width="104" height="96" rx="16" fill="#facc15" />
+</svg>"""
+
+
+def test_rig_svg_document_valid():
+    """Auto-rigging separates outer primary body from inner cutouts."""
+    rigged = rig_svg_document(SAMPLE_PET_SVG)
+    assert rigged["success"] is True
+    assert rigged["total_layers"] == 6
+    assert rigged["primary_layer_count"] >= 1
+    assert rigged["cutout_layer_count"] >= 1
+    assert rigged["viewBox"] == [0.0, 0.0, 512.0, 512.0]
+    assert rigged["primary_color"] == "#2563eb"
+    assert rigged["cutout_color"] == "#ffffff"
+
+
+def test_rig_svg_document_invalid():
+    """Invalid XML returns an error dict gracefully."""
+    rigged = rig_svg_document("<svg><not_closed>")
+    assert rigged["success"] is False
+    assert "Invalid SVG XML" in rigged["error"]
+
+
+@pytest.mark.parametrize("preset", ["stagger_pop", "heartbeat", "float_tilt", "stroke_draw", "ai_custom"])
+@pytest.mark.parametrize("backdrop", ["white", "dark", "chroma_green", "alpha"])
+def test_generate_microstock_animation_code(preset, backdrop):
+    """Generated script must satisfy RenderPy render(t) contract and render valid frames."""
+    code = generate_microstock_animation_code(
+        svg_text=SAMPLE_PET_SVG,
+        preset=preset,
+        backdrop=backdrop,
+        primary_color="#2563eb",
+        secondary_color="#ffffff",
+        duration=5.0,
+        width=320,
+        height=180,
+        fps=30,
+    )
+    assert "def render(t: float) -> cairo.ImageSurface:" in code
+    assert "W = 320" in code
+    assert "H = 180" in code
+    assert "FPS = 30" in code
+    assert "DURATION = 5.0" in code
+
+    # Execute script and verify render(t) returns a valid ImageSurface
+    namespace = {}
+    exec(code, namespace)
+    render = namespace["render"]
+
+    # Test at start (t=0.0), middle (t=0.5), and loop wrap (t=1.0)
+    for t in [0.0, 0.5, 1.0]:
+        surface = render(t)
+        assert isinstance(surface, cairo.ImageSurface)
+        assert surface.get_width() == 320
+        assert surface.get_height() == 180
+
+
+def test_build_icon_animation_package():
+    """Packages script into temporary file with bridge inspection."""
+    pkg = build_icon_animation_package(
+        svg_text=SAMPLE_CLOUD_SVG,
+        preset="stagger_pop",
+        backdrop="chroma_green",
+        name_hint="cloud_test",
+    )
+    assert pkg["success"] is True
+    assert pkg["script_path"].endswith(".py")
+    assert pkg["metadata"]["width"] == 1920
+    assert pkg["metadata"]["height"] == 1080
+    assert pkg["metadata"]["duration"] == 5.0
+    assert pkg["ai_metadata"]["shutterstock_title"] is not None
+    assert len(pkg["ai_metadata"]["keywords"]) >= 20
+
+
+def test_api_icon_factory_rig():
+    """Test /api/icon-factory/rig endpoint via Bottle WSGI call."""
+    import io
+
+    body = json.dumps({"svg_content": SAMPLE_PET_SVG}).encode("utf-8")
+    env = {
+        "REQUEST_METHOD": "POST",
+        "PATH_INFO": "/api/icon-factory/rig",
+        "CONTENT_TYPE": "application/json",
+        "CONTENT_LENGTH": str(len(body)),
+        "wsgi.input": io.BytesIO(body),
+        "wsgi.errors": io.StringIO(),
+        "SERVER_NAME": "localhost",
+        "SERVER_PORT": "5000",
+    }
+
+    status_capture = []
+    headers_capture = []
+
+    def start_response(status, headers, exc_info=None):
+        status_capture.append(status)
+        headers_capture.append(headers)
+
+    resp_iter = app(env, start_response)
+    resp_body = b"".join(resp_iter).decode("utf-8")
+    data = json.loads(resp_body)
+
+    assert "200 OK" in status_capture[0]
+    assert data["success"] is True
+    assert data["total_layers"] == 6
+
+
+def test_api_icon_factory_generate_script():
+    """Test /api/icon-factory/generate-script endpoint via Bottle WSGI call."""
+    import io
+
+    body = json.dumps({
+        "svg_content": SAMPLE_CLOUD_SVG,
+        "preset": "stagger_pop",
+        "backdrop": "white",
+    }).encode("utf-8")
+    env = {
+        "REQUEST_METHOD": "POST",
+        "PATH_INFO": "/api/icon-factory/generate-script",
+        "CONTENT_TYPE": "application/json",
+        "CONTENT_LENGTH": str(len(body)),
+        "wsgi.input": io.BytesIO(body),
+        "wsgi.errors": io.StringIO(),
+        "SERVER_NAME": "localhost",
+        "SERVER_PORT": "5000",
+    }
+
+    status_capture = []
+
+    def start_response(status, headers, exc_info=None):
+        status_capture.append(status)
+
+    resp_iter = app(env, start_response)
+    resp_body = b"".join(resp_iter).decode("utf-8")
+    data = json.loads(resp_body)
+
+    assert "200 OK" in status_capture[0]
+    assert data["success"] is True
+    assert "script_path" in data
