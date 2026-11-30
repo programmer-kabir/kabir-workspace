@@ -12,7 +12,68 @@ export interface SampleScript {
   path: string;
 }
 
+export interface RiggedLayer {
+  index: number;
+  tag: string;
+  id?: string;
+  role: 'primary' | 'cutout';
+  fill?: string;
+  stroke?: string;
+  estimated_area?: number;
+  bbox?: [number, number, number, number];
+}
+
+export interface RiggedSvgData {
+  success: boolean;
+  viewBox: number[];
+  width: number;
+  height: number;
+  primary_color: string;
+  cutout_color: string;
+  palette: string[];
+  layers: RiggedLayer[];
+  primary_layer_count: number;
+  cutout_layer_count: number;
+  total_layers: number;
+  error?: string;
+}
+
+export interface AiDirectorResult {
+  success: boolean;
+  shutterstock_title?: string;
+  keywords?: string[];
+  recommended_preset?: string;
+  motion_description?: string;
+  suggested_primary_color?: string;
+  suggested_cutout_color?: string;
+  model_used?: string;
+  error?: string;
+}
+
+export interface IconFactoryScriptResult {
+  success: boolean;
+  script_path?: string;
+  code?: string;
+  metadata?: ScriptMetadata;
+  ai_metadata?: AiDirectorResult;
+  error?: string;
+}
+
 const API_BASE = '/api';
+
+async function safeJsonFetch<T = any>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, init);
+  const text = await res.text();
+  try {
+    const data = JSON.parse(text);
+    return data as T;
+  } catch {
+    if (!res.ok) {
+      throw new Error(`Server error (${res.status}): ${text.slice(0, 140)}`);
+    }
+    throw new Error(`Invalid JSON from server: ${text.slice(0, 140)}`);
+  }
+}
 
 class StudioApiService implements PyWebViewAPI {
   public get hasPyWebView(): boolean {
@@ -27,15 +88,11 @@ class StudioApiService implements PyWebViewAPI {
   }
 
   async upload_script(filename: string, content: string): Promise<ScriptMetadata> {
-    const res = await fetch(`${API_BASE}/upload-script`, {
+    return safeJsonFetch<ScriptMetadata>(`${API_BASE}/upload-script`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ filename, content }),
     });
-    if (!res.ok) {
-      throw new Error(`Server returned ${res.status}`);
-    }
-    return res.json();
   }
 
   async select_audio_dialog(): Promise<string | null> {
@@ -56,20 +113,16 @@ class StudioApiService implements PyWebViewAPI {
     if (this.hasPyWebView) {
       return window.pywebview!.api.get_system_info();
     }
-    const res = await fetch(`${API_BASE}/system-info`);
-    if (!res.ok) {
-      throw new Error(`Server returned ${res.status}`);
-    }
-    return res.json();
+    return safeJsonFetch<SystemInfo>(`${API_BASE}/system-info`);
   }
 
   async get_sample_scripts(): Promise<SampleScript[]> {
-    const res = await fetch(`${API_BASE}/sample-scripts`);
-    if (!res.ok) {
-      throw new Error(`Server returned ${res.status}`);
+    try {
+      const data = await safeJsonFetch<{ samples?: SampleScript[] }>(`${API_BASE}/sample-scripts`);
+      return data.samples || [];
+    } catch {
+      return [];
     }
-    const data = await res.json();
-    return data.samples || [];
   }
 
   async inspect_script(
@@ -82,15 +135,11 @@ class StudioApiService implements PyWebViewAPI {
     if (this.hasPyWebView) {
       return window.pywebview!.api.inspect_script(script_path, width, height, fps, duration);
     }
-    const res = await fetch(`${API_BASE}/inspect`, {
+    return safeJsonFetch<ScriptMetadata>(`${API_BASE}/inspect`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ script_path, width, height, fps, duration }),
     });
-    if (!res.ok) {
-      throw new Error(`Server returned ${res.status}`);
-    }
-    return res.json();
   }
 
   async render_preview_frame(
@@ -101,55 +150,56 @@ class StudioApiService implements PyWebViewAPI {
     if (this.hasPyWebView) {
       return window.pywebview!.api.render_preview_frame(script_path, timestamp, max_width);
     }
-    const res = await fetch(`${API_BASE}/preview`, {
+    return safeJsonFetch<PreviewFrameResponse>(`${API_BASE}/preview`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ script_path, timestamp, max_width }),
     });
-    if (!res.ok) {
-      throw new Error(`Server returned ${res.status}`);
-    }
-    return res.json();
   }
 
   async render_preview_video(
     script_path: string,
     max_width: number = 640
   ): Promise<PreviewVideoResponse> {
-    const res = await fetch(`${API_BASE}/preview-video`, {
+    return safeJsonFetch<PreviewVideoResponse>(`${API_BASE}/preview-video`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ script_path, max_width }),
     });
-    if (!res.ok) {
-      throw new Error(`Server returned ${res.status}`);
-    }
-    return res.json();
   }
 
   async start_render(options: Record<string, any>): Promise<RenderStartResponse> {
     if (this.hasPyWebView) {
       return window.pywebview!.api.start_render(options);
     }
-    const res = await fetch(`${API_BASE}/render/start`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(options),
-    });
-    return res.json();
+    try {
+      return await safeJsonFetch<RenderStartResponse>(`${API_BASE}/render/start`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(options),
+      });
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Failed to communicate with render server' };
+    }
   }
 
   async cancel_render(): Promise<{ success: boolean; message: string }> {
     if (this.hasPyWebView) {
       return window.pywebview!.api.cancel_render();
     }
-    const res = await fetch(`${API_BASE}/render/cancel`, { method: 'POST' });
-    return res.json();
+    try {
+      return await safeJsonFetch<{ success: boolean; message: string }>(`${API_BASE}/render/cancel`, { method: 'POST' });
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Cancel failed' };
+    }
   }
 
   async reset_render(): Promise<{ success: boolean }> {
-    const res = await fetch(`${API_BASE}/render/reset`, { method: 'POST' });
-    return res.json();
+    try {
+      return await safeJsonFetch<{ success: boolean }>(`${API_BASE}/render/reset`, { method: 'POST' });
+    } catch {
+      return { success: false };
+    }
   }
 
   getRenderedVideoUrl(path: string, download = false): string {
@@ -161,21 +211,27 @@ class StudioApiService implements PyWebViewAPI {
     if (this.hasPyWebView) {
       return window.pywebview!.api.get_render_status();
     }
-    const res = await fetch(`${API_BASE}/render/status`);
-    return res.json();
+    try {
+      return await safeJsonFetch<Record<string, any>>(`${API_BASE}/render/status`);
+    } catch (err: any) {
+      return { running: false, error: err?.message || 'Unable to fetch render status.' };
+    }
   }
 
   async open_output_folder(target_path: string): Promise<boolean> {
     if (this.hasPyWebView) {
       return window.pywebview!.api.open_output_folder(target_path);
     }
-    const res = await fetch(`${API_BASE}/open-folder`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path: target_path }),
-    });
-    const data = await res.json();
-    return !!data.success;
+    try {
+      const data = await safeJsonFetch<{ success?: boolean }>(`${API_BASE}/open-folder`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: target_path }),
+      });
+      return !!data.success;
+    } catch {
+      return false;
+    }
   }
 
   async get_ai_status(): Promise<{
@@ -185,9 +241,7 @@ class StudioApiService implements PyWebViewAPI {
     masked_key?: string;
   }> {
     try {
-      const res = await fetch(`${API_BASE}/ai/status`);
-      if (!res.ok) return { ready: false, models: [] };
-      return res.json();
+      return await safeJsonFetch(`${API_BASE}/ai/status`);
     } catch {
       return { ready: false, models: [] };
     }
@@ -210,12 +264,15 @@ class StudioApiService implements PyWebViewAPI {
     inspection?: ScriptMetadata;
     error?: string;
   }> {
-    const res = await fetch(`${API_BASE}/ai/generate`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
-    });
-    return res.json();
+    try {
+      return await safeJsonFetch(`${API_BASE}/ai/generate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+    } catch (e: any) {
+      return { success: false, error: e?.message || 'Failed to connect to AI generator endpoint.' };
+    }
   }
 
   async parse_svg(svg_content: string): Promise<{
@@ -227,16 +284,11 @@ class StudioApiService implements PyWebViewAPI {
     error?: string;
   }> {
     try {
-      const res = await fetch(`${API_BASE}/svg/parse`, {
+      return await safeJsonFetch(`${API_BASE}/svg/parse`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ svg_content }),
       });
-      if (!res.ok) {
-        const text = await res.text();
-        return { success: false, error: `Server error (${res.status}): ${text.slice(0, 150)}` };
-      }
-      return res.json();
     } catch (e: any) {
       return { success: false, error: e?.message || 'Failed to connect to SVG parse endpoint.' };
     }
@@ -265,18 +317,80 @@ class StudioApiService implements PyWebViewAPI {
     error?: string;
   }> {
     try {
-      const res = await fetch(`${API_BASE}/svg/generate`, {
+      return await safeJsonFetch(`${API_BASE}/svg/generate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(params),
       });
-      if (!res.ok) {
-        const text = await res.text();
-        return { success: false, error: `Server error (${res.status}): ${text.slice(0, 150)}` };
-      }
-      return res.json();
     } catch (e: any) {
       return { success: false, error: e?.message || 'Failed to connect to SVG generator endpoint.' };
+    }
+  }
+
+  // â”€â”€ Icon Animator (Microstock Factory) â”€â”€
+  async rig_icon(svg_content: string): Promise<RiggedSvgData> {
+    try {
+      return await safeJsonFetch<RiggedSvgData>(`${API_BASE}/icon-factory/rig`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ svg_content }),
+      });
+    } catch (e: any) {
+      return {
+        success: false,
+        viewBox: [0, 0, 512, 512],
+        width: 512,
+        height: 512,
+        primary_color: '#3b82f6',
+        cutout_color: '#ffffff',
+        palette: [],
+        layers: [],
+        primary_layer_count: 0,
+        cutout_layer_count: 0,
+        total_layers: 0,
+        error: e?.message || 'Failed to rig SVG document.',
+      };
+    }
+  }
+
+  async ai_direct_icon(params: {
+    svg_content: string;
+    name_hint?: string;
+    user_direction?: string;
+    model?: string;
+  }): Promise<AiDirectorResult> {
+    try {
+      return await safeJsonFetch<AiDirectorResult>(`${API_BASE}/icon-factory/ai-direct`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+    } catch (e: any) {
+      return { success: false, error: e?.message || 'AI Director request failed.' };
+    }
+  }
+
+  async generate_icon_factory_script(params: {
+    svg_content: string;
+    preset?: string;
+    backdrop?: string;
+    primary_color?: string;
+    secondary_color?: string;
+    duration?: number;
+    width?: number;
+    height?: number;
+    fps?: number;
+    name_hint?: string;
+    model?: string;
+  }): Promise<IconFactoryScriptResult> {
+    try {
+      return await safeJsonFetch<IconFactoryScriptResult>(`${API_BASE}/icon-factory/generate-script`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+    } catch (e: any) {
+      return { success: false, error: e?.message || 'Failed to generate Icon Factory animation.' };
     }
   }
 }
