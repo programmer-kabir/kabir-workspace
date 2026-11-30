@@ -21,6 +21,7 @@ if PROJECT_ROOT not in sys.path:
 from bottle import Bottle, ServerAdapter, request, response, static_file
 from desktop.bridge import RenderPyBridge
 from desktop.ai_generator import generate_animation_script, _get_api_key, DEFAULT_MODELS, AVAILABLE_MODELS
+from desktop.svg_animator import parse_svg_document, generate_svg_animation
 
 app = Bottle()
 bridge = RenderPyBridge()
@@ -123,6 +124,61 @@ def ai_generate():
 
     result = generate_animation_script(
         user_prompt=user_prompt,
+        duration=duration,
+        width=width,
+        height=height,
+        fps=fps,
+        api_key=api_key,
+        model=model,
+    )
+    return result
+
+
+@app.post("/api/svg/parse")
+def svg_parse():
+    """Parse SVG content and return geometry, viewBox, palette, and element count."""
+    response.content_type = "application/json"
+    data = request.json or {}
+    svg_content = str(data.get("svg_content", "")).strip()
+    if not svg_content:
+        return {"success": False, "error": "SVG content cannot be empty."}
+
+    parsed = parse_svg_document(svg_content)
+    if not parsed.get("success"):
+        return parsed
+
+    # Return summary suitable for frontend UI without sending massive path calls
+    return {
+        "success": True,
+        "viewBox": parsed.get("viewBox"),
+        "elements_count": parsed.get("elements_count"),
+        "total_path_length": parsed.get("total_path_length"),
+        "palette": parsed.get("palette"),
+    }
+
+
+@app.post("/api/svg/generate")
+def svg_generate():
+    """Generate and inspect a PyCairo animation script for uploaded SVG with motion preset or AI."""
+    response.content_type = "application/json"
+    data = request.json or {}
+    svg_content = str(data.get("svg_content", "")).strip()
+    if not svg_content:
+        return {"success": False, "error": "SVG content cannot be empty."}
+
+    preset = str(data.get("preset", "outline_draw")).strip()
+    prompt = str(data.get("prompt", "")).strip()
+    duration = float(data.get("duration", 5.0))
+    width = int(data.get("width", 1920))
+    height = int(data.get("height", 1080))
+    fps = int(data.get("fps", 30))
+    api_key = data.get("api_key")
+    model = data.get("model")
+
+    result = generate_svg_animation(
+        svg_content=svg_content,
+        preset=preset,
+        prompt=prompt,
         duration=duration,
         width=width,
         height=height,
