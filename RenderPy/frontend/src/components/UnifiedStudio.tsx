@@ -22,6 +22,7 @@ import {
   RotateCcw,
   Cpu,
   ChevronDown,
+  Layers,
 } from 'lucide-react';
 import { ScriptMetadata, SystemInfo } from '../types/pywebview';
 import { studioApi, SampleScript } from '../services/api';
@@ -91,9 +92,148 @@ const DEFAULT_AI_MODELS: AIModelOption[] = [
   { id: 'gemini-3.1-flash-lite', name: 'Gemini 3.1 Flash Lite', tag: 'Creative Lite', desc: 'Smooth vector math curves' },
 ];
 
+interface SvgMotionPreset {
+  id: string;
+  name: string;
+  tag: string;
+  description: string;
+  icon: string;
+}
+
+const SVG_MOTION_PRESETS: SvgMotionPreset[] = [
+  {
+    id: 'outline_draw',
+    name: 'Stroke Draw & Reveal',
+    tag: 'Classic Calligraphy',
+    description: 'Laser tracing progressive stroke revelation followed by smooth fill fade-in and ambient floating.',
+    icon: '🖋️',
+  },
+  {
+    id: 'cyber_neon',
+    name: 'Cyber Neon Pulse',
+    tag: 'Cyberpunk Glow',
+    description: 'Multi-pass additive neon bloom with high-frequency pulse modulation and subtle futuristic tech grid.',
+    icon: '⚡',
+  },
+  {
+    id: 'float_3d',
+    name: '3D Floating & Tilt',
+    tag: 'Cinematic Perspective',
+    description: 'Affine perspective 3D pitch/yaw tilt, smooth harmonic levitation, and dynamic ground drop shadow.',
+    icon: '🌌',
+  },
+  {
+    id: 'elastic_bounce',
+    name: 'Elastic Pop & Bounce',
+    tag: 'High Energy Entrance',
+    description: 'Spring overshoot entrance with landing shockwave ring and rhythmic liquid heartbeat bounce.',
+    icon: '💥',
+  },
+];
+
+const SAMPLE_SVGS = [
+  {
+    name: 'RenderPy Rocket',
+    svg: `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+  <path d="M50 15 C40 30 35 55 35 70 L65 70 C65 55 60 30 50 15 Z" fill="#38bdf8" stroke="#0284c7" stroke-width="2"/>
+  <circle cx="50" cy="40" r="8" fill="#ffffff" stroke="#0284c7" stroke-width="2"/>
+  <path d="M35 55 L20 70 L35 70 Z" fill="#f43f5e"/>
+  <path d="M65 55 L80 70 L65 70 Z" fill="#f43f5e"/>
+  <path d="M42 70 L50 88 L58 70 Z" fill="#fbbf24"/>
+</svg>`,
+  },
+  {
+    name: 'Cyber Shield',
+    svg: `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+  <path d="M50 10 L80 25 L80 55 C80 75 50 90 50 90 C50 90 20 75 20 55 L20 25 Z" fill="#6366f1" stroke="#a855f7" stroke-width="3"/>
+  <path d="M50 25 L70 35 L70 55 C70 68 50 78 50 78 C50 78 30 68 30 55 L30 35 Z" fill="#312e81" stroke="#38bdf8" stroke-width="2"/>
+  <circle cx="50" cy="50" r="10" fill="#38bdf8"/>
+</svg>`,
+  },
+  {
+    name: 'Golden Crown',
+    svg: `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+  <polygon points="20,75 80,75 85,35 65,55 50,25 35,55 15,35" fill="#f59e0b" stroke="#d97706" stroke-width="3"/>
+  <circle cx="50" cy="22" r="5" fill="#fef08a"/>
+  <circle cx="15" cy="32" r="4" fill="#fef08a"/>
+  <circle cx="85" cy="32" r="4" fill="#fef08a"/>
+  <rect x="25" y="75" width="50" height="8" rx="3" fill="#d97706"/>
+</svg>`,
+  },
+];
+
 export default function UnifiedStudio({ systemInfo, isReady }: UnifiedStudioProps) {
-  // Mode: AI Prompt vs Custom Script
-  const [creationMode, setCreationMode] = useState<'ai' | 'script'>('ai');
+  // Mode: AI Prompt vs SVG Vector vs Custom Script
+  const [creationMode, setCreationMode] = useState<'ai' | 'svg' | 'script'>('ai');
+
+  // SVG Vector Motion State
+  const [svgContent, setSvgContent] = useState<string>('');
+  const [svgFileName, setSvgFileName] = useState<string>('');
+  const [svgPreset, setSvgPreset] = useState<string>('outline_draw');
+  const [svgCustomPrompt, setSvgCustomPrompt] = useState<string>('');
+  const [svgMetadata, setSvgMetadata] = useState<{
+    elements_count?: number;
+    viewBox?: number[];
+    palette?: string[];
+    total_path_length?: number;
+  } | null>(null);
+  const [isParsingSvg, setIsParsingSvg] = useState<boolean>(false);
+  const svgFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleLoadSampleSvg = async (svgStr: string, name: string) => {
+    setSvgContent(svgStr);
+    setSvgFileName(name);
+    setIsParsingSvg(true);
+    try {
+      const res = await studioApi.parse_svg(svgStr);
+      if (res.success) {
+        setSvgMetadata({
+          elements_count: res.elements_count,
+          viewBox: res.viewBox,
+          palette: res.palette,
+          total_path_length: res.total_path_length,
+        });
+      }
+    } catch (e) {
+      console.error('Failed to parse sample SVG:', e);
+    } finally {
+      setIsParsingSvg(false);
+    }
+  };
+
+  const handleSvgFileUpload = (file: File) => {
+    if (!file.name.toLowerCase().endsWith('.svg')) {
+      setRenderError('Please select a valid SVG file (.svg)');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+      const content = e.target?.result as string;
+      if (content) {
+        setSvgContent(content);
+        setSvgFileName(file.name);
+        setIsParsingSvg(true);
+        try {
+          const res = await studioApi.parse_svg(content);
+          if (res.success) {
+            setSvgMetadata({
+              elements_count: res.elements_count,
+              viewBox: res.viewBox,
+              palette: res.palette,
+              total_path_length: res.total_path_length,
+            });
+          } else {
+            setRenderError(res.error || 'Failed to parse SVG geometry.');
+          }
+        } catch (err: any) {
+          setRenderError(err?.message || 'Error parsing SVG.');
+        } finally {
+          setIsParsingSvg(false);
+        }
+      }
+    };
+    reader.readAsText(file);
+  };
 
   // AI Prompt State
   const [prompt, setPrompt] = useState(
@@ -288,8 +428,47 @@ export default function UnifiedStudio({ systemInfo, isReady }: UnifiedStudioProp
         setIsGeneratingScript(false);
         setRenderError(err?.message || 'AI generation failed.');
       }
+    } else if (creationMode === 'svg') {
+      // Flow 2: SVG Vector Motion Mode
+      if (!svgContent.trim()) {
+        setRenderError('Please upload an SVG vector file or select an example SVG.');
+        return;
+      }
+
+      setIsGeneratingScript(true);
+      setAiStepText(`Compiling vector geometry and ${svgPreset.replace('_', ' ')} motion curves...`);
+
+      try {
+        const svgRes = await studioApi.generate_svg_animation({
+          svg_content: svgContent.trim(),
+          preset: svgPreset,
+          prompt: svgCustomPrompt.trim(),
+          duration,
+          width,
+          height,
+          fps,
+          model: selectedModel,
+        });
+
+        if (!svgRes.success || !svgRes.script_path) {
+          throw new Error(svgRes.error || 'SVG animation script generation failed.');
+        }
+
+        if (svgRes.metadata) {
+          setScriptMeta(svgRes.metadata);
+        }
+
+        setAiStepText('Vector motion script verified! Starting multi-core turbo render...');
+        setIsGeneratingScript(false);
+
+        // Immediately start multi-core render
+        await executeRender(svgRes.script_path);
+      } catch (err: any) {
+        setIsGeneratingScript(false);
+        setRenderError(err?.message || 'SVG animation generation failed.');
+      }
     } else {
-      // Flow 2: Custom Script Mode
+      // Flow 3: Custom Script Mode
       if (!scriptMeta?.script_path) {
         setRenderError('Please upload or select a Python script first.');
         return;
@@ -333,12 +512,16 @@ export default function UnifiedStudio({ systemInfo, isReady }: UnifiedStudioProp
         <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-white/[0.08]">
           <div className="flex items-center gap-3.5">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-sky-500 to-indigo-500 text-slate-950 shadow-lg shadow-sky-500/20 ring-1 ring-white/20">
-              {creationMode === 'ai' ? <Wand2 className="h-5 w-5" /> : <Sliders className="h-5 w-5" />}
+              {creationMode === 'ai' ? <Wand2 className="h-5 w-5" /> : creationMode === 'svg' ? <Layers className="h-5 w-5" /> : <Sliders className="h-5 w-5" />}
             </div>
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-base font-bold text-white tracking-tight">
-                  {creationMode === 'ai' ? 'AI Text-to-Video Studio' : 'Custom Script Studio'}
+                  {creationMode === 'ai'
+                    ? 'AI Text-to-Video Studio'
+                    : creationMode === 'svg'
+                    ? 'SVG Vector Motion Studio'
+                    : 'Custom Script Studio'}
                 </h3>
                 <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-sky-300 border border-sky-500/30">
                   <Sparkles className="h-3 w-3" /> No-Code Output
@@ -347,6 +530,8 @@ export default function UnifiedStudio({ systemInfo, isReady }: UnifiedStudioProp
               <p className="text-xs text-slate-400 mt-0.5">
                 {creationMode === 'ai'
                   ? 'Describe your vision, set output specs, and generate video directly'
+                  : creationMode === 'svg'
+                  ? 'Upload SVG logos or icons, select motion presets, and render vector videos'
                   : 'Load any PyCairo script, customize output specs, and render to video'}
               </p>
             </div>
@@ -365,6 +550,23 @@ export default function UnifiedStudio({ systemInfo, isReady }: UnifiedStudioProp
             >
               <Wand2 className="h-3.5 w-3.5" />
               <span>AI Prompt-to-Video</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCreationMode('svg');
+                if (!svgContent && SAMPLE_SVGS[0]) {
+                  handleLoadSampleSvg(SAMPLE_SVGS[0].svg, SAMPLE_SVGS[0].name);
+                }
+              }}
+              className={`flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                creationMode === 'svg'
+                  ? 'bg-gradient-to-r from-sky-500 to-indigo-500 text-slate-950 font-bold shadow-md shadow-sky-500/20'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Layers className="h-3.5 w-3.5" />
+              <span>SVG Vector Motion</span>
             </button>
             <button
               type="button"
@@ -464,6 +666,214 @@ export default function UnifiedStudio({ systemInfo, isReady }: UnifiedStudioProp
                   {availableModels.find((m) => m.id === selectedModel)?.desc}
                 </p>
               )}
+            </div>
+          </div>
+        ) : creationMode === 'svg' ? (
+          <div className="space-y-4 animate-fadeIn">
+            <input
+              ref={svgFileInputRef}
+              type="file"
+              accept=".svg"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) handleSvgFileUpload(f);
+                e.target.value = '';
+              }}
+            />
+
+            {/* SVG Upload or Preview Card */}
+            {svgContent ? (
+              <div className="rounded-2xl border border-sky-500/30 bg-slate-900/80 p-5 space-y-4 shadow-xl">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="h-10 w-10 rounded-xl bg-gradient-to-tr from-sky-500 to-indigo-500 text-slate-950 flex items-center justify-center font-bold text-lg shadow-md shadow-sky-500/20">
+                      🎨
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h4 className="text-sm font-bold text-white">{svgFileName || 'Custom Vector Graphic'}</h4>
+                        <span className="rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-0.5 text-[10px] font-mono text-emerald-400 font-semibold">
+                          Valid Vector
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-400 font-mono mt-0.5">
+                        {svgMetadata?.elements_count ?? 0} shapes • ViewBox: [{svgMetadata?.viewBox?.join(', ')}] • Length: {svgMetadata?.total_path_length ?? 0}px
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => svgFileInputRef.current?.click()}
+                      className="rounded-xl border border-white/10 bg-white/[0.05] hover:bg-white/10 px-3.5 py-1.5 text-xs font-semibold text-slate-200 transition"
+                    >
+                      Upload New SVG
+                    </button>
+                  </div>
+                </div>
+
+                {/* Live Vector Graphic & Palette Preview */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-center bg-slate-950/60 rounded-xl p-4 border border-white/[0.06]">
+                  {/* Visual SVG Renderer */}
+                  <div className="h-36 flex items-center justify-center p-2 rounded-lg bg-black/40 border border-white/5 relative overflow-hidden group">
+                    <div
+                      className="w-full h-full flex items-center justify-center [&>svg]:max-h-full [&>svg]:max-w-full [&>svg]:w-auto [&>svg]:h-auto drop-shadow-[0_0_12px_rgba(56,189,248,0.3)] transition-transform duration-300 group-hover:scale-105"
+                      dangerouslySetInnerHTML={{ __html: svgContent }}
+                    />
+                  </div>
+
+                  {/* Geometry & Palette Details */}
+                  <div className="md:col-span-2 space-y-2.5 text-xs">
+                    <div className="flex items-center justify-between border-b border-white/[0.06] pb-2">
+                      <span className="text-slate-400">Geometry Summary</span>
+                      <span className="font-mono text-sky-300 font-bold">
+                        {svgMetadata?.elements_count ?? 0} Elements ({svgPreset.replace('_', ' ')})
+                      </span>
+                    </div>
+
+                    {/* Color Palette chips */}
+                    {svgMetadata?.palette && svgMetadata.palette.length > 0 && (
+                      <div className="space-y-1.5 pt-1">
+                        <span className="text-[11px] text-slate-400 font-medium block">Extracted Vector Palette:</span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {svgMetadata.palette.map((col, idx) => (
+                            <div
+                              key={idx}
+                              className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[11px] font-mono"
+                            >
+                              <span
+                                className="h-3 w-3 rounded-full border border-white/20 shadow-sm"
+                                style={{ backgroundColor: col }}
+                              />
+                              <span className="text-slate-300">{col}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Quick Sample Switcher */}
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      <span className="text-[11px] text-slate-400 font-medium">Try Sample:</span>
+                      {SAMPLE_SVGS.map((sample, sIdx) => (
+                        <button
+                          key={sIdx}
+                          type="button"
+                          onClick={() => handleLoadSampleSvg(sample.svg, sample.name)}
+                          className="rounded-lg border border-white/[0.08] bg-white/[0.03] hover:bg-sky-500/15 hover:border-sky-500/30 px-2 py-0.5 text-[11px] text-slate-300 hover:text-white transition"
+                        >
+                          {sample.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div
+                  onClick={() => svgFileInputRef.current?.click()}
+                  className="cursor-pointer rounded-2xl border-2 border-dashed border-sky-500/30 hover:border-sky-400 bg-sky-950/10 hover:bg-sky-950/20 p-8 text-center transition group shadow-inner"
+                >
+                  <div className="h-12 w-12 rounded-2xl bg-sky-500/10 text-sky-400 flex items-center justify-center mx-auto border border-sky-500/20 group-hover:scale-110 transition duration-300">
+                    <UploadCloud className="h-6 w-6" />
+                  </div>
+                  <h4 className="mt-3 text-sm font-bold text-white">
+                    Drop your SVG vector logo, icon, or artwork here
+                  </h4>
+                  <p className="text-xs text-slate-400 mt-1 max-w-md mx-auto">
+                    RenderPy extracts paths, strokes, fills, and dimensions automatically to render high-definition motion videos.
+                  </p>
+                </div>
+
+                {/* Instant Samples */}
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  <span className="text-xs text-slate-400 font-medium">Or start with a sample:</span>
+                  {SAMPLE_SVGS.map((sample, sIdx) => (
+                    <button
+                      key={sIdx}
+                      type="button"
+                      onClick={() => handleLoadSampleSvg(sample.svg, sample.name)}
+                      className="rounded-xl border border-white/[0.08] bg-white/[0.04] hover:bg-sky-500/20 hover:border-sky-500/40 px-3 py-1.5 text-xs text-slate-200 hover:text-white font-medium transition shadow-sm"
+                    >
+                      ✨ {sample.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Motion Presets Grid */}
+            <div className="space-y-2 pt-2">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
+                  <span>Choose Vector Motion Preset</span>
+                </label>
+                <span className="text-[11px] font-mono text-sky-400 font-medium">
+                  Pure PyCairo Native Vectors
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {SVG_MOTION_PRESETS.map((presetItem) => {
+                  const isSelected = svgPreset === presetItem.id;
+                  return (
+                    <button
+                      key={presetItem.id}
+                      type="button"
+                      onClick={() => setSvgPreset(presetItem.id)}
+                      disabled={isGeneratingScript || isRendering}
+                      className={`rounded-2xl p-4 text-left border transition-all duration-300 relative overflow-hidden group ${
+                        isSelected
+                          ? 'border-sky-400/80 bg-sky-950/40 shadow-lg shadow-sky-500/15 ring-2 ring-sky-400/20'
+                          : 'border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.05] hover:border-white/20'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-2xl">{presetItem.icon}</span>
+                        <span
+                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                            isSelected
+                              ? 'border-sky-400/40 bg-sky-400/20 text-sky-200'
+                              : 'border-white/10 bg-white/[0.03] text-slate-400'
+                          }`}
+                        >
+                          {presetItem.tag}
+                        </span>
+                      </div>
+                      <h5 className="text-xs font-bold text-white group-hover:text-sky-300 transition">
+                        {presetItem.name}
+                      </h5>
+                      <p className="text-[11px] text-slate-400 mt-1 leading-relaxed line-clamp-2">
+                        {presetItem.description}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Optional Custom AI Vector Motion Prompt */}
+            <div className="rounded-2xl border border-white/[0.08] bg-white/[0.02] p-3.5 space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                  <Sparkles className="h-3.5 w-3.5 text-sky-400" />
+                  <span>Custom Motion Concept (Optional)</span>
+                </label>
+                <span className="text-[11px] text-slate-400 font-mono">
+                  Leave blank to use chosen preset
+                </span>
+              </div>
+              <input
+                type="text"
+                value={svgCustomPrompt}
+                onChange={(e) => setSvgCustomPrompt(e.target.value)}
+                placeholder="e.g. Explode into spinning neon particles, pause mid-air, then violently reassemble with an electric flash..."
+                disabled={isGeneratingScript || isRendering}
+                className="w-full rounded-xl border border-white/10 bg-slate-900/80 py-2.5 px-3.5 text-xs text-white placeholder-slate-500 transition focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+              />
             </div>
           </div>
         ) : (
@@ -737,7 +1147,13 @@ export default function UnifiedStudio({ systemInfo, isReady }: UnifiedStudioProp
               className="flex items-center gap-2.5 rounded-2xl bg-gradient-to-r from-sky-400 via-indigo-400 to-sky-400 bg-[length:200%_auto] px-8 py-3.5 text-sm font-extrabold text-slate-950 shadow-xl shadow-sky-500/25 hover:shadow-sky-500/40 hover:scale-[1.02] active:scale-[0.98] transition-all duration-300"
             >
               <Sparkles className="h-4.5 w-4.5" />
-              <span>Generate Video</span>
+              <span>
+                {creationMode === 'svg'
+                  ? 'Generate SVG Motion Video'
+                  : creationMode === 'ai'
+                  ? 'Generate Video with AI'
+                  : 'Render Script to Video'}
+              </span>
             </button>
           </div>
         )}

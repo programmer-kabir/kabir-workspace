@@ -217,6 +217,52 @@ class StudioApiService implements PyWebViewAPI {
     });
     return res.json();
   }
+
+  async parse_svg(svg_content: string): Promise<{
+    success: boolean;
+    viewBox?: number[];
+    elements_count?: number;
+    total_path_length?: number;
+    palette?: string[];
+    error?: string;
+  }> {
+    const res = await fetch(`${API_BASE}/svg/parse`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ svg_content }),
+    });
+    return res.json();
+  }
+
+  async generate_svg_animation(params: {
+    svg_content: string;
+    preset?: string;
+    prompt?: string;
+    duration?: number;
+    width?: number;
+    height?: number;
+    fps?: number;
+    api_key?: string;
+    model?: string;
+  }): Promise<{
+    success: boolean;
+    script_path?: string;
+    code?: string;
+    metadata?: ScriptMetadata;
+    elements_count?: number;
+    palette?: string[];
+    viewBox?: number[];
+    model_used?: string;
+    preset?: string;
+    error?: string;
+  }> {
+    const res = await fetch(`${API_BASE}/svg/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    return res.json();
+  }
 }
 
 export const studioApi = new StudioApiService();
