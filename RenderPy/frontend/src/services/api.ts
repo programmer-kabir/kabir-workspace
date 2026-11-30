@@ -226,12 +226,20 @@ class StudioApiService implements PyWebViewAPI {
     palette?: string[];
     error?: string;
   }> {
-    const res = await fetch(`${API_BASE}/svg/parse`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ svg_content }),
-    });
-    return res.json();
+    try {
+      const res = await fetch(`${API_BASE}/svg/parse`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ svg_content }),
+      });
+      if (!res.ok) {
+        const text = await res.text();
+        return { success: false, error: `Server error (${res.status}): ${text.slice(0, 150)}` };
+      }
+      return res.json();
+    } catch (e: any) {
+      return { success: false, error: e?.message || 'Failed to connect to SVG parse endpoint.' };
+    }
   }
 
   async generate_svg_animation(params: {
@@ -256,12 +264,20 @@ class StudioApiService implements PyWebViewAPI {
     preset?: string;
     error?: string;
   }> {
-    const res = await fetch(`${API_BASE}/svg/generate`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
-    });
-    return res.json();
+    try {
+      const res = await fetch(`${API_BASE}/svg/generate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+      if (!res.ok) {
+        const text = await res.text();
+        return { success: false, error: `Server error (${res.status}): ${text.slice(0, 150)}` };
+      }
+      return res.json();
+    } catch (e: any) {
+      return { success: false, error: e?.message || 'Failed to connect to SVG generator endpoint.' };
+    }
   }
 }
 

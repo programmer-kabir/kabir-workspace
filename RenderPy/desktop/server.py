@@ -6,6 +6,7 @@ Enables running in standard browsers (Brave/Chrome/Edge) AND on cloud servers (H
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
@@ -69,6 +70,34 @@ def options_handler(path: str):
     return {}
 
 
+def _get_json_body() -> dict:
+    """Safely extract JSON body from request without throwing Bottle 400 HTML."""
+    try:
+        if request.json and isinstance(request.json, dict):
+            return request.json
+    except Exception:
+        pass
+    try:
+        raw = request.body.read()
+        if raw:
+            parsed = json.loads(raw.decode("utf-8", errors="ignore"))
+            if isinstance(parsed, dict):
+                return parsed
+    except Exception:
+        pass
+    return {}
+
+
+@app.error(400)
+@app.error(404)
+@app.error(405)
+@app.error(500)
+def api_error_handler(err):
+    response.content_type = "application/json"
+    msg = getattr(err, "body", None) or getattr(err, "exception", None) or f"HTTP {err.status_code}"
+    return json.dumps({"success": False, "error": f"{msg}"})
+
+
 # ── API Endpoints ─────────────────────────────────────────────────────────────
 
 @app.get("/api/system-info")
@@ -109,7 +138,7 @@ def ai_status():
 def ai_generate():
     """Generate a PyCairo animation script from a user prompt using Gemini."""
     response.content_type = "application/json"
-    data = request.json or {}
+    data = _get_json_body()
     user_prompt = str(data.get("prompt", "")).strip()
 
     if not user_prompt:
@@ -138,7 +167,7 @@ def ai_generate():
 def svg_parse():
     """Parse SVG content and return geometry, viewBox, palette, and element count."""
     response.content_type = "application/json"
-    data = request.json or {}
+    data = _get_json_body()
     svg_content = str(data.get("svg_content", "")).strip()
     if not svg_content:
         return {"success": False, "error": "SVG content cannot be empty."}
@@ -161,7 +190,7 @@ def svg_parse():
 def svg_generate():
     """Generate and inspect a PyCairo animation script for uploaded SVG with motion preset or AI."""
     response.content_type = "application/json"
-    data = request.json or {}
+    data = _get_json_body()
     svg_content = str(data.get("svg_content", "")).strip()
     if not svg_content:
         return {"success": False, "error": "SVG content cannot be empty."}
@@ -193,7 +222,7 @@ def svg_generate():
 def upload_script():
     """Save browser-uploaded .py script content and inspect it."""
     response.content_type = "application/json"
-    data = request.json or {}
+    data = _get_json_body()
     filename = str(data.get("filename", "uploaded_script.py"))
     content = data.get("content")
 
@@ -215,7 +244,7 @@ def upload_script():
 @app.post("/api/inspect")
 def inspect_script():
     response.content_type = "application/json"
-    data = request.json or {}
+    data = _get_json_body()
     path = data.get("script_path", "")
     return bridge.inspect_script(
         path,
@@ -229,7 +258,7 @@ def inspect_script():
 @app.post("/api/preview")
 def render_preview():
     response.content_type = "application/json"
-    data = request.json or {}
+    data = _get_json_body()
     path = data.get("script_path", "")
     timestamp = float(data.get("timestamp", 0.0))
     max_width = int(data.get("max_width", 1280))
@@ -239,7 +268,7 @@ def render_preview():
 @app.post("/api/preview-video")
 def render_preview_video():
     response.content_type = "application/json"
-    data = request.json or {}
+    data = _get_json_body()
     path = data.get("script_path", "")
     max_width = int(data.get("max_width", 640))
     res = bridge.render_preview_video(path, max_width=max_width)
@@ -259,7 +288,7 @@ def serve_preview_video(filename: str):
 @app.post("/api/render/start")
 def start_render():
     response.content_type = "application/json"
-    options = request.json or {}
+    options = _get_json_body()
     return bridge.start_render(options)
 
 
