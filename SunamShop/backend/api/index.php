@@ -35,6 +35,8 @@ use SunamShop\Controllers\AuthController;
 use SunamShop\Controllers\CategoryController;
 use SunamShop\Controllers\ProductController;
 use SunamShop\Controllers\DeliveryZoneController;
+use SunamShop\Controllers\OrderController;
+use SunamShop\Controllers\AddressController;
 
 $request = new Request();
 $router = new Router();
@@ -55,6 +57,15 @@ $router->get('/api/v1/categories', [CategoryController::class, 'index']);
 $router->get('/api/v1/products', [ProductController::class, 'index']);
 $router->get('/api/v1/products/{slug}', [ProductController::class, 'show']);
 $router->get('/api/v1/delivery-zones', [DeliveryZoneController::class, 'index']);
+
+// 5. Orders & Account Routes
+$router->post('/api/v1/orders', [OrderController::class, 'store']);
+$router->get('/api/v1/orders/my-orders', [OrderController::class, 'myOrders'], [[AuthMiddleware::class, 'handle']]);
+$router->get('/api/v1/orders/{orderNumber}/track', [OrderController::class, 'track']);
+
+$router->get('/api/v1/account/addresses', [AddressController::class, 'index'], [[AuthMiddleware::class, 'handle']]);
+$router->post('/api/v1/account/addresses', [AddressController::class, 'store'], [[AuthMiddleware::class, 'handle']]);
+$router->delete('/api/v1/account/addresses/{id}', [AddressController::class, 'destroy'], [[AuthMiddleware::class, 'handle']]);
 
 // 5. Admin Protected Routes (Role: 1 = SUPER_ADMIN, 2 = ADMIN, 3 = STORE_MANAGER)
 $adminRoleCheck = RoleMiddleware::hasAny([1, 2, 3]);

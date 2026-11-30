@@ -6,6 +6,7 @@
 
 $workspaceRoot = $PSScriptRoot
 if (-not $workspaceRoot) { $workspaceRoot = (Get-Item ".").FullName }
+$ProgressPreference = 'SilentlyContinue'
 
 $targetZip = Join-Path $workspaceRoot "KABIR_WORKSPACE_ALL_SECRETS_BACKUP.zip"
 
@@ -29,6 +30,6 @@ try {
     Write-Host " Every frontend and backend project is now fully configured and ready to run!" -ForegroundColor Cyan
     Write-Host "=================================================" -ForegroundColor Cyan
 } catch {
-    Write-Host "`nFailed to restore archive: $_" -ForegroundColor Red
+    Write-Host ("`nFailed to restore archive: " + $_.Exception.Message) -ForegroundColor Red
     exit 1
 }

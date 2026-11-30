@@ -13,7 +13,7 @@ $db->prepare('UPDATE users SET password_hash = ? WHERE phone = "01700000000"')->
  * SUNAM SHOP — Backend API Integration Test Suite
  */
 
-function runRequest(string $method, string $uri, array $body = [], ?string $token = null): array
+function runRequest(string $method, string $uri, array $body = [], ?string $token = null, array $extraHeaders = []): array
 {
     \SunamShop\Core\Response::$hasResponded = false;
     // Reset superglobals
@@ -21,6 +21,7 @@ function runRequest(string $method, string $uri, array $body = [], ?string $toke
     $_SERVER['REQUEST_URI'] = $uri;
     $_GET = [];
     $_POST = [];
+    unset($_SERVER['HTTP_IDEMPOTENCY_KEY']);
     
     // Setup query params if GET
     $parts = parse_url($uri);
@@ -34,9 +35,12 @@ function runRequest(string $method, string $uri, array $body = [], ?string $toke
         unset($_SERVER['HTTP_AUTHORIZATION']);
     }
 
+    foreach ($extraHeaders as $k => $v) {
+        $_SERVER['HTTP_' . strtoupper(str_replace('-', '_', $k))] = $v;
+    }
+
     if (!empty($body)) {
         $_SERVER['CONTENT_TYPE'] = 'application/json';
-        // Mock php://input via stream filter or standard POST
         $_POST = $body;
     }
 
@@ -141,4 +145,65 @@ if (!$rejected['success'] && $rejected['status_code'] === 401) {
     exit(1);
 }
 
-echo "\nALL 7 BACKEND API TESTS PASSED SUCCESSFULLY! 🚀\n";
+// Test 8: Product Filter & Single Product Detail (with images & variants)
+echo "[TEST 8] GET /api/v1/products?category_slug=fresh-fish & /products/fresh-ruhi-fish ... ";
+$fishList = runRequest('GET', '/api/v1/products?category_slug=fresh-fish');
+$fishDetail = runRequest('GET', '/api/v1/products/fresh-ruhi-fish');
+if (
+    $fishList['success'] && count($fishList['data']) >= 2 &&
+    $fishDetail['success'] && !empty($fishDetail['data']['images']) && count($fishDetail['data']['variants']) >= 2
+) {
+    echo "PASS (" . count($fishList['data']) . " fish products, detail with " . count($fishDetail['data']['variants']) . " variants)\n";
+} else {
+    echo "FAIL\n";
+    print_r($fishList);
+    print_r($fishDetail);
+    exit(1);
+}
+
+// Test 9: Guest Order Placement with Idempotency-Key + Order Tracking
+echo "[TEST 9] POST /api/v1/orders (Idempotent Guest Checkout) & Track ... ";
+$idemKey = 'test-idem-' . uniqid();
+$orderPayload = [
+    'customer_name' => 'টেস্ট কাস্টমার',
+    'customer_phone' => '01812345678',
+    'delivery_zone_id' => 1,
+    'area_name' => 'হাসন নগর',
+    'delivery_address' => 'বাসা ১২, রোড ৩',
+    'payment_method' => 'COD',
+    'variable_weight_confirmed' => true,
+    'items' => [
+        ['product_id' => 1, 'variant_id' => 1, 'quantity' => 1],
+        ['product_id' => 3, 'quantity' => 1],
+    ],
+];
+$orderRes = runRequest('POST', '/api/v1/orders', $orderPayload, null, ['Idempotency-Key' => $idemKey]);
+$orderReplay = runRequest('POST', '/api/v1/orders', $orderPayload, null, ['Idempotency-Key' => $idemKey]);
+
+if (
+    $orderRes['success'] &&
+    !empty($orderRes['data']['order_number']) &&
+    $orderReplay['success'] &&
+    $orderReplay['data']['order_number'] === $orderRes['data']['order_number']
+) {
+    $ordNum = $orderRes['data']['order_number'];
+    $trackRes = runRequest('GET', "/api/v1/orders/{$ordNum}/track");
+    if ($trackRes['success'] && $trackRes['data']['order_number'] === $ordNum && count($trackRes['data']['items']) === 2) {
+        // Cleanup test order and restore stock
+        $db->prepare('DELETE FROM orders WHERE order_number = ?')->execute([$ordNum]);
+        $db->prepare('DELETE FROM idempotency_keys WHERE idempotency_key = ?')->execute([$idemKey]);
+        $db->prepare('UPDATE inventory SET reserved_stock = 0, available_stock = current_stock WHERE product_id = 3')->execute();
+        echo "PASS (Order {$ordNum} created, idempotent replay matched, tracking verified)\n";
+    } else {
+        echo "FAIL (Tracking failed)\n";
+        print_r($trackRes);
+        exit(1);
+    }
+} else {
+    echo "FAIL\n";
+    print_r($orderRes);
+    print_r($orderReplay);
+    exit(1);
+}
+
+echo "\nALL 9 BACKEND API TESTS PASSED SUCCESSFULLY! 🚀\n";

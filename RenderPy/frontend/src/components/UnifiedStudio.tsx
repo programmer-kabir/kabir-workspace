@@ -160,6 +160,55 @@ const SAMPLE_SVGS = [
   <rect x="25" y="75" width="50" height="8" rx="3" fill="#d97706"/>
 </svg>`,
   },
+  {
+    name: 'SaaS Cloud Drive',
+    svg: `<svg viewBox="0 0 800 450" xmlns="http://www.w3.org/2000/svg">
+  <path d="M150 250 C120 180 200 120 300 140 C350 80 480 70 540 130 C630 110 700 180 670 260 C710 320 650 390 560 380 C480 410 320 400 240 370 C160 380 110 320 150 250 Z" fill="#dbeafe"/>
+  <circle cx="340" cy="110" r="12" fill="#bfdbfe"/>
+  <circle cx="380" cy="90" r="6" fill="#bfdbfe"/>
+  <circle cx="620" cy="170" r="8" fill="#bfdbfe"/>
+  <circle cx="650" cy="200" r="14" fill="#bfdbfe"/>
+  <rect x="110" y="65" width="90" height="90" rx="18" fill="#ffffff"/>
+  <path d="M135 85 L165 85 L175 95 L175 135 L135 135 Z" fill="#f8fafc" stroke="#cbd5e1" stroke-width="2"/>
+  <path d="M165 85 L165 95 L175 95 Z" fill="#3b82f6"/>
+  <rect x="635" y="210" width="90" height="90" rx="18" fill="#ffffff"/>
+  <path d="M660 265 C650 265 645 255 650 248 C650 240 660 235 668 238 C672 230 685 230 690 236 C696 235 702 240 702 248 C708 250 710 260 705 265 Z" fill="#3b82f6"/>
+  <path d="M677 245 L677 260 M673 249 L677 245 L681 249" stroke="#ffffff" stroke-width="2.5" fill="none"/>
+  <rect x="230" y="105" width="360" height="270" rx="14" fill="#ffffff"/>
+  <path d="M230 105 L590 105 L590 135 L230 135 Z" fill="#bfdbfe"/>
+  <circle cx="248" cy="120" r="4.5" fill="#3b82f6"/>
+  <circle cx="262" cy="120" r="4.5" fill="#60a5fa"/>
+  <circle cx="276" cy="120" r="4.5" fill="#93c5fd"/>
+  <rect x="295" y="155" width="190" height="28" rx="6" fill="#eff6ff"/>
+  <rect x="490" y="155" width="36" height="28" rx="6" fill="#3b82f6"/>
+  <circle cx="508" cy="167" r="5" stroke="#ffffff" stroke-width="1.5" fill="none"/>
+  <line x1="512" y1="171" x2="517" y2="176" stroke="#ffffff" stroke-width="1.5"/>
+  <rect x="255" y="200" width="95" height="75" rx="8" fill="#f1f5f9"/>
+  <path d="M280 220 L295 220 L300 225 L325 225 L325 255 L280 255 Z" fill="#fbbf24"/>
+  <rect x="283" y="260" width="38" height="4" rx="2" fill="#cbd5e1"/>
+  <rect x="365" y="200" width="95" height="75" rx="8" fill="#f1f5f9"/>
+  <path d="M390 220 L405 220 L410 225 L435 225 L435 255 L390 255 Z" fill="#fbbf24"/>
+  <rect x="393" y="260" width="38" height="4" rx="2" fill="#cbd5e1"/>
+  <rect x="475" y="200" width="95" height="75" rx="8" fill="#f1f5f9"/>
+  <path d="M500 220 L515 220 L520 225 L545 225 L545 255 L500 255 Z" fill="#fbbf24"/>
+  <rect x="503" y="260" width="38" height="4" rx="2" fill="#cbd5e1"/>
+  <rect x="255" y="285" width="95" height="75" rx="8" fill="#f1f5f9"/>
+  <rect x="275" y="297" width="55" height="45" rx="4" fill="#3b82f6"/>
+  <polygon points="275,335 295,315 310,330 320,320 330,335 330,342 275,342" fill="#60a5fa"/>
+  <circle cx="318" cy="308" r="4" fill="#93c5fd"/>
+  <rect x="283" y="348" width="38" height="4" rx="2" fill="#cbd5e1"/>
+  <rect x="365" y="285" width="95" height="75" rx="8" fill="#f1f5f9"/>
+  <rect x="385" y="297" width="55" height="45" rx="4" fill="#3b82f6"/>
+  <polygon points="385,335 405,315 420,330 430,320 440,335 440,342 385,342" fill="#60a5fa"/>
+  <circle cx="428" cy="308" r="4" fill="#93c5fd"/>
+  <rect x="393" y="348" width="38" height="4" rx="2" fill="#cbd5e1"/>
+  <rect x="475" y="285" width="95" height="75" rx="8" fill="#f1f5f9"/>
+  <rect x="495" y="297" width="55" height="45" rx="4" fill="#3b82f6"/>
+  <polygon points="495,335 515,315 530,330 540,320 550,335 550,342 495,342" fill="#60a5fa"/>
+  <circle cx="538" cy="308" r="4" fill="#93c5fd"/>
+  <rect x="503" y="348" width="38" height="4" rx="2" fill="#cbd5e1"/>
+</svg>`,
+  },
 ];
 
 export default function UnifiedStudio({ systemInfo, isReady }: UnifiedStudioProps) {
