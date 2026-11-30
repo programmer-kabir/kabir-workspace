@@ -126,7 +126,12 @@ def _call_gemini(prompt: str, system_instruction: str, api_key: str, preferred_m
 
 
 def _clean_code(raw_text: str) -> str:
-    """Strip markdown code fence blocks if present."""
+    """Extract code from markdown fences, robust against surrounding text."""
+    # Check for fenced code block anywhere in output
+    match = re.search(r"```(?:python)?\s*\n(.*?)```", raw_text, re.DOTALL)
+    if match:
+        return match.group(1).strip()
+
     code = raw_text.strip()
     if code.startswith("```"):
         lines = code.splitlines()
