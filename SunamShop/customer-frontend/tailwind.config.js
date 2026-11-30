@@ -1,23 +1,20 @@
 /** @type {import('tailwindcss').Config} */
-module.exports = {
+export default {
   content: [
-    './app/**/*.{js,ts,jsx,tsx,mdx}',
-    './components/**/*.{js,ts,jsx,tsx,mdx}',
-    './context/**/*.{js,ts,jsx,tsx,mdx}',
-    './providers/**/*.{js,ts,jsx,tsx,mdx}',
-    './hooks/**/*.{js,ts,jsx,tsx,mdx}',
+    './index.html',
+    './src/**/*.{js,ts,jsx,tsx}',
   ],
   theme: {
     extend: {
       colors: {
         store: {
-          dark: '#0A2E20',       // Deep Forest Green (Top bar & active states)
-          primary: '#124E38',    // Master Emerald Green (Brand color from image)
+          dark: '#0A2E20',
+          primary: '#124E38',
           primaryHover: '#0E3E2D',
-          accent: '#10B981',     // Vibrant Fresh Green (Buttons & highlights)
+          accent: '#10B981',
           accentLight: '#E8F5E9',
-          cream: '#F4F7F4',      // Soft off-white/cream hero background
-          card: '#F6F7F9',       // Clean soft gray for product & category cards
+          cream: '#F4F7F4',
+          card: '#F6F7F9',
           border: '#E5E7EB',
           textMuted: '#6B7280',
           orange: '#F97316',

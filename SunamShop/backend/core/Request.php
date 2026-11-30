@@ -35,6 +35,19 @@ final class Request
                 $headers[$name] = $value;
             }
         }
+        if (!isset($headers['Authorization']) && !empty($_SERVER['REDIRECT_HTTP_AUTHORIZATION'])) {
+            $headers['Authorization'] = $_SERVER['REDIRECT_HTTP_AUTHORIZATION'];
+        }
+        if (!isset($headers['Authorization']) && function_exists('apache_request_headers')) {
+            $apacheHeaders = apache_request_headers();
+            if (is_array($apacheHeaders)) {
+                foreach ($apacheHeaders as $k => $v) {
+                    if (strcasecmp($k, 'Authorization') === 0) {
+                        $headers['Authorization'] = $v;
+                    }
+                }
+            }
+        }
         if (isset($_SERVER['CONTENT_TYPE'])) {
             $headers['Content-Type'] = $_SERVER['CONTENT_TYPE'];
         }
