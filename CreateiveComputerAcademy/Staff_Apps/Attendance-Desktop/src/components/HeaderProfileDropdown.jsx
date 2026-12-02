@@ -61,7 +61,7 @@ const HeaderProfileDropdown = ({ setActiveTab, onLogout }) => {
           <span className="absolute bottom-0 right-0 w-2 h-2 rounded-full bg-emerald-500 ring-1 ring-white dark:ring-slate-900" />
         </div>
 
-        <span className="hidden sm:inline-block font-bold text-xs text-slate-700 dark:text-slate-200 max-w-[100px] truncate">
+        <span className="hidden lg:inline-block font-bold text-xs text-slate-700 dark:text-slate-200 max-w-[100px] truncate">
           {currentUser?.name?.split(' ')[0] || 'Staff'}
         </span>
 

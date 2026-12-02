@@ -9,6 +9,7 @@ import {
 } from 'react-icons/fi';
 import { toast } from 'sonner';
 import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
 import { getApiBase } from '../utils/api';
 import WorkstationVideoPlayerModal from './WorkstationVideoPlayerModal';
 
@@ -26,6 +27,8 @@ const formatSeconds = (totalSeconds) => {
 
 export default function MyWorkstationView() {
   const { currentUser } = useAuth();
+  const { t, language } = useLanguage();
+  const isBn = language === 'bn';
 
   const [selectedDate, setSelectedDate] = useState(() => {
     const d = new Date();
@@ -100,10 +103,12 @@ export default function MyWorkstationView() {
             </div>
             <div>
               <h1 className="text-xl md:text-2xl font-black text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
-                My Workstation & Recordings
+                {t('my_workstation') || 'My Workstation & Recordings'}
               </h1>
               <p className="text-xs md:text-sm text-slate-500 dark:text-slate-400 font-medium">
-                আপনার দৈনিক কাজের ভিডিও রেকর্ডিং এবং ইনঅ্যাক্টিভিটি (Idle) লগ পর্যবেক্ষণ করুন।
+                {isBn
+                  ? 'আপনার দৈনিক কাজের ভিডিও রেকর্ডিং এবং ইনঅ্যাক্টিভিটি (Idle) লগ পর্যবেক্ষণ করুন।'
+                  : 'Monitor your daily screen activity recordings and inactivity alert logs.'}
               </p>
             </div>
           </div>

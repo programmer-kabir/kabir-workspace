@@ -8,8 +8,8 @@
 - **Project Type:** Local E-commerce / Online Grocery / Home Delivery
 - **Initial Launch Location:** Sunamganj Sadar, Bangladesh
 - **Future Expansion:** All 11 Upazilas of Sunamganj District
-- **Customer Storefront:** Next.js 15+ (App Router, Server Components, TypeScript, Tailwind CSS)
-- **Admin & Operations Dashboard:** Standalone Admin Portal (Separate Project, React/Next.js, Tailwind CSS)
+- **Customer Storefront:** React 18 + Vite + React Router SPA (TypeScript, Tailwind CSS — 100% cPanel Shared Hosting Static Build Ready)
+- **Admin & Operations Dashboard:** Standalone Admin Portal (React 18 + Vite, TypeScript, Tailwind CSS)
 - **Backend:** Core PHP 8.2+ (RESTful API, PDO, Prepared Statements)
 - **Database:** MySQL 8+ / MariaDB 10.4+ (InnoDB, `utf8mb4_unicode_ci`)
 - **Architecture:** Headless E-commerce (Multi-client: Storefront + Admin Dashboard decoupled)
@@ -22,7 +22,7 @@
 ## 📂 Project Structure
 ```
 sunam-shop/
-├── customer-frontend/            # Customer Storefront (Next.js App Router, SSR, SEO, Bilingual)
+├── customer-frontend/            # Customer Storefront (Vite + React SPA, Shared Hosting Static Build, Bilingual)
 ├── admin-frontend/               # Standalone Admin Portal (Dashboard, Orders, Sourcing, Inventory, Finance)
 ├── backend/                      # Core PHP 8.2+ REST API (Shared API for Storefront & Admin)
 ├── database/                     # MySQL Schema, Migrations, and Seeders

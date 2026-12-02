@@ -10,7 +10,7 @@ export default defineConfig({
     port: 5180,
     strictPort: true,
     watch: {
-      ignored: ['**/release/**', '**/dist/**']
+      ignored: ['**/release/**', '**/dist/**', '**/electron/*.TMP', '**/electron/*.exe']
     }
   }
 });

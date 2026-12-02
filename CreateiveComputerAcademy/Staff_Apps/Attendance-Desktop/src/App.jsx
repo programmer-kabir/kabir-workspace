@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import axios from 'axios';
 import Pusher from 'pusher-js';
 import { useAuth } from './context/AuthContext';
@@ -6,6 +6,7 @@ import { getApiBase } from './utils/api';
 import TitleBar from './components/TitleBar';
 import DesktopHeader from './components/DesktopHeader';
 import DesktopSidebar from './components/DesktopSidebar';
+import DesktopMobileBottomNav from './components/DesktopMobileBottomNav';
 import Login from './components/Login';
 import DashboardView from './components/DashboardView';
 import AttendanceView from './components/AttendanceView';
@@ -37,10 +38,12 @@ import BreakRequestModal from './components/BreakRequestModal';
 import CommandPalette from './components/CommandPalette';
 import { SearchProvider } from './context/SearchContext';
 import ModulePlaceholder from './components/ModulePlaceholder';
+import ModuleMaintenanceView from './components/ModuleMaintenanceView';
 import ForceUpdateModal from './components/ForceUpdateModal';
 import updateService from './services/UpdateService';
 import { soundFx } from './utils/soundFx';
 import { Toaster } from 'sonner';
+import LuxuryToastContainer, { showLuxuryToast } from './components/LuxuryToast';
 import {
   FiClock, FiList, FiCalendar, FiMessageSquare,
   FiDollarSign, FiUsers, FiSettings, FiActivity, FiDownload,
@@ -63,6 +66,9 @@ function App() {
     allowed_user_ids: [],
     blocked_user_ids: [],
     user_maintenance_message: '',
+    user_restricted_routes: {},
+    current_user_restricted_routes: [],
+    current_user_route_message: '',
     is_allowed_user: false,
     is_blocked_user: false
   });
@@ -84,63 +90,177 @@ function App() {
     (maintenance.is_blocked_user || maintenance.blocked_user_ids?.map(Number).includes(desktopUserId))
   );
 
-  const isPrivileged = isDevOrAdmin || isExplicitlyAllowed;
   const shouldBlockDesktop = isTargetBlocked || (!isDevOrAdmin && !isExplicitlyAllowed && maintenance.active);
+
+  // Compute active module-level route restrictions for current user
+  const userRestrictedRoutes = useMemo(() => {
+    if (isDevOrAdmin) return [];
+    if (Array.isArray(maintenance.current_user_restricted_routes) && maintenance.current_user_restricted_routes.length > 0) {
+      return maintenance.current_user_restricted_routes;
+    }
+    if (desktopUserId && maintenance.user_restricted_routes) {
+      const userRule =
+        maintenance.user_restricted_routes[String(desktopUserId)] ||
+        maintenance.user_restricted_routes[desktopUserId];
+      if (userRule && Array.isArray(userRule.routes)) {
+        return userRule.routes;
+      }
+    }
+    return [];
+  }, [isDevOrAdmin, maintenance.current_user_restricted_routes, maintenance.user_restricted_routes, desktopUserId]);
 
   // Layout & Navigation State matching staff-frontend paths
   const [activeTab, setActiveTab] = useState('/');
   const [isCompactMode, setIsCompactMode] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(() => {
-    const saved = localStorage.getItem('cca_desktop_sidebar_open');
-    return saved !== null ? saved === 'true' : true;
+    try {
+      if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+        return false;
+      }
+      const saved = localStorage.getItem('cca_desktop_sidebar_open');
+      return saved !== null ? saved === 'true' : true;
+    } catch {
+      return true;
+    }
   });
+
+  const cleanActivePath = (activeTab || '/').split('?')[0].toLowerCase();
+  const routeAliasGroups = {
+    '/workstation': ['/workstation', '/my-workstation'],
+    '/my-workstation': ['/workstation', '/my-workstation'],
+    '/mango-tree': ['/mango-tree', '/break-tree'],
+    '/break-tree': ['/mango-tree', '/break-tree'],
+    '/simulator': ['/simulator', '/payroll/simulator'],
+    '/payroll/simulator': ['/simulator', '/payroll/simulator'],
+    '/career': ['/career', '/achievements'],
+    '/achievements': ['/career', '/achievements'],
+    '/productivity': ['/productivity', '/planner'],
+    '/planner': ['/productivity', '/planner'],
+  };
+  const candidatePaths = routeAliasGroups[cleanActivePath] || [cleanActivePath];
+
+  const matchedRestrictedRoute = userRestrictedRoutes.find((r) => {
+    const cleanR = String(r || '').toLowerCase().trim();
+    if (!cleanR) return false;
+    return candidatePaths.some((p) => {
+      if (cleanR === '/') return p === '/';
+      return p === cleanR || p.startsWith(cleanR + '/');
+    });
+  });
+
+  const isCurrentRouteRestricted = Boolean(currentUser && !isDevOrAdmin && matchedRestrictedRoute);
 
   const toggleSidebar = () => {
     setIsSidebarOpen(prev => {
       const next = !prev;
-      localStorage.setItem('cca_desktop_sidebar_open', String(next));
+      try {
+        if (!isCompactMode && typeof window !== 'undefined' && window.innerWidth >= 1024) {
+          localStorage.setItem('cca_desktop_sidebar_open', String(next));
+        }
+      } catch { }
       return next;
     });
   };
 
-  // Check server maintenance status on app start / user change
+  // Auto-collapse sidebar drawer on narrow viewports (< 1024px) & restore on wide desktop resize
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let wasNarrow = window.innerWidth < 1024;
+    const handleResize = () => {
+      const isNowNarrow = window.innerWidth < 1024;
+      if (isNowNarrow && !wasNarrow) {
+        setIsSidebarOpen(false);
+      } else if (!isNowNarrow && wasNarrow && !isCompactMode) {
+        try {
+          const saved = localStorage.getItem('cca_desktop_sidebar_open');
+          setIsSidebarOpen(saved !== null ? saved === 'true' : true);
+        } catch {
+          setIsSidebarOpen(true);
+        }
+      }
+      wasNarrow = isNowNarrow;
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, [isCompactMode]);
+
+  const fetchMaintenance = useCallback(async () => {
     if (!currentUser) {
       setCheckingMaintenance(false);
       return;
     }
+    try {
+      const apiBase = (getApiBase() || '').replace(/\/+$/, '') + '/';
+      const userIdParam = currentUser?.id ? `?user_id=${currentUser.id}` : '';
+      const res = await axios.get(`${apiBase}api/developer/get_public_maintenance.php${userIdParam}`);
+      if (res.data?.status === 'success') {
+        setMaintenance({
+          active: Boolean(res.data.maintenance_enabled),
+          message: res.data.maintenance_message || 'সিস্টেম মেইনটেন্যান্স চলছে।',
+          user_maintenance_message: res.data.user_maintenance_message || '',
+          allowed_user_ids: Array.isArray(res.data.allowed_user_ids) ? res.data.allowed_user_ids : [],
+          blocked_user_ids: Array.isArray(res.data.blocked_user_ids) ? res.data.blocked_user_ids : [],
+          user_restricted_routes: res.data.user_restricted_routes || {},
+          current_user_restricted_routes: Array.isArray(res.data.current_user_restricted_routes) ? res.data.current_user_restricted_routes : [],
+          current_user_route_message: res.data.current_user_route_message || '',
+          is_allowed_user: Boolean(res.data.is_allowed_user),
+          is_blocked_user: Boolean(res.data.is_blocked_user),
+          updated_by: res.data.updated_by || 'Developer'
+        });
+      }
+    } catch (err) {
+      // Ignore network errors in public maintenance check
+    } finally {
+      setCheckingMaintenance(false);
+    }
+  }, [currentUser?.id]);
 
-    const checkMaintenance = async () => {
-      try {
-        const apiBase = (getApiBase() || '').replace(/\/+$/, '') + '/';
-        const userIdParam = currentUser?.id ? `?user_id=${currentUser.id}` : '';
-        const res = await axios.get(`${apiBase}api/developer/get_public_maintenance.php${userIdParam}`);
-        if (res.data?.status === 'success') {
-          setMaintenance({
-            active: Boolean(res.data.maintenance_enabled),
-            message: res.data.maintenance_message || 'সিস্টেম মেইনটেন্যান্স চলছে।',
-            user_maintenance_message: res.data.user_maintenance_message || '',
-            allowed_user_ids: Array.isArray(res.data.allowed_user_ids) ? res.data.allowed_user_ids : [],
-            blocked_user_ids: Array.isArray(res.data.blocked_user_ids) ? res.data.blocked_user_ids : [],
-            is_allowed_user: Boolean(res.data.is_allowed_user),
-            is_blocked_user: Boolean(res.data.is_blocked_user),
-            updated_by: res.data.updated_by || 'Developer'
-          });
+  // Check server maintenance status & subscribe to live Pusher updates
+  useEffect(() => {
+    fetchMaintenance();
+
+    if (!currentUser?.id) return;
+
+    let pusher = null;
+    let channel = null;
+    try {
+      pusher = new Pusher('82a63711fed4b73bd74d', {
+        cluster: 'ap2',
+        forceTLS: true
+      });
+      channel = pusher.subscribe('community-channel');
+      channel.bind('system-maintenance-update', (data) => {
+        if (data) {
+          fetchMaintenance();
         }
-      } catch (err) {
-        // Ignore network errors in public maintenance check
-      } finally {
-        setCheckingMaintenance(false);
+      });
+    } catch {
+      // Ignore socket errors
+    }
+
+    return () => {
+      if (channel) channel.unbind_all();
+      if (pusher) {
+        pusher.unsubscribe('community-channel');
+        pusher.disconnect();
       }
     };
-
-    checkMaintenance();
-  }, [currentUser?.id]);
+  }, [fetchMaintenance, currentUser?.id]);
 
   // Toggle Compact vs Full Workstation Mode
   const handleToggleCompactMode = () => {
     const nextMode = !isCompactMode;
     setIsCompactMode(nextMode);
+    if (nextMode) {
+      setIsSidebarOpen(false);
+    } else {
+      try {
+        const saved = localStorage.getItem('cca_desktop_sidebar_open');
+        setIsSidebarOpen(saved !== null ? saved === 'true' : true);
+      } catch {
+        setIsSidebarOpen(true);
+      }
+    }
     if (window.electronAPI?.setWindowMode) {
       window.electronAPI.setWindowMode(nextMode ? 'compact' : 'full');
     }
@@ -233,6 +353,76 @@ function App() {
       if (pusher) pusher.disconnect();
     };
   }, []);
+
+  // Real-time Pusher listener for personal notifications (Luxury Toasts + Desktop OS alert)
+  useEffect(() => {
+    if (!currentUser?.id) return;
+
+    let pusher = null;
+    let channel = null;
+    const channelName = `user-${currentUser.id}`;
+
+    try {
+      pusher = new Pusher('82a63711fed4b73bd74d', {
+        cluster: 'ap2',
+        forceTLS: true
+      });
+      channel = pusher.subscribe(channelName);
+
+      channel.bind('new-notification', (data) => {
+        if (!data) return;
+
+        const cleanTitle = (data.title || 'নতুন নোটিফিকেশন! 🔔').replace(/^[\?\s]+/, '');
+        const cleanMessage = (data.message || '').replace(/\b\d{4,}\+?\s*minutes/gi, '5 minutes');
+
+        const tag =
+          data.type === 'student_status_approved'
+            ? 'Student Approved'
+            : data.type === 'student_status_rejected'
+              ? 'Request Declined'
+              : data.priority === 'urgent'
+                ? 'Urgent Notice'
+                : 'Notification';
+
+        const toastType = data.type?.includes('reject')
+          ? 'warning'
+          : data.type?.includes('error')
+            ? 'error'
+            : 'success';
+
+        showLuxuryToast({
+          title: cleanTitle,
+          message: cleanMessage,
+          tag,
+          type: toastType,
+          duration: 5000,
+          onClick: data.action_url ? () => setActiveTab(data.action_url) : null,
+        });
+
+        try {
+          if (localStorage.getItem('cca_notif_sound_enabled') !== 'false') {
+            soundFx.playSuccess();
+          }
+        } catch { }
+
+        if (window.electronAPI?.showNotification) {
+          window.electronAPI.showNotification(cleanTitle, cleanMessage);
+        }
+
+        window.dispatchEvent(new CustomEvent('new-notification-received', { detail: data }));
+      });
+    } catch (e) {
+      console.warn('Realtime user notification listener failed:', e);
+    }
+
+    return () => {
+      if (channel) channel.unbind_all();
+      if (pusher) {
+        pusher.unsubscribe(channelName);
+        pusher.disconnect();
+      }
+    };
+  }, [currentUser?.id]);
 
   useEffect(() => {
     if (!currentUser?.id) return;
@@ -331,7 +521,7 @@ function App() {
       );
     }
 
-    if (activeTab === '/tasks') {
+    if (activeTab === '/tasks' || activeTab.startsWith('/tasks?')) {
       return <TasksView activeTab={activeTab} />;
     }
 
@@ -499,10 +689,27 @@ function App() {
   };
 
   return (
-    <div className="h-screen w-screen flex bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-slate-100 overflow-hidden select-none">
+    <div className="h-screen w-screen flex flex-col bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-slate-100 overflow-hidden select-none">
+      {/* Dedicated Permanent Top Title Bar (Window Controls always pinned & never clipped on resize) */}
+      <TitleBar
+        user={currentUser}
+        onLogout={logout}
+        isCompactMode={isCompactMode}
+        onToggleCompactMode={currentUser && !shouldBlockDesktop ? handleToggleCompactMode : null}
+        activeTabName={
+          currentUser
+            ? (shouldBlockDesktop
+                ? 'Maintenance'
+                : tabTitles[(activeTab || '/').split('?')[0]] || 'Staff Workstation')
+            : 'Staff Workstation Login'
+        }
+        showUserControls={Boolean(currentUser && shouldBlockDesktop)}
+        forceDark={Boolean(!currentUser || shouldBlockDesktop)}
+      />
+
+      <div className="flex-1 min-h-0 flex overflow-hidden">
       {currentUser && shouldBlockDesktop ? (
         <div className="flex-1 flex flex-col h-full bg-slate-950 text-white relative overflow-hidden">
-          <TitleBar onLogout={logout} user={currentUser} />
           <div className="flex-1 flex items-center justify-center p-4 relative">
             {/* Glow ambient background */}
             <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-96 h-96 bg-rose-600/15 rounded-full blur-3xl pointer-events-none" />
@@ -546,7 +753,7 @@ function App() {
               <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
                 <button
                   type="button"
-                  onClick={() => window.location.reload()}
+                  onClick={() => fetchMaintenance()}
                   className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <FiRefreshCw className="w-3.5 h-3.5" />
@@ -565,16 +772,16 @@ function App() {
         </div>
       ) : currentUser ? (
         <>
-          {/* 1:1 Duplicate of staff-frontend Sidebar */}
-          {!isCompactMode && (
-            <DesktopSidebar
-              isOpen={isSidebarOpen}
-              activeTab={activeTab}
-              setActiveTab={setActiveTab}
-              currentUser={currentUser}
-              onLogout={logout}
-            />
-          )}
+          {/* Responsive Sidebar (Desktop Collapsible & Narrow/Compact Slide-Over Drawer) */}
+          <DesktopSidebar
+            isOpen={isSidebarOpen}
+            isCompactMode={isCompactMode}
+            onClose={() => setIsSidebarOpen(false)}
+            activeTab={activeTab}
+            setActiveTab={setActiveTab}
+            currentUser={currentUser}
+            onLogout={logout}
+          />
 
           {/* Right Workstation Content Area */}
           <SearchProvider activeTab={activeTab}>
@@ -621,10 +828,34 @@ function App() {
               />
 
               {/* Content Area */}
-              <main className={`flex-1 min-h-0 bg-slate-50 dark:bg-slate-900 transition-colors duration-200 ${activeTab === '/messages' ? 'overflow-hidden flex flex-col p-0 h-full' : 'overflow-y-auto custom-scrollbar'
+              <main className={`flex-1 min-h-0 min-w-0 bg-slate-50 dark:bg-slate-900 transition-colors duration-200 ${activeTab === '/messages' && !isCurrentRouteRestricted ? 'overflow-hidden flex flex-col p-0 h-full' : 'overflow-y-auto overflow-x-hidden custom-scrollbar'
                 }`}>
-                {renderTabContent()}
+                {isCurrentRouteRestricted ? (
+                  <ModuleMaintenanceView
+                    route={matchedRestrictedRoute}
+                    userMessage={
+                      maintenance.current_user_route_message ||
+                      (desktopUserId && maintenance.user_restricted_routes?.[String(desktopUserId)]?.message) ||
+                      (desktopUserId && maintenance.user_restricted_routes?.[desktopUserId]?.message) ||
+                      ''
+                    }
+                    updatedBy={maintenance.updated_by}
+                    onRecheck={fetchMaintenance}
+                    onNavigate={setActiveTab}
+                    restrictedRoutes={userRestrictedRoutes}
+                  />
+                ) : (
+                  renderTabContent()
+                )}
               </main>
+
+              {/* Responsive Bottom Navigation Bar on Narrow Screens (< lg) & Compact Mode */}
+              <DesktopMobileBottomNav
+                activeTab={activeTab}
+                setActiveTab={setActiveTab}
+                onOpenMenu={() => setIsSidebarOpen(true)}
+                isCompactMode={isCompactMode}
+              />
 
               {/* Break Request Modal */}
               <BreakRequestModal
@@ -641,6 +872,8 @@ function App() {
                 onClose={() => setIsCommandPaletteOpen(false)}
                 onNavigate={setActiveTab}
                 onToggleSidebar={toggleSidebar}
+                isCompactMode={isCompactMode}
+                onToggleCompactMode={handleToggleCompactMode}
                 currentUser={currentUser}
               />
             </div>
@@ -648,12 +881,12 @@ function App() {
         </>
       ) : (
         <div className="flex-1 flex flex-col h-full overflow-hidden bg-slate-950">
-          <TitleBar onLogout={null} user={null} activeTabName="Staff Workstation Login" />
           <div className="flex-1 flex flex-col overflow-y-auto custom-scrollbar">
             <Login />
           </div>
         </div>
       )}
+      </div>
 
       {/* Version Control & Force Update Lockout Modal */}
       {showUpdateModal && updateInfo && (
@@ -667,8 +900,9 @@ function App() {
         />
       )}
 
-      {/* Global Notifications Toaster */}
-      <Toaster richColors position="top-right" />
+      {/* Global Notifications Toaster & Real-Time Luxury Toasts */}
+      <Toaster richColors position="top-right" offset={{ top: 108 }} />
+      <LuxuryToastContainer />
     </div>
   );
 }

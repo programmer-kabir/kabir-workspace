@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import { useAuth } from '../context/AuthContext';
 import { API_BASE } from '../utils/api';
+import { showLuxuryToast } from './LuxuryToast';
 import {
   FiBell, FiCheckCircle, FiAlertTriangle, FiInfo, FiTrash2,
   FiCheck, FiVolume2, FiVolumeX, FiX, FiMessageSquare, FiClipboard
@@ -51,8 +52,13 @@ const NotificationBell = ({ portal = 'staff', setActiveTab }) => {
   const [unreadCount, setUnreadCount] = useState(0);
   const [isOpen, setIsOpen] = useState(false);
   const [activeTab, setActiveTabFilter] = useState('all');
-  const [soundEnabled, setSoundEnabled] = useState(true);
-  const [toastNotification, setToastNotification] = useState(null);
+  const [soundEnabled, setSoundEnabled] = useState(() => {
+    try {
+      return localStorage.getItem('cca_notif_sound_enabled') !== 'false';
+    } catch {
+      return true;
+    }
+  });
 
   const dropdownRef = useRef(null);
   const prevUnreadCountRef = useRef(0);
@@ -70,7 +76,7 @@ const NotificationBell = ({ portal = 'staff', setActiveTab }) => {
 
   const cleanBase = (API_BASE || '').replace(/\/+$/, '');
 
-  const fetchNotifications = async () => {
+  const fetchNotifications = async (fromRealtime = false) => {
     if (!currentUser?.id) return;
     try {
       const res = await axios.post(`${cleanBase}/api/notifications/get_notifications.php`, {
@@ -82,14 +88,26 @@ const NotificationBell = ({ portal = 'staff', setActiveTab }) => {
         const newUnreadCount = res.data.unread_count || 0;
         const newNotifications = res.data.notifications || [];
 
-        if (newUnreadCount > prevUnreadCountRef.current && prevUnreadCountRef.current !== 0) {
+        if (!fromRealtime && newUnreadCount > prevUnreadCountRef.current && prevUnreadCountRef.current !== 0) {
           if (soundEnabled) {
             playNotificationSound();
           }
           if (newNotifications.length > 0) {
             const latest = newNotifications[0];
-            setToastNotification(latest);
-            setTimeout(() => setToastNotification(null), 5000);
+            const cleanTitle = (latest.title || 'নতুন নোটিফিকেশন! 🔔').replace(/^[\?\s]+/, '');
+            const cleanMessage = (latest.message || '').replace(/\b\d{4,}\+?\s*minutes/gi, '5 minutes');
+            showLuxuryToast({
+              title: cleanTitle,
+              message: cleanMessage,
+              tag: latest.type === 'student_status_approved'
+                ? 'Student Approved'
+                : latest.type === 'student_status_rejected'
+                  ? 'Request Declined'
+                  : 'Notification',
+              type: latest.type?.includes('reject') ? 'warning' : 'success',
+              duration: 5000,
+              onClick: () => handleCardClick(latest),
+            });
           }
         }
 
@@ -105,13 +123,21 @@ const NotificationBell = ({ portal = 'staff', setActiveTab }) => {
   useEffect(() => {
     fetchNotifications();
 
+    const handleRealtimeNotification = () => {
+      fetchNotifications(true);
+    };
+    window.addEventListener('new-notification-received', handleRealtimeNotification);
+
     const interval = setInterval(() => {
       if (!document.hidden) {
-        fetchNotifications();
+        fetchNotifications(false);
       }
     }, 12000);
 
-    return () => clearInterval(interval);
+    return () => {
+      window.removeEventListener('new-notification-received', handleRealtimeNotification);
+      clearInterval(interval);
+    };
   }, [currentUser?.id, portal, soundEnabled]);
 
   const handleMarkAsRead = async (notificationId = null, markAll = false) => {
@@ -177,28 +203,6 @@ const NotificationBell = ({ portal = 'staff', setActiveTab }) => {
         )}
       </button>
 
-      {toastNotification && (
-        <div
-          onClick={() => handleCardClick(toastNotification)}
-          className="fixed top-5 right-5 z-[99999] max-w-sm w-full p-4 rounded-2xl shadow-2xl border flex items-start gap-3 cursor-pointer animate-in fade-in slide-in-from-top-4 duration-300 bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white"
-        >
-          <div className="p-2 rounded-xl bg-blue-500/10 text-blue-500 shrink-0">
-            <FiBell size={20} />
-          </div>
-          <div className="flex-1 min-w-0">
-            <p className="text-xs font-bold truncate">{(toastNotification.title || '').replace(/^[\?\s]+/, '')}</p>
-            <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 mt-0.5">{toastNotification.message}</p>
-          </div>
-          <button
-            type="button"
-            onClick={(e) => { e.stopPropagation(); setToastNotification(null); }}
-            className="text-slate-400 hover:text-slate-600 dark:hover:text-white"
-          >
-            <FiX size={16} />
-          </button>
-        </div>
-      )}
-
       {isOpen && (
         <div
           className="absolute right-0 top-full mt-2 w-96 rounded-3xl shadow-2xl border overflow-hidden z-[500] animate-in fade-in zoom-in-95 duration-150 bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white"
@@ -215,7 +219,11 @@ const NotificationBell = ({ portal = 'staff', setActiveTab }) => {
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setSoundEnabled(!soundEnabled)}
+                onClick={() => {
+                  const next = !soundEnabled;
+                  setSoundEnabled(next);
+                  try { localStorage.setItem('cca_notif_sound_enabled', String(next)); } catch { }
+                }}
                 className="p-1.5 rounded-lg transition-colors hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400"
                 title={soundEnabled ? 'Mute sound' : 'Unmute sound'}
               >

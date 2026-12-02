@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:injector": "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe -nologo -optimize -out:electron\\input_injector.exe electron\\input_injector.cs",
     "start": "electron .",
     "desktop:dev": "concurrently -k \"vite --port 5180\" \"wait-on tcp:5180 && electron . --dev\"",
     "dist": "vite build && electron-builder --win",
@@ -54,12 +55,17 @@
       "artifactName": "CCA-Staff-App-Standalone.exe"
     },
     "nsis": {
-      "oneClick": true,
+      "oneClick": false,
       "perMachine": false,
-      "allowToChangeInstallationDirectory": false,
+      "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
+      "menuCategory": "Creative Computer Academy",
       "shortcutName": "CCA Staff App",
+      "installerHeader": "build/installerHeader.bmp",
+      "installerSidebar": "build/installerSidebar.bmp",
+      "uninstallerSidebar": "build/installerSidebar.bmp",
+      "include": "build/installer.nsh",
       "artifactName": "CCA-Staff-App-Setup.exe"
     }
   },

@@ -586,7 +586,9 @@ const CreditWalletModal = ({ isOpen, onClose, user, onBalanceChange, onNavigate 
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       onClose();
-                                      navigate(`/tasks`);
+                                      if (onNavigate) {
+                                        onNavigate('/tasks');
+                                      }
                                     }}
                                     className="px-2 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 dark:bg-blue-900/30 dark:hover:bg-blue-900/50 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800/60 text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer active:scale-95"
                                     title={`Open Task #${tx.reference_id}`}
@@ -851,7 +853,9 @@ const CreditWalletModal = ({ isOpen, onClose, user, onBalanceChange, onNavigate 
                         onClick={() => {
                           setSelectedTx(null);
                           onClose();
-                          navigate('/tasks');
+                          if (onNavigate) {
+                            onNavigate('/tasks');
+                          }
                         }}
                         className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-sm active:scale-95"
                       >

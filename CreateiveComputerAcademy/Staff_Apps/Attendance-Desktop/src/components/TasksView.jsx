@@ -279,7 +279,16 @@ const TasksView = ({ activeTab: currentModuleTab }) => {
   const [tasks, setTasks] = useState(() => {
     return currentUser?.id ? offlineQueueService.getTasksCache(currentUser.id) : [];
   });
-  const [activeTab, setActiveTab] = useState('To-Do');
+  const [activeTab, setActiveTab] = useState(() => {
+    try {
+      const initial = sessionStorage.getItem('cca_tasks_initial_tab');
+      if (initial) {
+        sessionStorage.removeItem('cca_tasks_initial_tab');
+        return initial;
+      }
+    } catch {}
+    return 'To-Do';
+  });
   const [loading, setLoading] = useState(() => {
     const cached = currentUser?.id ? offlineQueueService.getTasksCache(currentUser.id) : [];
     return cached.length === 0;
@@ -555,6 +564,24 @@ const TasksView = ({ activeTab: currentModuleTab }) => {
     window.addEventListener('online', handleOnline);
     return () => window.removeEventListener('online', handleOnline);
   }, [currentUser?.id]);
+
+  // Deep-link handler when navigated to /tasks?taskId=<id> (e.g. from CommandPalette)
+  useEffect(() => {
+    if (!currentModuleTab || !currentModuleTab.includes('taskId=') || tasks.length === 0) return;
+    try {
+      const queryPart = currentModuleTab.split('?')[1] || '';
+      const targetTaskId = new URLSearchParams(queryPart).get('taskId');
+      if (targetTaskId) {
+        const taskToOpen = tasks.find((t) => String(t.id) === String(targetTaskId));
+        if (taskToOpen) {
+          setSelectedTask(taskToOpen);
+          const tabNames = ['Unassigned', 'To-Do', 'In Progress', 'In Review', 'Rejected', 'Completed'];
+          const matchingTab = tabNames.find((tab) => tab.toLowerCase() === taskToOpen.status?.toLowerCase());
+          if (matchingTab) setActiveTab(matchingTab);
+        }
+      }
+    } catch { }
+  }, [currentModuleTab, tasks]);
 
   // Load comments when a task is selected
   useEffect(() => {

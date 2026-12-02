@@ -47,11 +47,16 @@ final class Database
     }
 
     /**
-     * Executes a callback within a managed database transaction
+     * Executes a callback within a managed database transaction (supports safe nesting)
      */
     public static function transaction(callable $callback): mixed
     {
         $db = self::getConnection();
+
+        if ($db->inTransaction()) {
+            return $callback($db);
+        }
+
         $db->beginTransaction();
 
         try {

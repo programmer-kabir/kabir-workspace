@@ -69,7 +69,7 @@ const LeaveView = ({ onNavigate }) => {
       const res = await axios.get(`${API_BASE}/api/leave/get_student_quota.php?user_id=${userId}`);
       if (res.data?.status === 'success' && res.data?.data) {
         setStudentQuota(res.data.data);
-        if (res.data.data.is_student) {
+        if (res.data.data.is_student && res.data.data.is_approved) {
           setType('Student Academic Leave');
         }
       }
@@ -155,9 +155,14 @@ const LeaveView = ({ onNavigate }) => {
     }
 
     if (type === 'Student Academic Leave') {
-      if (!studentQuota?.is_student) {
-        setMessage({ text: 'Only verified college/university students can select this leave type.', type: 'error' });
-        toast.error('Student Academic Leave is only available for student staff.');
+      if (!studentQuota?.is_student || !studentQuota?.is_approved) {
+        setMessage({ text: 'Student Academic Leave activates only after Admin approves your student profile.', type: 'error' });
+        toast.error('Student Academic Leave is awaiting Admin approval.');
+        return;
+      }
+      if (selectedWorkingDays <= 0) {
+        setMessage({ text: 'Selected range falls solely on Friday off days.', type: 'error' });
+        toast.error('No working days in the selected range.');
         return;
       }
       if (selectedWorkingDays > (studentQuota?.remaining_days || 0)) {
@@ -446,21 +451,42 @@ const LeaveView = ({ onNavigate }) => {
                     onChange={(e) => setType(e.target.value)}
                     className="w-full bg-slate-50 dark:bg-slate-800/80 hover:bg-white dark:hover:bg-slate-800 focus:bg-white dark:focus:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold rounded-2xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 block p-3 outline-none transition-all cursor-pointer"
                   >
-                    {studentQuota?.is_student && (
+                    {studentQuota?.is_student && studentQuota?.is_approved ? (
                       <option value="Student Academic Leave">
                         🎓 Student Academic Leave ({studentQuota.remaining_days} days left this month)
                       </option>
-                    )}
+                    ) : studentQuota?.is_student ? (
+                      <option value="student_pending" disabled>
+                        🎓 Student Academic Leave (Pending Admin Approval ⏳)
+                      </option>
+                    ) : null}
                     <option value="Casual">Casual Leave (Paid Annual)</option>
                     <option value="Medical">Medical Leave</option>
                     <option value="Unpaid">Unpaid Leave</option>
                   </select>
 
+                  {studentQuota?.is_student && !studentQuota?.is_approved && (
+                    <div className="mt-3 p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200 leading-relaxed shadow-2xs flex items-start gap-2">
+                      <FiClock className="text-amber-600 mt-0.5 shrink-0" size={14} />
+                      <div>
+                        <p className="font-bold">🎓 স্টুডেন্ট অ্যাকাডেমিক ছুটি (অনুমোদনের অপেক্ষায়):</p>
+                        <p className="mt-0.5 text-[11px]">
+                          আপনার শিক্ষার্থী প্রোফাইলটি বর্তমানে অ্যাডমিন ভেরিফিকেশনের অপেক্ষায় রয়েছে। অ্যাডমিন অনুমোদন করার পর আপনি প্রতি মাসে সর্বোচ্চ ৩ দিনের অ্যাকাডেমিক ছুটি নিতে পারবেন (ম্যাঙ্গো কর্তন ব্যতীত)।
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
                   {/* Student Academic Leave Bengali Explainer */}
                   {type === 'Student Academic Leave' && (
                     <div className="mt-3 p-3.5 rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800/80 text-xs text-indigo-900 dark:text-indigo-200 leading-relaxed shadow-2xs space-y-1.5">
-                      <div className="flex items-center gap-1.5 font-bold text-indigo-700 dark:text-indigo-300">
+                      <div className="flex items-center justify-between gap-2 font-bold text-indigo-700 dark:text-indigo-300 flex-wrap">
                         <span>🎓 স্টুডেন্ট একাডেমিক ছুটি নীতিমালা:</span>
+                        {studentQuota?.institution && (
+                          <span className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-300 bg-white/80 dark:bg-slate-800/80 px-2 py-0.5 rounded-md">
+                            🏛️ {studentQuota.institution} {studentQuota.student_level ? `(${studentQuota.student_level})` : ''}
+                          </span>
+                        )}
                       </div>
                       <p className="text-[11px] opacity-90">
                         এই ছুটির জন্য কর্মদিবসের কোনো বেতন প্রদান হবে না (Unpaid Day), তবে আপনার আম গাছ (Mango Overtime) ব্যালেন্স থেকে <strong>১ মিনিটও কাটা হবে না</strong> এবং কোনো জরিমানা হবে না।
