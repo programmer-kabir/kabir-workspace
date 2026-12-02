@@ -1,36 +1,41 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ShieldCheck,
   LogIn,
-  KeyRound,
   Lock,
-  ArrowLeft,
   AlertCircle,
   Loader2,
-  CheckCircle2,
   FileText,
   QrCode,
+  Phone,
+  Eye,
+  EyeOff,
+  CheckCircle2,
 } from 'lucide-react';
+import Navbar from '../components/Navbar';
+import Footer from '../components/Footer';
 import { apiFetch } from '../utils/api';
 
 export default function LoginPage() {
   const navigate = useNavigate();
-  const [mode, setMode] = useState('login'); // 'login' | 'verify_pin' | 'set_password'
+  const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
-  const [infoMsg, setInfoMsg] = useState('');
 
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
-  const [pin, setPin] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+
+  useEffect(() => {
+    apiFetch('/api/public/summary.php')
+      .then((data) => setSummary(data.summary || null))
+      .catch(() => {});
+  }, []);
 
   const handleLogin = async (e) => {
     e.preventDefault();
     setErrorMsg('');
-    setInfoMsg('');
     if (!/^01[3-9][0-9]{8}$/.test(phone.trim()) || !password) {
       setErrorMsg('সঠিক ১১ ডিজিটের মোবাইল নম্বর এবং পাসওয়ার্ড দিন।');
       return;
@@ -51,284 +56,167 @@ export default function LoginPage() {
     }
   };
 
-  const handleVerifyPin = async (e) => {
-    e.preventDefault();
-    setErrorMsg('');
-    setInfoMsg('');
-    if (!/^01[3-9][0-9]{8}$/.test(phone.trim()) || !/^\d{6}$/.test(pin.trim())) {
-      setErrorMsg('১১ ডিজিটের মোবাইল নম্বর এবং অ্যাডমিনের দেওয়া ৬ ডিজিটের রিসেট পিন দিন।');
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const res = await apiFetch('/api/investor/verify-pin.php', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: phone.trim(), pin: pin.trim() }),
-      });
-      setInfoMsg(res.message);
-      setMode('set_password');
-    } catch (err) {
-      setErrorMsg(err.message || 'রিসেট পিন যাচাই করা যায়নি।');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleSetPassword = async (e) => {
-    e.preventDefault();
-    setErrorMsg('');
-    if (newPassword.length < 8) {
-      setErrorMsg('নতুন পাসওয়ার্ড কমপক্ষে ৮ ক্যারেক্টারের হতে হবে।');
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setErrorMsg('নতুন পাসওয়ার্ড এবং কনফার্ম পাসওয়ার্ড মেলেনি।');
-      return;
-    }
-
-    setLoading(true);
-    try {
-      await apiFetch('/api/investor/set-password.php', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          new_password: newPassword,
-          confirm_password: confirmPassword,
-        }),
-      });
-      navigate('/dashboard');
-    } catch (err) {
-      setErrorMsg(err.message || 'পাসওয়ার্ড পরিবর্তন করা যায়নি।');
-    } finally {
-      setLoading(false);
-    }
-  };
-
   return (
-    <div className="min-h-screen bg-canvas flex flex-col justify-center px-4 py-10">
-      <div className="mx-auto w-full max-w-4xl">
-        <Link
-          to="/"
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#4B5E58] hover:text-emerald-800 mb-5"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          হোমপেজে ফিরে যান
-        </Link>
+    <div className="min-h-screen flex flex-col bg-white text-slate-900">
+      <Navbar summary={summary} />
 
-        <div className="grid grid-cols-1 overflow-hidden rounded-3xl border border-[#DFDBD0] bg-white shadow-lg lg:grid-cols-12">
-          {/* Left Obsidian Brand Panel */}
-          <div className="lg:col-span-5 bg-obsidian p-7 text-white sm:p-9 flex flex-col justify-between">
-            <div>
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-obsidian-soft border border-brass/40 text-brass-light">
-                <ShieldCheck className="h-6 w-6" />
+      <main className="relative flex-1 overflow-hidden px-4 py-10 sm:py-16 flex items-center">
+        <div
+          className="pointer-events-none absolute inset-0 opacity-[0.45]"
+          style={{
+            backgroundImage:
+              'linear-gradient(to right, rgba(15, 23, 42, 0.04) 1px, transparent 1px), linear-gradient(to bottom, rgba(15, 23, 42, 0.04) 1px, transparent 1px)',
+            backgroundSize: '48px 48px',
+          }}
+        />
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(201,154,59,0.09),transparent_42%),radial-gradient(circle_at_bottom_left,rgba(14,165,233,0.06),transparent_42%)]" />
+
+        <div className="relative mx-auto w-full max-w-6xl">
+          <div className="grid grid-cols-1 overflow-hidden rounded-[2rem] border border-slate-200 bg-white shadow-[0_24px_60px_-15px_rgba(15,23,42,0.12)] lg:grid-cols-12">
+            {/* Left Clean Light Info Panel */}
+            <div className="flex flex-col justify-between border-b border-slate-200 bg-slate-50 p-7 text-slate-900 sm:p-10 lg:col-span-5 lg:border-b-0 lg:border-r">
+              <div>
+                <div className="inline-flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3.5 py-1 text-[11px] font-semibold text-amber-900">
+                  <ShieldCheck className="h-3.5 w-3.5 text-amber-700" />
+                  <span>Sunamshop.com</span>
+                </div>
+
+                <h2 className="mt-5 font-serif text-2xl font-bold leading-snug text-slate-900 sm:text-3xl">
+                  ইনভেস্টর ড্যাশবোর্ড পোর্টাল
+                </h2>
+                <p className="mt-2.5 text-xs leading-relaxed text-slate-600 sm:text-sm">
+                  আপনার স্লটের লাইভ অবস্থা দেখুন এবং অ্যাপ্রুভাল পাওয়ার পর সকল অফিশিয়াল ডকুমেন্ট ডাউনলোড করুন।
+                </p>
+
+                <div className="mt-7 space-y-3">
+                  <div className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
+                      <FileText className="h-4 w-4" />
+                    </div>
+                    <span className="text-xs leading-relaxed text-slate-700">
+                      ৩০০ টাকার স্ট্যাম্প ফরম্যাটে বাংলা ও ইংরেজি চুক্তিপত্র
+                    </span>
+                  </div>
+
+                  <div className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-700">
+                      <QrCode className="h-4 w-4" />
+                    </div>
+                    <span className="text-xs leading-relaxed text-slate-700">
+                      ৫% আজীবন ডিসকাউন্ট QR কার্ড ও সার্টিফিকেট
+                    </span>
+                  </div>
+
+                  <div className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-800">
+                      <CheckCircle2 className="h-4 w-4" />
+                    </div>
+                    <span className="text-xs leading-relaxed text-slate-700">
+                      অ্যাডমিন কনফার্মেশনের পর সরাসরি নিরাপদ পোর্টাল অ্যাক্সেস
+                    </span>
+                  </div>
+                </div>
               </div>
-              <h2 className="mt-5 font-serif text-2xl font-bold leading-snug">
-                ইনভেস্টর ড্যাশবোর্ড পোর্টাল
-              </h2>
-              <p className="mt-2.5 text-xs leading-relaxed text-emerald-100/80">
-                আপনার স্লটের লাইভ অবস্থা দেখুন এবং অ্যাপ্রুভাল পাওয়ার পর সকল অফিশিয়াল ডকুমেন্ট ডাউনলোড করুন।
-              </p>
 
-              <ul className="mt-6 space-y-3 text-xs text-emerald-100/90">
-                <li className="flex items-center gap-2.5">
-                  <FileText className="h-4 w-4 text-brass-light shrink-0" />
-                  <span>৩০০ টাকার স্ট্যাম্প ফরম্যাটে বাংলা ও ইংরেজি চুক্তিপত্র</span>
-                </li>
-                <li className="flex items-center gap-2.5">
-                  <QrCode className="h-4 w-4 text-emerald-400 shrink-0" />
-                  <span>৫% আজীবন ডিসকাউন্ট QR কার্ড ও সার্টিফিকেট</span>
-                </li>
-                <li className="flex items-center gap-2.5">
-                  <KeyRound className="h-4 w-4 text-brass-light shrink-0" />
-                  <span>পাসওয়ার্ড ভুলে গেলে অ্যাডমিন রিসেট পিন রিকভারি</span>
-                </li>
-              </ul>
+              <div className="mt-8 border-t border-slate-200 pt-4 text-[11px] text-slate-500">
+                Powered by <strong className="text-slate-900">Supplylink Bangladesh Ltd.</strong> • Sunamshop.com
+              </div>
             </div>
 
-            <p className="mt-8 border-t border-obsidian-border pt-4 text-[11px] text-emerald-200/60">
-              সাপ্লাইলিংক বাংলাদেশ লিমিটেড • Sunamshop.com
-            </p>
-          </div>
-
-          {/* Right Form Panel */}
-          <div className="lg:col-span-7 p-7 sm:p-10">
-            <h1 className="font-serif text-xl font-bold text-[#0B1915] mb-1">
-              {mode === 'login'
-                ? 'অ্যাকাউন্টে লগইন করুন'
-                : mode === 'verify_pin'
-                ? 'রিসেট পিন যাচাই করুন'
-                : 'নতুন পাসওয়ার্ড সেট করুন'}
-            </h1>
-            <p className="text-xs text-[#4B5E58] mb-6">
-              বুকিংয়ের সময় ব্যবহৃত মোবাইল নম্বর দিয়ে প্রবেশ করুন
-            </p>
-
-            {errorMsg && (
-              <div className="mb-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-900">
-                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600" />
-                <span>{errorMsg}</span>
+            {/* Right White Login Form Panel */}
+            <div className="bg-white p-7 sm:p-10 lg:col-span-7 flex flex-col justify-center">
+              <div className="mb-6">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-100 px-3 py-1 text-[11px] font-semibold text-slate-700">
+                  <Lock className="h-3 w-3" />
+                  সুরক্ষিত ইনভেস্টর লগইন
+                </span>
+                <h1 className="mt-2.5 font-serif text-2xl font-bold text-slate-900 sm:text-3xl">
+                  অ্যাকাউন্টে লগইন করুন
+                </h1>
+                <p className="mt-1 text-xs text-slate-500 sm:text-sm">
+                  আপনার নিবন্ধিত ১১ ডিজিটের মোবাইল নম্বর ও পাসওয়ার্ড দিয়ে প্রবেশ করুন
+                </p>
               </div>
-            )}
 
-            {infoMsg && (
-              <div className="mb-4 flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-900">
-                <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-emerald-600" />
-                <span>{infoMsg}</span>
-              </div>
-            )}
+              {errorMsg && (
+                <div className="mb-5 flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-900">
+                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600" />
+                  <span>{errorMsg}</span>
+                </div>
+              )}
 
-            {mode === 'login' && (
               <form onSubmit={handleLogin} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-semibold text-[#354842] mb-1.5">
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                     মোবাইল নম্বর (১১ ডিজিট)
                   </label>
-                  <input
-                    type="tel"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="017XXXXXXXX"
-                    className="w-full min-h-[44px] rounded-xl border border-[#D4CFC3] bg-[#FAF9F6] px-3.5 py-2.5 font-mono text-sm focus:bg-white focus:border-emerald-700"
-                  />
+                  <div className="relative">
+                    <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="tel"
+                      required
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder="017XXXXXXXX"
+                      className="w-full min-h-[48px] rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-4 py-2.5 font-mono text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-slate-900 focus:bg-white"
+                    />
+                  </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-[#354842] mb-1.5">
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                     পাসওয়ার্ড
                   </label>
-                  <input
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="আপনার পাসওয়ার্ড"
-                    className="w-full min-h-[44px] rounded-xl border border-[#D4CFC3] bg-[#FAF9F6] px-3.5 py-2.5 text-sm focus:bg-white focus:border-emerald-700"
-                  />
+                  <div className="relative">
+                    <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="আপনার পাসওয়ার্ড"
+                      className="w-full min-h-[48px] rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-11 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-slate-900 focus:bg-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-400 hover:text-slate-800"
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
                 </div>
 
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-obsidian px-4 py-3 text-sm font-semibold text-white hover:bg-obsidian-soft disabled:opacity-60 transition-colors"
+                  className="mt-2 w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-sm font-bold text-white shadow-md transition-all hover:-translate-y-0.5 hover:bg-slate-800 disabled:opacity-60"
                 >
-                  {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <LogIn className="h-4 w-4 text-brass-light" />}
+                  {loading ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <LogIn className="h-4 w-4 text-brass-light" />
+                  )}
                   {loading ? 'লগইন হচ্ছে...' : 'লগইন করুন'}
                 </button>
 
-                <div className="pt-2 text-center">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setErrorMsg('');
-                      setInfoMsg('');
-                      setMode('verify_pin');
-                    }}
-                    className="text-xs font-semibold text-emerald-800 hover:underline"
+                <div className="pt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 text-xs text-slate-500">
+                  <span>এখনো নাম লেখাননি?</span>
+                  <Link
+                    to="/#interest-form"
+                    className="font-semibold text-slate-900 hover:underline"
                   >
-                    পাসওয়ার্ড ভুলে গেছেন? অ্যাডমিন রিসেট পিন ব্যবহার করুন
-                  </button>
+                    আগ্রহী ফর্ম পূরণ করুন →
+                  </Link>
                 </div>
               </form>
-            )}
-
-            {mode === 'verify_pin' && (
-              <form onSubmit={handleVerifyPin} className="space-y-4">
-                <div className="rounded-xl bg-[#FAF9F6] border border-[#DFDBD0] p-3 text-xs text-[#4B5E58]">
-                  অ্যাডমিন প্যানেল থেকে প্রাপ্ত ৬ ডিজিটের ওয়ান-টাইম রিসেট পিন দিয়ে পাসওয়ার্ড রিসেট করুন (৩০ মিনিট বৈধ)।
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#354842] mb-1.5">
-                    মোবাইল নম্বর
-                  </label>
-                  <input
-                    type="tel"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="017XXXXXXXX"
-                    className="w-full min-h-[44px] rounded-xl border border-[#D4CFC3] bg-[#FAF9F6] px-3.5 py-2.5 font-mono text-sm focus:bg-white focus:border-emerald-700"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#354842] mb-1.5">
-                    ৬ ডিজিটের রিসেট পিন
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={6}
-                    value={pin}
-                    onChange={(e) => setPin(e.target.value)}
-                    placeholder="123456"
-                    className="w-full min-h-[44px] rounded-xl border border-[#D4CFC3] bg-[#FAF9F6] px-3.5 py-2.5 font-mono text-sm tracking-widest focus:bg-white focus:border-emerald-700"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-obsidian px-4 py-3 text-sm font-semibold text-white hover:bg-obsidian-soft disabled:opacity-60"
-                >
-                  {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4 text-brass-light" />}
-                  {loading ? 'যাচাই হচ্ছে...' : 'পিন যাচাই করুন'}
-                </button>
-
-                <div className="pt-2 text-center">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setErrorMsg('');
-                      setInfoMsg('');
-                      setMode('login');
-                    }}
-                    className="text-xs font-semibold text-[#4B5E58] hover:underline"
-                  >
-                    পাসওয়ার্ড দিয়ে লগইনে ফিরে যান
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {mode === 'set_password' && (
-              <form onSubmit={handleSetPassword} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-semibold text-[#354842] mb-1.5">
-                    নতুন পাসওয়ার্ড (কমপক্ষে ৮ অক্ষর)
-                  </label>
-                  <input
-                    type="password"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    className="w-full min-h-[44px] rounded-xl border border-[#D4CFC3] bg-[#FAF9F6] px-3.5 py-2.5 text-sm focus:bg-white focus:border-emerald-700"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#354842] mb-1.5">
-                    নতুন পাসওয়ার্ড নিশ্চিত করুন
-                  </label>
-                  <input
-                    type="password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    className="w-full min-h-[44px] rounded-xl border border-[#D4CFC3] bg-[#FAF9F6] px-3.5 py-2.5 text-sm focus:bg-white focus:border-emerald-700"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
-                >
-                  {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Lock className="h-4 w-4" />}
-                  {loading ? 'সংরক্ষণ হচ্ছে...' : 'নতুন পাসওয়ার্ড সেট করুন'}
-                </button>
-              </form>
-            )}
+            </div>
           </div>
         </div>
-      </div>
+      </main>
+
+      <Footer />
     </div>
   );
 }

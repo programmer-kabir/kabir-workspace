@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { X, ZoomIn, ZoomOut, RotateCw, RotateCcw, FileImage } from 'lucide-react';
+import { apiUrl } from '../utils/api';
 
 const DOC_TABS = [
   { key: 'slip', label: 'পেমেন্ট স্লিপ', flag: 'has_slip' },
@@ -20,39 +21,39 @@ export default function DocViewerModal({ investor, onClose }) {
 
   const activeTab = DOC_TABS.find((t) => t.key === docType);
   const hasDoc = Boolean(investor[activeTab?.flag]);
-  const docUrl = `/api/admin/view_doc.php?investor_id=${encodeURIComponent(
+  const docUrl = apiUrl(`/api/admin/view_doc.php?investor_id=${encodeURIComponent(
     investor.id
   )}&doc_type=${encodeURIComponent(docType)}${
     docType === 'slip' && investor.payment_id
       ? `&payment_id=${encodeURIComponent(investor.payment_id)}`
       : ''
-  }`;
+  }`);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
-      <div className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-slate-800 bg-slate-900 text-slate-100 shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 p-0 sm:p-4 backdrop-blur-sm">
+      <div className="flex max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl">
         {/* Top Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-5 py-4">
-          <div>
-            <h3 className="text-base font-bold text-white">
+        <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+          <div className="min-w-0">
+            <h3 className="truncate text-base font-bold text-slate-900">
               KYC ডকুমেন্ট ভিউয়ার — {investor.full_name}
             </h3>
-            <p className="text-xs text-slate-400">
+            <p className="truncate text-xs text-slate-500">
               মোবাইল: {investor.phone} | NID: {investor.nid_number} | TX: {investor.transaction_id || '—'}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl border border-slate-700 p-2 text-slate-300 hover:bg-slate-800"
+            className="rounded-xl border border-slate-200 bg-slate-50 p-2 text-slate-600 hover:bg-slate-100"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* Tabs & Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-950/50 px-5 py-3">
-          <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-5 py-3">
+          <div className="flex flex-wrap gap-1.5">
             {DOC_TABS.map((t) => (
               <button
                 key={t.key}
@@ -64,10 +65,10 @@ export default function DocViewerModal({ investor, onClose }) {
                 }}
                 className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
                   docType === t.key
-                    ? 'bg-emerald-600 text-white'
+                    ? 'bg-slate-900 text-white shadow-sm'
                     : investor[t.flag]
-                    ? 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                    : 'bg-slate-900 text-slate-600 border border-slate-800'
+                    ? 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                    : 'border border-slate-200 bg-slate-100 text-slate-400'
                 }`}
               >
                 {t.label}
@@ -79,18 +80,18 @@ export default function DocViewerModal({ investor, onClose }) {
             <button
               type="button"
               onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
-              className="rounded-lg border border-slate-700 bg-slate-800 p-1.5 hover:bg-slate-700"
+              className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-700 hover:bg-slate-100"
               title="Zoom Out"
             >
               <ZoomOut className="h-4 w-4" />
             </button>
-            <span className="px-2 text-xs font-mono text-slate-300">
+            <span className="px-2 text-xs font-mono font-semibold text-slate-700">
               {Math.round(zoom * 100)}%
             </span>
             <button
               type="button"
               onClick={() => setZoom((z) => Math.min(3, Number((z + 0.25).toFixed(2))))}
-              className="rounded-lg border border-slate-700 bg-slate-800 p-1.5 hover:bg-slate-700"
+              className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-700 hover:bg-slate-100"
               title="Zoom In"
             >
               <ZoomIn className="h-4 w-4" />
@@ -98,7 +99,7 @@ export default function DocViewerModal({ investor, onClose }) {
             <button
               type="button"
               onClick={() => setRotation((r) => (r + 90) % 360)}
-              className="ml-1 rounded-lg border border-slate-700 bg-slate-800 p-1.5 hover:bg-slate-700"
+              className="ml-1 rounded-lg border border-slate-200 bg-white p-1.5 text-slate-700 hover:bg-slate-100"
               title="Rotate 90°"
             >
               <RotateCw className="h-4 w-4" />
@@ -109,7 +110,7 @@ export default function DocViewerModal({ investor, onClose }) {
                 setZoom(1);
                 setRotation(0);
               }}
-              className="rounded-lg border border-slate-700 bg-slate-800 p-1.5 hover:bg-slate-700"
+              className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-700 hover:bg-slate-100"
               title="Reset"
             >
               <RotateCcw className="h-4 w-4" />
@@ -118,7 +119,7 @@ export default function DocViewerModal({ investor, onClose }) {
         </div>
 
         {/* Image Viewport */}
-        <div className="flex-1 overflow-auto bg-slate-950 p-6 flex items-center justify-center min-h-[380px]">
+        <div className="flex-1 overflow-auto bg-slate-100 p-6 flex items-center justify-center min-h-[360px]">
           {hasDoc ? (
             <img
               src={docUrl}
@@ -127,9 +128,7 @@ export default function DocViewerModal({ investor, onClose }) {
                 transform: `scale(${zoom}) rotate(${rotation}deg)`,
                 transition: 'transform 150ms ease',
               }}
-              className={`max-h-[65vh] rounded-xl shadow-lg ${
-                docType === 'signature' ? 'bg-white p-4' : ''
-              }`}
+              className="max-h-[65vh] rounded-xl bg-white p-2 shadow-lg"
             />
           ) : (
             <div className="text-center text-slate-500">

@@ -1,8 +1,8 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-export default defineConfig({
-  base: '/admin/',
+export default defineConfig(({ command }) => ({
+  base: command === 'serve' ? '/admin/' : '/',
   plugins: [react()],
   server: {
     port: 8080,
@@ -15,8 +15,8 @@ export default defineConfig({
     },
   },
   build: {
-    outDir: '../server/public/admin',
+    outDir: 'dist',
     assetsDir: 'assets',
     emptyOutDir: true,
   },
-});
+}));
