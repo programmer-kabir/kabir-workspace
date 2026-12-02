@@ -1,0 +1,22 @@
+# Include My Cash schema & seed SQL (override parent *.sql ignore)
+!backend/database/
+!backend/database/*.sql
+
+# Dependencies & Builds
+frontend/node_modules/
+frontend/dist/
+
+# Environment & Secrets
+.env
+backend/config/env.local.php
+
+# Uploaded Receipts
+backend/storage/uploads/receipts/*
+!backend/storage/uploads/receipts/.gitkeep
+!backend/storage/uploads/receipts/.htaccess
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
