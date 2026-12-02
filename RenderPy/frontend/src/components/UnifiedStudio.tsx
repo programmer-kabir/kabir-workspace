@@ -553,7 +553,11 @@ export default function UnifiedStudio({ systemInfo, isReady }: UnifiedStudioProp
   return (
     <div className="space-y-6">
       {/* ── All-In-One Unified Studio Console ── */}
-      <div className="glass-panel rounded-3xl p-6 sm:p-8 space-y-6 shadow-2xl relative overflow-hidden border border-white/10 hover:border-white/15 transition-all">
+      <div
+        className={`glass-panel rounded-3xl ${
+          creationMode === 'icon_animator' ? 'p-4 sm:p-5 space-y-4' : 'p-6 sm:p-8 space-y-6'
+        } shadow-2xl relative overflow-hidden border border-white/10 hover:border-white/15 transition-all`}
+      >
         {/* Background glow highlights */}
         <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-gradient-to-br from-indigo-500/15 via-sky-500/10 to-transparent blur-3xl" />
         <div className="pointer-events-none absolute -left-24 -bottom-24 h-72 w-72 rounded-full bg-gradient-to-tr from-sky-500/15 to-transparent blur-3xl" />

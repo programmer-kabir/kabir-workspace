@@ -70,8 +70,8 @@ export default function App() {
       </header>
 
       {/* Main Content Workspace */}
-      <main className="flex-1 w-full px-4 py-8 sm:px-8 lg:px-12">
-        <div className="mx-auto max-w-6xl space-y-8 pb-24">
+      <main className="flex-1 w-full px-3 py-5 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-7xl space-y-6 pb-16">
           <UnifiedStudio systemInfo={systemInfo} isReady={isReady} />
         </div>
       </main>
