@@ -1,0 +1,25 @@
+{
+    "name": "supplylink/sunamshop-fundraising-server",
+    "description": "Sunamshop.com Investor & Fundraising Portal PHP Backend (Supplylink Bangladesh Ltd.)",
+    "type": "project",
+    "require": {
+        "php": ">=8.2",
+        "ext-pdo": "*",
+        "ext-pdo_mysql": "*",
+        "ext-gd": "*",
+        "ext-fileinfo": "*",
+        "ext-mbstring": "*",
+        "mpdf/mpdf": "^8.2",
+        "chillerlan/php-qrcode": "^5.0",
+        "phpmailer/phpmailer": "^6.9"
+    },
+    "autoload": {
+        "psr-4": {
+            "Sunamshop\\": "includes/"
+        }
+    },
+    "config": {
+        "optimize-autoloader": true,
+        "sort-packages": true
+    }
+}

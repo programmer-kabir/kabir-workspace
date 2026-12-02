@@ -1,0 +1,9 @@
+# Defense-in-depth: private_storage is already outside server/public,
+# and this blocks all HTTP access if ever misconfigured.
+<IfModule mod_authz_core.c>
+    Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+</IfModule>
