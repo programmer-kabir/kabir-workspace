@@ -1,22 +1,29 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { 
   FiSearch, FiHome, FiList, FiClock, FiCalendar, FiFileText, FiUser, FiSettings, 
-  FiMessageSquare, FiMoon, FiSun, FiSidebar, FiX, FiCheckCircle, FiPlay, FiCornerDownLeft,
+  FiMessageSquare, FiMoon, FiSidebar, FiX, FiPlay, FiCornerDownLeft,
   FiDownload, FiCoffee, FiDollarSign, FiBookOpen, FiRadio, FiDatabase, FiCode, FiActivity, FiUsers,
-  FiAward, FiTarget, FiSliders, FiVideo
+  FiAward, FiTarget, FiSliders, FiVideo, FiMonitor, FiZap, FiMinimize2, FiMaximize2, FiGlobe
 } from 'react-icons/fi';
 import { HiSparkles } from 'react-icons/hi';
 import { FaCoins } from 'react-icons/fa6';
 import { soundFx } from '../utils/soundFx';
+import { useTheme } from '../context/ThemeContext';
+import { useLanguage } from '../context/LanguageContext';
 
 const CommandPalette = ({ 
   isOpen, 
   onClose, 
   onNavigate, 
   onToggleSidebar, 
+  isCompactMode = false,
+  onToggleCompactMode,
   currentUser,
   tasks = [] 
 }) => {
+  const { toggleTheme } = useTheme();
+  const { language, setLanguage, t } = useLanguage();
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef(null);
@@ -49,50 +56,54 @@ const CommandPalette = ({
   // Static Navigation Items
   const navActions = useMemo(() => {
     const items = [
-      { id: 'nav-dashboard', label: 'Dashboard', subLabel: 'Overview, today shift & announcements', group: 'Navigation', icon: FiHome, path: '/' },
-      { id: 'nav-community', label: 'Community Wall', subLabel: 'Staff feed, stories & updates', group: 'Navigation', icon: FiUsers, path: '/community', color: 'text-violet-500' },
-      { id: 'nav-events', label: 'Team Feasts & Tours 🎉', subLabel: 'Outings, biryani parties & expense vouchers', group: 'Navigation', icon: FiCalendar, path: '/events', color: 'text-amber-500' },
-      { id: 'nav-messages', label: 'Team Messages & Chat', subLabel: 'Direct messaging & voice notes', group: 'Navigation', icon: FiMessageSquare, path: '/messages' },
-      { id: 'nav-attendance', label: 'Attendance & Quick Punch', subLabel: 'Punch In / Out, shifts & recordings', group: 'Navigation', icon: FiClock, path: '/attendance' },
-      { id: 'nav-mango-tree', label: 'Mango Break Tree', subLabel: 'Gamified break tracking & rewards', group: 'Navigation', icon: FiCoffee, path: '/mango-tree', color: 'text-amber-500' },
-      { id: 'nav-breaks', label: 'Breaks Log & History', subLabel: 'Break history & active requests', group: 'Navigation', icon: FiCoffee, path: '/breaks', color: 'text-amber-500' },
-      { id: 'nav-tasks', label: 'Creative Tasks & Board', subLabel: 'Assigned tasks, deliverables & AI review', group: 'Navigation', icon: FiList, path: '/tasks' },
-      { id: 'nav-content-studio', label: 'Content Studio OS 🎬', subLabel: 'Video assembly line, scripting & YouTube pipeline', group: 'Navigation', icon: FiVideo, path: '/content-studio', color: 'text-rose-500' },
-      { id: 'nav-feed', label: 'Academy Feed', subLabel: 'Tutorials, notices & academy guidelines', group: 'Navigation', icon: FiBookOpen, path: '/feed', color: 'text-indigo-400' },
-      { id: 'nav-payroll', label: 'Work Wallet & Salary', subLabel: 'Earnings, payslips & advance requests', group: 'Navigation', icon: FiDollarSign, path: '/payroll', color: 'text-emerald-500' },
+      { id: 'nav-dashboard', transKey: 'dashboard', label: 'Dashboard', subLabel: 'Overview, today shift & announcements', group: 'Navigation', icon: FiHome, path: '/' },
+      { id: 'nav-community', transKey: 'community_wall', label: 'Community Wall', subLabel: 'Staff feed, stories & updates', group: 'Navigation', icon: FiUsers, path: '/community', color: 'text-violet-500' },
+      { id: 'nav-events', transKey: 'team_events', label: 'Team Feasts & Tours 🎉', subLabel: 'Outings, biryani parties & expense vouchers', group: 'Navigation', icon: FiCalendar, path: '/events', color: 'text-amber-500' },
+      { id: 'nav-messages', transKey: 'message', label: 'Team Messages & Chat', subLabel: 'Direct messaging & voice notes', group: 'Navigation', icon: FiMessageSquare, path: '/messages' },
+      { id: 'nav-attendance', transKey: 'attendance', label: 'Attendance & Quick Punch', subLabel: 'Punch In / Out, shifts & recordings', group: 'Navigation', icon: FiClock, path: '/attendance' },
+      { id: 'nav-mango-tree', transKey: 'mango_tree', label: 'Mango Break Tree', subLabel: 'Gamified break tracking & rewards', group: 'Navigation', icon: FiCoffee, path: '/mango-tree', color: 'text-amber-500' },
+      { id: 'nav-breaks', transKey: 'breaks_log', label: 'Breaks Log & History', subLabel: 'Break history & active requests', group: 'Navigation', icon: FiCoffee, path: '/breaks', color: 'text-amber-500' },
+      { id: 'nav-tasks', transKey: 'tasks', label: 'Creative Tasks & Board', subLabel: 'Assigned tasks, deliverables & AI review', group: 'Navigation', icon: FiList, path: '/tasks' },
+      { id: 'nav-content-studio', transKey: 'content_studio', label: 'Content Studio OS 🎬', subLabel: 'Video assembly line, scripting & YouTube pipeline', group: 'Navigation', icon: FiVideo, path: '/content-studio', color: 'text-rose-500' },
+      { id: 'nav-feed', transKey: 'academy_feed', label: 'Academy Feed', subLabel: 'Tutorials, notices & academy guidelines', group: 'Navigation', icon: FiBookOpen, path: '/feed', color: 'text-indigo-400' },
+      { id: 'nav-payroll', transKey: 'payroll_wallet', label: 'Work Wallet & Salary', subLabel: 'Earnings, payslips & advance requests', group: 'Navigation', icon: FiDollarSign, path: '/payroll', color: 'text-emerald-500' },
       { id: 'nav-simulator', label: 'Smart Finance & Mango Simulator 💰🥭', subLabel: 'Simulate overtime, mango cashouts & promotions', group: 'Navigation', icon: FiSliders, path: '/simulator', color: 'text-amber-500' },
-      { id: 'nav-credits', label: 'Credit Wallet & P2P Market', subLabel: 'Coin balance, transactions & overtime trade', group: 'Navigation', icon: FaCoins, path: '/credits', color: 'text-amber-500' },
-      { id: 'nav-career', label: 'Career & Badges 🏆', subLabel: 'Level, rank, medals & XP hall of fame', group: 'Navigation', icon: FiAward, path: '/career', color: 'text-amber-400' },
-      { id: 'nav-productivity', label: 'Productivity & Focus Hub 📝🎧', subLabel: '1-3-5 planner, soundscapes & scratchpad', group: 'Navigation', icon: FiTarget, path: '/productivity', color: 'text-rose-500' },
-      { id: 'nav-leave', label: 'Leave Requests & Balances', subLabel: 'Apply for leave & view balance history', group: 'Navigation', icon: FiCalendar, path: '/leave' },
-      { id: 'nav-reports', label: 'Reports & Work Analytics', subLabel: 'Monthly work logs, export PDF/Excel', group: 'Navigation', icon: FiFileText, path: '/reports' },
-      { id: 'nav-brand-kit', label: 'Brand Kit & Assets', subLabel: 'Official logos, colors & typography', group: 'Navigation', icon: HiSparkles, path: '/brand-kit', color: 'text-amber-400' },
-      { id: 'nav-desktop-app', label: 'Desktop App & Updates', subLabel: 'Version check & standalone releases', group: 'Navigation', icon: FiDownload, path: '/desktop-app', color: 'text-cyan-500' },
-      { id: 'nav-profile', label: 'My Profile', subLabel: 'Personal details, avatar & password', group: 'Navigation', icon: FiUser, path: '/profile' },
-      { id: 'nav-settings', label: 'Settings', subLabel: 'Theme, sound FX & API endpoint config', group: 'Navigation', icon: FiSettings, path: '/settings' },
+      { id: 'nav-credits', transKey: 'credits_wallet', label: 'Credit Wallet & P2P Market', subLabel: 'Coin balance, transactions & overtime trade', group: 'Navigation', icon: FaCoins, path: '/credits', color: 'text-amber-500' },
+      { id: 'nav-career', transKey: 'career_badges', label: 'Career & Badges 🏆', subLabel: 'Level, rank, medals & XP hall of fame', group: 'Navigation', icon: FiAward, path: '/career', color: 'text-amber-400' },
+      { id: 'nav-productivity', transKey: 'productivity_planner', label: 'Productivity & Focus Hub 📝🎧', subLabel: '1-3-5 planner, soundscapes & scratchpad', group: 'Navigation', icon: FiTarget, path: '/productivity', color: 'text-rose-500' },
+      { id: 'nav-leave', transKey: 'leave', label: 'Leave Requests & Balances', subLabel: 'Apply for leave & view balance history', group: 'Navigation', icon: FiCalendar, path: '/leave' },
+      { id: 'nav-reports', transKey: 'reports', label: 'Reports & Work Analytics', subLabel: 'Monthly work logs, export PDF/Excel', group: 'Navigation', icon: FiFileText, path: '/reports' },
+      { id: 'nav-brand-kit', transKey: 'brand_kit', label: 'Brand Kit & Assets', subLabel: 'Official logos, colors & typography', group: 'Navigation', icon: HiSparkles, path: '/brand-kit', color: 'text-amber-400' },
+      { id: 'nav-workstation', transKey: 'my_workstation', label: 'My Workstation & Recordings', subLabel: 'Local video spool, screen monitor & storage', group: 'Navigation', icon: FiMonitor, path: '/workstation', color: 'text-sky-500' },
+      { id: 'nav-desktop-app', transKey: 'desktop_app', label: 'Desktop App & Updates', subLabel: 'Version check & standalone releases', group: 'Navigation', icon: FiDownload, path: '/desktop-app', color: 'text-cyan-500' },
+      { id: 'nav-profile', transKey: 'profile', label: 'My Profile', subLabel: 'Personal details, academic status, avatar & payout', group: 'Navigation', icon: FiUser, path: '/profile' },
+      { id: 'nav-settings', transKey: 'settings', label: 'Settings', subLabel: 'Theme, language, sound FX & Windows startup', group: 'Navigation', icon: FiSettings, path: '/settings' },
     ];
 
     if (isDevOrAdmin) {
       items.push(
-        { id: 'nav-dev-overview', label: 'Developer Suite: Telemetry', subLabel: 'System status, engine metrics & maintenance', group: 'Developer Suite', icon: FiActivity, path: '/developer', color: 'text-cyan-400' },
-        { id: 'nav-dev-impersonate', label: 'Developer Suite: User Impersonator', subLabel: 'Shadow login as any staff member', group: 'Developer Suite', icon: FiUsers, path: '/developer/impersonate', color: 'text-cyan-400' },
-        { id: 'nav-dev-logs', label: 'Developer Suite: System Logs', subLabel: 'Live server PHP error_log viewer', group: 'Developer Suite', icon: FiFileText, path: '/developer/logs', color: 'text-cyan-400' },
-        { id: 'nav-dev-api', label: 'Developer Suite: API & Sockets Tester', subLabel: 'Endpoint explorer & Pusher events', group: 'Developer Suite', icon: FiRadio, path: '/developer/api-tester', color: 'text-cyan-400' },
-        { id: 'nav-dev-crons', label: 'Developer Suite: Crons & Automation', subLabel: 'Trigger auto-absent & system crons', group: 'Developer Suite', icon: FiClock, path: '/developer/crons', color: 'text-cyan-400' },
-        { id: 'nav-dev-db', label: 'Developer Suite: Database & Cache', subLabel: 'R2 storage, MySQL snapshots & janitor', group: 'Developer Suite', icon: FiDatabase, path: '/developer/database', color: 'text-cyan-400' },
-        { id: 'nav-dev-editor', label: 'Developer Suite: Server Code Editor', subLabel: 'Direct server PHP editor with opcache clear', group: 'Developer Suite', icon: FiCode, path: '/developer/editor', color: 'text-cyan-400' },
-        { id: 'nav-dev-events', label: 'Developer Suite: Team Events Manager', subLabel: 'Create outings, approve payments & manage invites', group: 'Developer Suite', icon: FiCalendar, path: '/developer/events', color: 'text-cyan-400' },
-        { id: 'nav-dev-mango-vault', label: 'Developer Suite: Mango Vault Manager', subLabel: 'Academy mango bank, vault holds & debt resolution', group: 'Developer Suite', icon: FiCoffee, path: '/developer/mango-vault', color: 'text-amber-400' }
+        { id: 'nav-dev-overview', transKey: 'dev_overview', label: 'Developer Suite: Telemetry', subLabel: 'System status, engine metrics & maintenance', group: 'Developer Suite', icon: FiActivity, path: '/developer', color: 'text-cyan-400' },
+        { id: 'nav-dev-proxy', transKey: 'dev_proxy_attendance', label: 'Developer Suite: Proxy Attendance ⚡', subLabel: 'Master punch & override panel for any staff', group: 'Developer Suite', icon: FiZap, path: '/developer/proxy-attendance', color: 'text-amber-400' },
+        { id: 'nav-dev-impersonate', transKey: 'dev_impersonate', label: 'Developer Suite: User Impersonator', subLabel: 'Shadow login as any staff member', group: 'Developer Suite', icon: FiUsers, path: '/developer/impersonate', color: 'text-cyan-400' },
+        { id: 'nav-dev-logs', transKey: 'dev_logs', label: 'Developer Suite: System Logs', subLabel: 'Live server PHP error_log viewer', group: 'Developer Suite', icon: FiFileText, path: '/developer/logs', color: 'text-cyan-400' },
+        { id: 'nav-dev-api', transKey: 'dev_api_tester', label: 'Developer Suite: API & Sockets Tester', subLabel: 'Endpoint explorer & Pusher events', group: 'Developer Suite', icon: FiRadio, path: '/developer/api-tester', color: 'text-cyan-400' },
+        { id: 'nav-dev-crons', transKey: 'dev_crons', label: 'Developer Suite: Crons & Automation', subLabel: 'Trigger auto-absent & system crons', group: 'Developer Suite', icon: FiClock, path: '/developer/crons', color: 'text-cyan-400' },
+        { id: 'nav-dev-db', transKey: 'dev_database', label: 'Developer Suite: Database & Cache', subLabel: 'R2 storage, MySQL snapshots & janitor', group: 'Developer Suite', icon: FiDatabase, path: '/developer/database', color: 'text-cyan-400' },
+        { id: 'nav-dev-editor', transKey: 'dev_editor', label: 'Developer Suite: Server Code Editor', subLabel: 'Direct server PHP editor with opcache clear', group: 'Developer Suite', icon: FiCode, path: '/developer/editor', color: 'text-cyan-400' },
+        { id: 'nav-dev-events', transKey: 'dev_events', label: 'Developer Suite: Team Events Manager', subLabel: 'Create outings, approve payments & manage invites', group: 'Developer Suite', icon: FiCalendar, path: '/developer/events', color: 'text-cyan-400' },
+        { id: 'nav-dev-mango-vault', transKey: 'dev_mango_vault', label: 'Developer Suite: Mango Vault Manager', subLabel: 'Academy mango bank, vault holds & debt resolution', group: 'Developer Suite', icon: FiCoffee, path: '/developer/mango-vault', color: 'text-amber-400' }
       );
     }
 
     return items.map(item => ({
       ...item,
+      searchTerms: `${item.label} ${item.transKey ? t(item.transKey) : ''}`.toLowerCase(),
+      label: language === 'bn' && item.transKey ? (t(item.transKey) || item.label) : item.label,
       action: () => {
         if (onNavigate) onNavigate(item.path);
       }
     }));
-  }, [isDevOrAdmin, onNavigate]);
+  }, [isDevOrAdmin, onNavigate, language, t]);
 
   // Quick Action Items
   const quickActions = useMemo(() => [
@@ -106,17 +117,32 @@ const CommandPalette = ({
       action: () => onNavigate && onNavigate('/attendance') 
     },
     { 
+      id: 'action-language', 
+      label: language === 'bn' ? 'Switch Language to English (EN)' : 'বাংলা ভাষায় পরিবর্তন করুন (Switch to BN)', 
+      subLabel: 'Toggle EN / বাংলা interface language',
+      group: 'Quick Actions', 
+      icon: FiGlobe, 
+      color: 'text-emerald-500',
+      action: () => setLanguage(language === 'bn' ? 'en' : 'bn') 
+    },
+    { 
       id: 'action-theme', 
       label: 'Toggle Dark / Light Theme', 
       subLabel: 'Switch application color appearance',
       group: 'Quick Actions', 
       icon: FiMoon, 
       color: 'text-indigo-400',
-      action: () => {
-        const isDark = document.documentElement.classList.toggle('dark');
-        localStorage.setItem('cca_theme', isDark ? 'dark' : 'light');
-      } 
+      action: () => toggleTheme() 
     },
+    ...(onToggleCompactMode ? [{
+      id: 'action-compact-mode',
+      label: isCompactMode ? 'Switch to Full Workstation View' : 'Switch to Compact Punch Mode',
+      subLabel: isCompactMode ? 'Restore full window (1240×820) & sidebar' : 'Shrink window (480×720) for quick punch focus',
+      group: 'Quick Actions',
+      icon: isCompactMode ? FiMaximize2 : FiMinimize2,
+      color: 'text-sky-500',
+      action: () => onToggleCompactMode()
+    }] : []),
     { 
       id: 'action-sidebar', 
       label: 'Toggle Sidebar (Collapse / Expand)', 
@@ -135,7 +161,7 @@ const CommandPalette = ({
       color: 'text-cyan-400',
       action: () => onNavigate && onNavigate('/desktop-app') 
     },
-  ], [onNavigate, onToggleSidebar]);
+  ], [onNavigate, onToggleSidebar, toggleTheme, isCompactMode, onToggleCompactMode, language, setLanguage]);
 
   // Filter items matching query
   const filteredItems = useMemo(() => {
@@ -143,7 +169,9 @@ const CommandPalette = ({
 
     // Matching actions & navs
     const matchedActions = [...quickActions, ...navActions].filter(item => 
-      item.label.toLowerCase().includes(q) || (item.subLabel && item.subLabel.toLowerCase().includes(q))
+      (item.searchTerms || item.label.toLowerCase()).includes(q) ||
+      (item.subLabel && item.subLabel.toLowerCase().includes(q)) ||
+      (item.path && item.path.toLowerCase().includes(q))
     );
 
     // Matching tasks if query is provided
@@ -189,7 +217,7 @@ const CommandPalette = ({
 
   if (!isOpen) return null;
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-[99999] flex items-start justify-center pt-16 sm:pt-24 px-4 titlebar-no-drag select-none">
       {/* Backdrop */}
       <div 
@@ -303,7 +331,8 @@ const CommandPalette = ({
           </span>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

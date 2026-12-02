@@ -1,4 +1,5 @@
 import React, { useState, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import Cropper from 'react-easy-crop';
 import { 
   FiX, FiCheck, FiRotateCw, FiZoomIn, FiZoomOut, FiMaximize2, FiImage 
@@ -73,8 +74,8 @@ export default function ImageCropperModal({
 
   if (!isOpen || !imageSrc) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-fadeIn">
+  return createPortal(
+    <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-fadeIn">
       <div className="relative w-full max-w-xl bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[92vh]">
         
         {/* Header */}
@@ -252,7 +253,8 @@ export default function ImageCropperModal({
         </div>
 
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 

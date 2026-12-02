@@ -10,6 +10,7 @@ import { useAuth } from '../context/AuthContext';
 import ActiveBreakWidget from './ActiveBreakWidget';
 import BreakWidget from './BreakWidget';
 import BreakRequestModal from './BreakRequestModal';
+import DailySalahTracker from './DailySalahTracker';
 import TiffinTimer from './TiffinTimer';
 import Pusher from 'pusher-js';
 import { getApiBase } from '../utils/api';
@@ -64,9 +65,11 @@ const getBreakBadge = (type) => {
     case 'tiffin':
       return { label: 'Tiffin Break', icon: '🥪', color: 'bg-orange-50 dark:bg-orange-950/60 text-orange-700 dark:text-orange-300 border-orange-200 dark:border-orange-800/60' };
     case 'emergency':
+    case 'emergency break':
       return { label: 'Emergency', icon: '🚨', color: 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800/60' };
     case 'prayer':
-      return { label: 'Prayer', icon: '🕌', color: 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800/60' };
+    case 'namaz':
+      return { label: 'Prayer / Namaz', icon: '🕌', color: 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800/60' };
     case 'medical':
       return { label: 'Medical', icon: '🏥', color: 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800/60' };
     case 'tea/snack':
@@ -388,6 +391,9 @@ const BreaksView = () => {
 
       {/* ── Tiffin Timer ── */}
       <TiffinTimer />
+
+      {/* ── Daily 5 Waqt Salah Tracker ── */}
+      <DailySalahTracker />
 
       {/* ── Summary Cards ── */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

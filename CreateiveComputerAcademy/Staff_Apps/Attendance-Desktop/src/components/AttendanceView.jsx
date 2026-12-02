@@ -1,736 +1,50 @@
-import React, { useState, useEffect, useRef } from 'react';
-import axios from 'axios';
+import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { 
-  FiClock, FiCheckCircle, FiLogOut, FiCalendar, FiAlertTriangle, 
-  FiPieChart, FiTrendingDown, FiAward, FiCoffee, FiAlertCircle, 
+import { useWorkstationMonitor } from '../context/WorkstationMonitorContext';
+import {
+  FiClock, FiCheckCircle, FiLogOut, FiCalendar, FiAlertTriangle,
+  FiPieChart, FiTrendingDown, FiAward, FiCoffee, FiAlertCircle,
   FiArrowRight, FiShield, FiLoader, FiSearch, FiRefreshCw,
   FiHardDrive, FiUploadCloud, FiVideo
 } from 'react-icons/fi';
-import { soundFx } from '../utils/soundFx';
 import BreakWidget from './BreakWidget';
 import AttendanceDisputeModal from './AttendanceDisputeModal';
 import TiffinTimer from './TiffinTimer';
 import VideoSpoolModal from './VideoSpoolModal';
-import useServerTime from '../hooks/useServerTime';
-import { parseDesktopDeviceInfo, getDesktopLocation } from '../utils/deviceFingerprint';
-import { API_BASE } from '../utils/api';
-import screenStreamService from '../services/ScreenStreamService';
-import offlineQueueService from '../services/OfflineQueueService';
-import workstationRecorderService from '../services/WorkstationRecorderService';
 
 const AttendanceView = () => {
   const { currentUser } = useAuth();
-  const [loading, setLoading] = useState(true);
-  const time = useServerTime() || new Date();
+  const {
+    time,
+    loading,
+    todayStatus,
+    todayHoliday,
+    history,
+    shiftHours,
+    totalBreakMinutes,
+    isManualBreak,
+    setIsManualBreak,
+    actionError,
+    isPunching,
+    isOnline,
+    pendingSyncCount,
+    isSyncing,
+    syncSuccessMsg,
+    currentIdleStatus,
+    todayIdleSummary,
+    recorderStatus,
+    fetchAttendance,
+    triggerOfflineSync,
+    handleCheckIn,
+    handleCheckOut
+  } = useWorkstationMonitor();
 
-  const [todayStatus, setTodayStatus] = useState(null);
-  const [todayHoliday, setTodayHoliday] = useState(null);
-  const [history, setHistory] = useState([]);
-  const [shiftHours, setShiftHours] = useState(8);
-  const [totalBreakMinutes, setTotalBreakMinutes] = useState(0);
-  const [actionError, setActionError] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
-
-  // Offline and Auto-Sync States
-  const [isOnline, setIsOnline] = useState(navigator.onLine);
-  const [pendingSyncCount, setPendingSyncCount] = useState(0);
-  const [isSyncing, setIsSyncing] = useState(false);
-  const [syncSuccessMsg, setSyncSuccessMsg] = useState('');
-
-  const getLocalDateStr = (d = new Date()) => {
-    const year = d.getFullYear();
-    const month = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
-  };
-
-  const getLocalTimeStr = (d = new Date()) => {
-    const hours = String(d.getHours()).padStart(2, '0');
-    const mins = String(d.getMinutes()).padStart(2, '0');
-    const secs = String(d.getSeconds()).padStart(2, '0');
-    return `${hours}:${mins}:${secs}`;
-  };
-
   const [isDisputeModalOpen, setIsDisputeModalOpen] = useState(false);
   const [selectedDisputeDate, setSelectedDisputeDate] = useState(null);
   const [disputeSuccessMsg, setDisputeSuccessMsg] = useState('');
-  const [isManualBreak, setIsManualBreak] = useState(false);
-  const [isPunching, setIsPunching] = useState(false);
-  const idleStateRef = useRef({ isIdle: false, idleSeconds: 0 });
-  const idleStartRef = useRef(null);
-  const activeWindowRef = useRef({ process: '', title: '' });
-  const runningAppsRef = useRef([]);
-
-  const [currentIdleStatus, setCurrentIdleStatus] = useState({ isIdle: false, idleSeconds: 0 });
-  const [todayIdleSummary, setTodayIdleSummary] = useState({ incidents: 0, totalMinutes: 0, alerts: [] });
   const [showIdleDetailsModal, setShowIdleDetailsModal] = useState(false);
   const [showSpoolModal, setShowSpoolModal] = useState(false);
-  const [recorderStatus, setRecorderStatus] = useState(workstationRecorderService.currentStatus);
-
-  useEffect(() => {
-    const unsub = workstationRecorderService.subscribeStatus((st) => {
-      setRecorderStatus({ ...st });
-    });
-    return unsub;
-  }, []);
-
-  const fetchIdleStatus = async () => {
-    if (!currentUser?.id) return;
-    try {
-      const res = await axios.get(`${API_BASE}api/attendance/get_my_idle_status.php?user_id=${currentUser.id}`);
-      if (res.data?.status === 'success' && res.data?.data) {
-        const summary = {
-          incidents: res.data.data.today_incidents_count || 0,
-          totalMinutes: res.data.data.today_total_minutes || 0,
-          alerts: res.data.data.today_alerts || []
-        };
-        setTodayIdleSummary(summary);
-        offlineQueueService.saveLocalIdleSummary(currentUser.id, summary);
-
-        if (res.data.data.is_currently_idle) {
-          setCurrentIdleStatus({
-            isIdle: true,
-            idleSeconds: res.data.data.current_idle_seconds || 300
-          });
-        }
-      }
-    } catch {
-      // Offline fallback: load cached idle summary from local storage
-      const local = offlineQueueService.getLocalIdleSummary(currentUser.id);
-      if (local) {
-        setTodayIdleSummary(local);
-      }
-    }
-  };
-
-  const triggerOfflineSync = async () => {
-    if (!navigator.onLine || !currentUser?.id || isSyncing) return;
-    const punchCount = offlineQueueService.getPendingCount(currentUser.id);
-    const breakCount = offlineQueueService.getPendingBreaksCount ? offlineQueueService.getPendingBreaksCount(currentUser.id) : 0;
-    const taskCount = offlineQueueService.getPendingTasksCount ? offlineQueueService.getPendingTasksCount(currentUser.id) : 0;
-    const idleCount = offlineQueueService.getPendingIdleCount ? offlineQueueService.getPendingIdleCount(currentUser.id) : 0;
-
-    if (punchCount === 0 && breakCount === 0 && taskCount === 0 && idleCount === 0) {
-      setPendingSyncCount(0);
-      return;
-    }
-
-    setIsSyncing(true);
-    try {
-      let syncedPunches = 0;
-      if (punchCount > 0) {
-        const res = await offlineQueueService.syncPendingPunches(currentUser.id, API_BASE);
-        if (res.success && res.synced_count > 0) {
-          syncedPunches = res.synced_count;
-        }
-      }
-
-      let syncedBreaks = 0;
-      if (breakCount > 0 && offlineQueueService.syncPendingBreaks) {
-        const resBrk = await offlineQueueService.syncPendingBreaks(currentUser.id, API_BASE);
-        if (resBrk.success && resBrk.synced_count > 0) {
-          syncedBreaks = resBrk.synced_count;
-        }
-      }
-
-      let syncedTasks = 0;
-      if (taskCount > 0 && offlineQueueService.syncPendingTaskActions) {
-        const resTask = await offlineQueueService.syncPendingTaskActions(currentUser.id, API_BASE);
-        if (resTask.success && resTask.synced_count > 0) {
-          syncedTasks = resTask.synced_count;
-        }
-      }
-
-      let syncedIdle = 0;
-      if (idleCount > 0 && offlineQueueService.syncPendingIdle) {
-        const resIdle = await offlineQueueService.syncPendingIdle(currentUser.id, API_BASE);
-        if (resIdle.success && resIdle.synced_count > 0) {
-          syncedIdle = resIdle.synced_count;
-        }
-      }
-
-      const totalSynced = syncedPunches + syncedBreaks + syncedTasks + syncedIdle;
-      if (totalSynced > 0) {
-        soundFx.playSuccess();
-        const parts = [];
-        if (syncedPunches > 0) parts.push(`${syncedPunches}টি পাঞ্চ`);
-        if (syncedBreaks > 0) parts.push(`${syncedBreaks}টি ব্রেক`);
-        if (syncedTasks > 0) parts.push(`${syncedTasks}টি টাস্ক`);
-        if (syncedIdle > 0) parts.push(`${syncedIdle}টি আইডল`);
-        const msg = `${parts.join(', ')} সার্ভারে সফলভাবে সিঙ্ক হয়েছে!`;
-        setSyncSuccessMsg(msg);
-        setTimeout(() => setSyncSuccessMsg(''), 6000);
-
-        if (window.electronAPI?.showNotification) {
-          window.electronAPI.showNotification('অফলাইন ডেটা সিঙ্ক হয়েছে ✅', msg);
-        }
-        await fetchAttendance();
-        await fetchIdleStatus();
-      }
-    } catch (e) {
-      console.warn('[Auto-sync routine glitch]:', e);
-    } finally {
-      const remPunches = offlineQueueService.getPendingCount(currentUser.id);
-      const remBreaks = offlineQueueService.getPendingBreaksCount ? offlineQueueService.getPendingBreaksCount(currentUser.id) : 0;
-      const remTasks = offlineQueueService.getPendingTasksCount ? offlineQueueService.getPendingTasksCount(currentUser.id) : 0;
-      const remIdle = offlineQueueService.getPendingIdleCount ? offlineQueueService.getPendingIdleCount(currentUser.id) : 0;
-      setPendingSyncCount(remPunches + remBreaks + remTasks + remIdle);
-      setIsSyncing(false);
-    }
-  };
-
-  const fetchAttendance = async () => {
-    if (!currentUser?.id) return;
-    const todayStr = getLocalDateStr(time);
-    
-    // Check local offline cache first as optimistic fallback
-    const localCached = offlineQueueService.getLocalAttendance(currentUser.id, todayStr);
-    if (localCached && !todayStatus) {
-      setTodayStatus(localCached);
-    }
-    const pCount = offlineQueueService.getPendingCount(currentUser.id);
-    const bCount = offlineQueueService.getPendingBreaksCount ? offlineQueueService.getPendingBreaksCount(currentUser.id) : 0;
-    const tCount = offlineQueueService.getPendingTasksCount ? offlineQueueService.getPendingTasksCount(currentUser.id) : 0;
-    setPendingSyncCount(pCount + bCount + tCount);
-
-    if (!navigator.onLine) {
-      if (localCached) {
-        setTodayStatus(localCached);
-      }
-      setLoading(false);
-      return;
-    }
-
-    try {
-      const response = await axios.post(`${API_BASE}api/attendance/get_attendance.php`, {
-        user_id: currentUser.id
-      });
-      if (response.data.status === 'success') {
-        const srvToday = response.data.today;
-        // If server says no check_in yet but we have an unsynced local check_in, retain local status
-        if ((!srvToday || !srvToday.check_in) && localCached?.check_in && localCached.is_offline_pending) {
-          setTodayStatus({
-            ...localCached,
-            ...(srvToday || {})
-          });
-        } else {
-          setTodayStatus(srvToday);
-          if (srvToday?.check_in) {
-            offlineQueueService.markLocalAttendanceSynced(currentUser.id, todayStr);
-          }
-        }
-
-        setTodayHoliday(response.data.today_holiday || null);
-        setHistory(response.data.history || []);
-        if (response.data.shift_hours) setShiftHours(response.data.shift_hours);
-        if (response.data.total_break_minutes !== undefined) setTotalBreakMinutes(response.data.total_break_minutes);
-        if (response.data.is_manual_break !== undefined) {
-          setIsManualBreak(Boolean(response.data.is_manual_break));
-        }
-      }
-    } catch (err) {
-      console.error('Failed to fetch attendance from server', err);
-      if (localCached) {
-        setTodayStatus(localCached);
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchAttendance();
-    const interval = setInterval(fetchAttendance, 60000);
-    return () => clearInterval(interval);
-  }, [currentUser]);
-
-  // Network listener & Auto-Sync watchdog
-  useEffect(() => {
-    const handleOnline = () => {
-      setIsOnline(true);
-      triggerOfflineSync();
-    };
-    const handleOffline = () => {
-      setIsOnline(false);
-    };
-
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-
-    // Initial check & periodic sync check every 20 seconds
-    triggerOfflineSync();
-    const syncInterval = setInterval(() => {
-      if (navigator.onLine) {
-        triggerOfflineSync();
-      }
-    }, 20000);
-
-    return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-      clearInterval(syncInterval);
-    };
-  }, [currentUser?.id]);
-
-  // Listen for Tray quick punch and confirm-exit actions
-  useEffect(() => {
-    if (window.electronAPI?.onTrayAction) {
-      const unsub = window.electronAPI.onTrayAction(async (action) => {
-        if (action === 'trigger-punch') {
-          if (!todayStatus) {
-            handleCheckIn();
-          } else if (!todayStatus.check_out) {
-            handleCheckOut();
-          }
-        } else if (action === 'confirm-exit') {
-          // If staff is currently on active duty, warn and alert admin if forced
-          if (todayStatus?.check_in && !todayStatus?.check_out) {
-            const confirmed = window.confirm(
-              '⚠️ You are currently Checked In on active duty!\n\nExiting without checking out will alert administrators.\n\nAre you sure you want to quit?'
-            );
-            if (confirmed) {
-              try {
-                // Dispatch emergency alert to Admin portal before process terminates
-                await screenStreamService.sendSignal('staff-force-quit', 'admin', {
-                  user_id: currentUser?.id,
-                  name: currentUser?.name || 'Staff',
-                  reason: 'Staff closed desktop attendance app from tray menu while on duty'
-                });
-              } catch (e) {}
-              window.electronAPI.quitApp();
-            }
-          } else {
-            // Safe clean exit
-            window.electronAPI.quitApp();
-          }
-        }
-      });
-      return unsub;
-    }
-  }, [todayStatus, currentUser]);
-
-  // Live Screen Surveillance & Continuous 30-Min Video Recording Lifecycle
-  useEffect(() => {
-    if (currentUser?.id && todayStatus?.check_in && !todayStatus?.check_out) {
-      screenStreamService.init(currentUser);
-      screenStreamService.prewarmStream();
-      workstationRecorderService.init(currentUser);
-      workstationRecorderService.startContinuousRecording(currentUser);
-    } else {
-      screenStreamService.destroy();
-      workstationRecorderService.destroy();
-    }
-    return () => {
-      screenStreamService.destroy();
-      workstationRecorderService.destroy();
-    };
-  }, [todayStatus?.check_in, todayStatus?.check_out, currentUser?.id]);
-
-  // 5-Minute Inactivity & Idle Watchdog Listener
-  useEffect(() => {
-    if (currentUser?.id) {
-      fetchIdleStatus();
-    }
-  }, [currentUser?.id, todayStatus?.check_in]);
-
-  useEffect(() => {
-    if (!window.electronAPI?.onInactivityStatus) return;
-
-    const unsub = window.electronAPI.onInactivityStatus((data) => {
-      const safeIdleSecs = Math.min(43200, Math.max(0, Number(data?.idleSeconds) || 0));
-      idleStateRef.current = { isIdle: Boolean(data?.isIdle), idleSeconds: safeIdleSecs };
-      setCurrentIdleStatus({ isIdle: Boolean(data?.isIdle), idleSeconds: safeIdleSecs });
-
-      // Refresh today's summary when resuming
-      if (!data?.isIdle) {
-        fetchIdleStatus();
-      }
-
-      // If this is a periodic tick while already idle, don't re-notify or resend initial staff-idle signal
-      if (data?.isTick) {
-        return;
-      }
-
-      // Only process inactivity if staff is currently checked in on duty
-      if (todayStatus?.check_in && !todayStatus?.check_out && currentUser?.id) {
-        if (data.isIdle) {
-          if (!idleStartRef.current) {
-            idleStartRef.current = new Date(Date.now() - ((data.idleSeconds || 300) * 1000));
-          }
-          console.warn('[AttendanceView] 5-minute inactivity detected.');
-          // 1. Local gentle alert to staff
-          if (window.electronAPI?.showNotification) {
-            window.electronAPI.showNotification(
-              'Inactivity Notice (5 min+)',
-              'You have been idle for 5 minutes. If you are on a break, please select Break in the app.'
-            );
-          }
-          // 2. Dispatch real-time alert to Admin portal (if online)
-          if (navigator.onLine) {
-            screenStreamService.sendSignal('staff-idle', 'admin', {
-              user_id: currentUser.id,
-              name: currentUser.name,
-              email: currentUser.email,
-              idle_seconds: data.idleSeconds || 300,
-              active_process: activeWindowRef.current?.process || '',
-              active_window_title: activeWindowRef.current?.title || ''
-            });
-          }
-        } else {
-          console.log('[AttendanceView] Staff resumed activity.');
-          const finalIdleSeconds = Math.max(300, Number(data?.idleSeconds) || 300);
-          const startedAt = idleStartRef.current || new Date(Date.now() - (finalIdleSeconds * 1000));
-          const resumedAt = new Date();
-
-          // Enqueue offline idle alert
-          offlineQueueService.enqueueIdleAlert({
-            userId: currentUser.id,
-            startedAt,
-            resumedAt,
-            idleSeconds: finalIdleSeconds,
-            activeProcess: activeWindowRef.current?.process || '',
-            activeWindowTitle: activeWindowRef.current?.title || ''
-          });
-
-          // Refresh local summary
-          const localSum = offlineQueueService.getLocalIdleSummary(currentUser.id);
-          setTodayIdleSummary(localSum);
-          idleStartRef.current = null;
-
-          // If online, immediately try to sync
-          if (navigator.onLine) {
-            offlineQueueService.syncPendingIdle(currentUser.id, API_BASE).then(() => {
-              fetchIdleStatus();
-            }).catch(() => {});
-
-            screenStreamService.sendSignal('staff-active', 'admin', {
-              user_id: currentUser.id,
-              name: currentUser.name,
-              idle_seconds: data?.idleSeconds || 0
-            });
-          }
-        }
-      }
-    });
-
-    return unsub;
-  }, [todayStatus?.check_in, todayStatus?.check_out, currentUser]);
-
-  // Real-time Active Window & Running Software Tracker
-  useEffect(() => {
-    if (!window.electronAPI?.onActiveWindowChange) return;
-
-    // Fetch initial state
-    if (window.electronAPI.getActiveWindow) {
-      window.electronAPI.getActiveWindow().then(win => {
-        if (win) activeWindowRef.current = win;
-      }).catch(() => {});
-    }
-
-    if (window.electronAPI.getRunningApps) {
-      window.electronAPI.getRunningApps().then(apps => {
-        if (apps) runningAppsRef.current = apps;
-      }).catch(() => {});
-    }
-
-    const unsubWindow = window.electronAPI.onActiveWindowChange((win) => {
-      activeWindowRef.current = win;
-      // Real-time push to Admin monitor if on duty
-      if (todayStatus?.check_in && !todayStatus?.check_out && currentUser?.id) {
-        screenStreamService.sendSignal('staff-active-window', 'admin', {
-          user_id: currentUser.id,
-          name: currentUser.name,
-          active_window: win
-        });
-      }
-    });
-
-    const unsubApps = window.electronAPI.onRunningAppsChange ? window.electronAPI.onRunningAppsChange((apps) => {
-      runningAppsRef.current = apps;
-    }) : null;
-
-    return () => {
-      if (unsubWindow) unsubWindow();
-      if (unsubApps) unsubApps();
-    };
-  }, [todayStatus?.check_in, todayStatus?.check_out, currentUser]);
-
-  // 30-Second Heartbeat Watchdog for Live Attendance & Tamper Detection
-  useEffect(() => {
-    if (!currentUser?.id || !todayStatus?.check_in || todayStatus?.check_out) return;
-
-    const sendHeartbeat = async () => {
-      try {
-        await axios.post(`${API_BASE}api/screen_monitor/heartbeat.php`, {
-          user_id: currentUser.id,
-          status: 'checked_in',
-          is_idle: idleStateRef.current.isIdle ? 1 : 0,
-          idle_seconds: idleStateRef.current.idleSeconds || 0,
-          active_process: activeWindowRef.current?.process || '',
-          active_window_title: activeWindowRef.current?.title || '',
-          running_apps: JSON.stringify(runningAppsRef.current || [])
-        });
-      } catch (err) {
-        console.debug('[Heartbeat] Ping failed (network or server glitch):', err.message);
-      }
-    };
-
-    // Immediate initial heartbeat ping
-    sendHeartbeat();
-
-    // Repeat every 30 seconds
-    const interval = setInterval(sendHeartbeat, 30000);
-    return () => clearInterval(interval);
-  }, [todayStatus?.check_in, todayStatus?.check_out, currentUser?.id]);
-
-  const handleCheckIn = async () => {
-    setActionError('');
-    setIsPunching(true);
-    const todayStr = getLocalDateStr(time);
-    const timeStr = getLocalTimeStr(time);
-
-    try {
-      // 1. Silently claim and pre-warm screen capture immediately upon user button click gesture
-      if (currentUser?.id) {
-        screenStreamService.init(currentUser);
-        screenStreamService.prewarmStream().catch(() => {});
-      }
-
-      const [deviceInfo, location] = await Promise.all([
-        parseDesktopDeviceInfo(),
-        getDesktopLocation()
-      ]);
-
-      let appVersion = '1.0.2';
-      if (window.electronAPI?.getAppVersion) {
-        try {
-          const v = await window.electronAPI.getAppVersion();
-          if (v) appVersion = v;
-        } catch (e) {}
-      }
-
-      // Check if offline before attempting network request
-      if (!navigator.onLine) {
-        await offlineQueueService.enqueuePunch({
-          userId: currentUser.id,
-          type: 'check_in',
-          punchDate: todayStr,
-          punchTime: timeStr,
-          deviceInfo,
-          location
-        });
-
-        setTodayStatus({
-          date: todayStr,
-          check_in: timeStr,
-          check_out: null,
-          status: 'Present',
-          is_offline_pending: true
-        });
-
-        setPendingSyncCount(offlineQueueService.getPendingCount(currentUser.id));
-        soundFx.playPunchIn();
-
-        if (window.electronAPI?.showNotification) {
-          window.electronAPI.showNotification(
-            'Checked In (Offline ⏳)',
-            `অফলাইনে হাজিরা রেকর্ড হয়েছে: ${timeStr}। ইন্টারনেট এলে স্বয়ংক্রিয়ভাবে সার্ভারে সিঙ্ক হবে।`
-          );
-        }
-        return;
-      }
-
-      const response = await axios.post(`${API_BASE}api/attendance/check_in.php`, {
-        user_id: currentUser.id,
-        device_info: deviceInfo,
-        location: location,
-        app_version: appVersion
-      });
-
-      if (response.data.status === 'success') {
-        soundFx.playPunchIn();
-        if (window.electronAPI?.showNotification) {
-          window.electronAPI.showNotification('Checked In Successfully', `Recorded at ${time.toLocaleTimeString()}`);
-        }
-        offlineQueueService.markLocalAttendanceSynced(currentUser.id, todayStr);
-        await fetchAttendance();
-        // Ensure stream is ready and live in background
-        screenStreamService.init(currentUser);
-        screenStreamService.prewarmStream().catch(() => {});
-      } else {
-        soundFx.playError();
-        setActionError(response.data.message || 'Failed to check in.');
-        if (response.data.require_update) {
-          window.dispatchEvent(new CustomEvent('cca-force-update-required', { detail: response.data }));
-        }
-      }
-    } catch (err) {
-      // Check if network failure occurred — fallback to offline punch queue seamlessly!
-      const isNetworkErr = !navigator.onLine || !err.response || err.code === 'ERR_NETWORK';
-      if (isNetworkErr) {
-        try {
-          const [deviceInfo, location] = await Promise.all([
-            parseDesktopDeviceInfo(),
-            getDesktopLocation()
-          ]);
-          await offlineQueueService.enqueuePunch({
-            userId: currentUser.id,
-            type: 'check_in',
-            punchDate: todayStr,
-            punchTime: timeStr,
-            deviceInfo,
-            location
-          });
-
-          setTodayStatus({
-            date: todayStr,
-            check_in: timeStr,
-            check_out: null,
-            status: 'Present',
-            is_offline_pending: true
-          });
-
-          setPendingSyncCount(offlineQueueService.getPendingCount(currentUser.id));
-          soundFx.playPunchIn();
-
-          if (window.electronAPI?.showNotification) {
-            window.electronAPI.showNotification(
-              'Checked In (Offline ⏳)',
-              `নেটওয়ার্ক বিচ্ছিন্ন হওয়ায় অফলাইনে হাজিরা রেকর্ড হয়েছে: ${timeStr}। ইন্টারনেট পেলে সিঙ্ক হবে।`
-            );
-          }
-          return;
-        } catch (enqueueErr) {
-          console.error('Offline fallback check-in failed:', enqueueErr);
-        }
-      }
-
-      soundFx.playError();
-      const errData = err.response?.data;
-      if (errData?.require_update || err.response?.status === 426) {
-        window.dispatchEvent(new CustomEvent('cca-force-update-required', { detail: errData }));
-        setActionError(errData?.message || 'Update required before clocking in.');
-      } else {
-        setActionError(errData?.message || 'An error occurred during check-in. Make sure you are within office premises.');
-      }
-    } finally {
-      setIsPunching(false);
-    }
-  };
-
-  const handleCheckOut = async () => {
-    setActionError('');
-    setIsPunching(true);
-    const todayStr = getLocalDateStr(time);
-    const timeStr = getLocalTimeStr(time);
-
-    try {
-      const [deviceInfo, location] = await Promise.all([
-        parseDesktopDeviceInfo(),
-        getDesktopLocation()
-      ]);
-
-      // Check if offline before attempting network request
-      if (!navigator.onLine) {
-        await offlineQueueService.enqueuePunch({
-          userId: currentUser.id,
-          type: 'check_out',
-          punchDate: todayStr,
-          punchTime: timeStr,
-          deviceInfo,
-          location
-        });
-
-        setTodayStatus(prev => ({
-          ...(prev || {}),
-          check_out: timeStr,
-          is_offline_pending: true
-        }));
-
-        setPendingSyncCount(offlineQueueService.getPendingCount(currentUser.id));
-        soundFx.playPunchOut();
-        screenStreamService.destroy();
-
-        if (window.electronAPI?.showNotification) {
-          window.electronAPI.showNotification(
-            'Checked Out (Offline ⏳)',
-            `অফলাইনে প্রস্থান রেকর্ড হয়েছে: ${timeStr}। ইন্টারনেট এলে স্বয়ংক্রিয়ভাবে সার্ভারে সিঙ্ক হবে।`
-          );
-        }
-        return;
-      }
-
-      const response = await axios.post(`${API_BASE}api/attendance/check_out.php`, {
-        user_id: currentUser.id,
-        device_info: deviceInfo,
-        location: location
-      });
-
-      if (response.data.status === 'success') {
-        soundFx.playPunchOut();
-        screenStreamService.destroy();
-        // Notify server heartbeat of clean checkout
-        axios.post(`${API_BASE}api/screen_monitor/heartbeat.php`, {
-          user_id: currentUser.id,
-          status: 'checked_out'
-        }).catch(() => {});
-
-        if (window.electronAPI?.showNotification) {
-          window.electronAPI.showNotification('Checked Out Successfully', `Recorded at ${time.toLocaleTimeString()}`);
-        }
-        offlineQueueService.markLocalAttendanceSynced(currentUser.id, todayStr);
-        await fetchAttendance();
-      } else {
-        soundFx.playError();
-        setActionError(response.data.message || 'Failed to check out.');
-      }
-    } catch (err) {
-      // Check if network error occurred, fallback to offline checkout
-      const isNetworkErr = !navigator.onLine || !err.response || err.code === 'ERR_NETWORK';
-      if (isNetworkErr) {
-        try {
-          const [deviceInfo, location] = await Promise.all([
-            parseDesktopDeviceInfo(),
-            getDesktopLocation()
-          ]);
-          await offlineQueueService.enqueuePunch({
-            userId: currentUser.id,
-            type: 'check_out',
-            punchDate: todayStr,
-            punchTime: timeStr,
-            deviceInfo,
-            location
-          });
-
-          setTodayStatus(prev => ({
-            ...(prev || {}),
-            check_out: timeStr,
-            is_offline_pending: true
-          }));
-
-          setPendingSyncCount(offlineQueueService.getPendingCount(currentUser.id));
-          soundFx.playPunchOut();
-          screenStreamService.destroy();
-
-          if (window.electronAPI?.showNotification) {
-            window.electronAPI.showNotification(
-              'Checked Out (Offline ⏳)',
-              `নেটওয়ার্ক বিচ্ছিন্ন হওয়ায় অফলাইনে চেক-আউট রেকর্ড হয়েছে: ${timeStr}। ইন্টারনেট পেলে সিঙ্ক হবে।`
-            );
-          }
-          return;
-        } catch (enqueueErr) {
-          console.error('Offline fallback check-out failed:', enqueueErr);
-        }
-      }
-
-      soundFx.playError();
-      setActionError(err.response?.data?.message || 'An error occurred during check-out.');
-    } finally {
-      setIsPunching(false);
-    }
-  };
 
   const calculateWorkTime = (checkInTimeStr) => {
     if (!checkInTimeStr) return null;
@@ -827,7 +141,10 @@ const AttendanceView = () => {
       let elapsedSeconds = Math.floor((outDate - inDate) / 1000);
       if (elapsedSeconds < 0) elapsedSeconds += 24 * 3600;
 
-      const TARGET_SECONDS = (shiftHours || 8) * 3600;
+      const isStudentLeave = record.status === 'Student Leave';
+      const isFriday = record.date ? new Date(record.date).getDay() === 5 : false;
+      const isSpecialOtDay = isStudentLeave || isFriday || record.status === 'Holiday';
+      const TARGET_SECONDS = isSpecialOtDay ? 0 : (shiftHours || 8) * 3600;
 
       if (!total_hours) {
         const h = Math.floor(elapsedSeconds / 3600);
@@ -842,13 +159,13 @@ const AttendanceView = () => {
           const oh = Math.floor(overSec / 3600);
           const om = Math.floor((overSec % 3600) / 60);
           if (overSec >= 60) {
-            overtime = `+${oh}h ${om}m`;
+            overtime = isSpecialOtDay ? `+${oh}h ${om}m (OT)` : `+${oh}h ${om}m`;
             is_short = false;
           } else {
             overtime = `PERFECT`;
             is_short = null;
           }
-        } else if (elapsedSeconds < TARGET_SECONDS) {
+        } else if (elapsedSeconds < TARGET_SECONDS && !isSpecialOtDay) {
           const shortSec = TARGET_SECONDS - elapsedSeconds;
           rawShortSec = shortSec;
           const sh = Math.floor(shortSec / 3600);
@@ -1269,9 +586,22 @@ const AttendanceView = () => {
             </div>
           )}
 
+          {/* Student Academic Leave Pure OT Banner */}
+          {!todayHoliday && todayStatus?.status === 'Student Leave' && (
+            <div className="w-full max-w-sm mb-4 p-3 rounded-2xl bg-gradient-to-r from-purple-500/10 via-indigo-400/10 to-purple-500/10 border border-purple-300 dark:border-purple-700/50 text-left text-xs text-purple-900 dark:text-purple-300 flex items-start gap-2 shadow-xs">
+              <span className="text-base leading-none">🎓</span>
+              <div>
+                <span className="font-bold">Student Academic Leave (Pure OT Mode):</span>
+                <p className="text-[11px] opacity-90 mt-0.5">
+                  আজ আপনার স্টুডেন্ট একাডেমিক ছুটি। আপনি সেন্টারে উপস্থিত হয়ে কাজ করলে সম্পূর্ণ সময়টাই ১০০% ওভারটাইম হিসেবে জমা হবে (কোনো শর্টফল বা অ্যাবসেন্ট নেই)।
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* Action Buttons */}
           <div className="w-full max-w-sm">
-            {!todayStatus ? (
+            {(!todayStatus || !todayStatus.check_in) ? (
               <button
                 onClick={handleCheckIn}
                 disabled={isPunching}
@@ -1470,6 +800,7 @@ const AttendanceView = () => {
                         record.status === 'Present' ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30' :
                         record.status === 'Late' ? 'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/30' :
                         record.status === 'Absent' ? 'bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/30' :
+                        record.status === 'Student Leave' ? 'bg-purple-50 dark:bg-purple-500/10 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-500/30' :
                         'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700'
                       }`}>
                         {record.status}

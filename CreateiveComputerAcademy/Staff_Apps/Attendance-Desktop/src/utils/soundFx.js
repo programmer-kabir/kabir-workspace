@@ -6,7 +6,24 @@
 class SoundFX {
   constructor() {
     this.ctx = null;
-    this.enabled = true;
+    this.enabled = (() => {
+      try {
+        return typeof localStorage !== 'undefined'
+          ? localStorage.getItem('cca_sound_fx_enabled') !== 'false'
+          : true;
+      } catch {
+        return true;
+      }
+    })();
+  }
+
+  setEnabled(enable) {
+    this.enabled = Boolean(enable);
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('cca_sound_fx_enabled', String(this.enabled));
+      }
+    } catch { }
   }
 
   init() {

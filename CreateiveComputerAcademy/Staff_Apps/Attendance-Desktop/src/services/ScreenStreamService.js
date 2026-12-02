@@ -25,6 +25,7 @@ class ScreenStreamService {
   // Initialize Pusher listener when staff is checked in
   init(user) {
     if (!user || !user.id) return;
+    if (this.pusher && this.currentUser?.id === user.id) return;
     this.currentUser = user;
 
     if (this.pusher) {

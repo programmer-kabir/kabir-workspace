@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import axios from 'axios';
 import { toast } from 'sonner';
 import {
@@ -144,8 +145,8 @@ const P2POvertimeMarket = ({ isOpen, onClose, onTradeUpdated }) => {
 
   const calculateCost = (hours, rate) => Math.round(Number(hours) * Number(rate));
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+  return createPortal(
+    <div className="fixed inset-0 z-[99999] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-4xl overflow-hidden shadow-2xl flex flex-col max-h-[92vh]">
 
         {/* Header */}
@@ -623,7 +624,8 @@ const P2POvertimeMarket = ({ isOpen, onClose, onTradeUpdated }) => {
         </div>
       )}
 
-    </div>
+    </div>,
+    document.body
   );
 };
 

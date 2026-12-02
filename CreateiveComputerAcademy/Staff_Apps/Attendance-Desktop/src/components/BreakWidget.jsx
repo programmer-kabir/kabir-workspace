@@ -307,9 +307,13 @@ const BreakWidget = () => {
   const elapsedMinutes = Math.floor(elapsedSeconds / 60);
   const remainingSeconds = elapsedSeconds % 60;
   const timeString = `${String(elapsedMinutes).padStart(2, '0')}:${String(remainingSeconds).padStart(2, '0')}`;
-  
-  const isOvertime = elapsedMinutes >= allocatedMinutes;
-  const isWarning = elapsedMinutes >= allocatedMinutes - 10 && !isOvertime;
+
+  // Determine states based on limit (20m for Namaz, 40m for Tiffin, or allocatedMinutes)
+  const isNamaz = activeBreak?.break_type === 'Namaz';
+  const isTiffin = activeBreak?.break_type === 'Tiffin';
+  const targetLimitMinutes = isNamaz ? 20 : (isTiffin ? 40 : allocatedMinutes);
+  const isOvertime = elapsedMinutes >= targetLimitMinutes;
+  const isWarning = elapsedMinutes >= targetLimitMinutes - 5 && !isOvertime;
 
   return (
     <div className={`group bg-white dark:bg-slate-900 rounded-3xl shadow-sm border ${isOvertime ? 'border-rose-300 dark:border-rose-500/50' : isWarning ? 'border-amber-300 dark:border-amber-400/50' : 'border-slate-200 dark:border-slate-800'} p-6 flex flex-col items-center justify-center relative overflow-hidden transition-all duration-300`}>
@@ -320,7 +324,7 @@ const BreakWidget = () => {
         
         <h3 className="text-xl font-black text-slate-800 dark:text-white tracking-tight mb-0.5">Break Tracker</h3>
         <p className="text-slate-500 dark:text-slate-400 font-bold uppercase tracking-widest text-[11px] mb-4">
-          Limit: {allocatedMinutes}m &bull; Taken Today: {totalBreakMinutesToday}m
+          Daily Free Pool: {allocatedMinutes}m (40m Tiffin + 20m Namaz) &bull; Taken Today: {totalBreakMinutesToday}m
         </p>
 
         {activeBreak ? (
@@ -359,9 +363,9 @@ const BreakWidget = () => {
                 onChange={e => setBreakType(e.target.value)}
                 className="w-full appearance-none bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-3 text-xs font-bold text-slate-800 dark:text-slate-200 outline-none focus:border-indigo-500 cursor-pointer"
               >
-                <option value="Tiffin">🥪 Tiffin Break (Standard Quota)</option>
-                <option value="Mango Break">🥭 Mango Break (Overtime Bank)</option>
-                <option value="Prayer">🕌 Prayer Break</option>
+                <option value="Tiffin">🥪 দুপুরের টিফিন (৪০ মিনিট ফ্রি কোটা)</option>
+                <option value="Namaz">🕌 আসরের নামাজ ও বিকাল বিরতি (২০ মিনিট ফ্রি কোটা)</option>
+                <option value="Mango Break">🥭 Mango Break (আম ওভারটাইম ব্যাংক থেকে)</option>
                 <option value="Personal">☕ Personal Break</option>
                 <option value="Other">✨ Other</option>
               </select>

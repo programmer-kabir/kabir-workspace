@@ -44,13 +44,14 @@ const HeaderVideoSpoolBadge = () => {
         {isUploading ? (
           <>
             <FiUploadCloud className="w-3.5 h-3.5 animate-bounce shrink-0" />
-            <span className="font-mono">{status.currentUpload.percent}% আপলোড</span>
+            <span className="font-mono">{status.currentUpload.percent}%</span>
+            <span className="hidden xl:inline font-mono">আপলোড</span>
           </>
         ) : hasSpool ? (
           <>
             <FiHardDrive className="w-3.5 h-3.5 text-amber-500 shrink-0" />
             <span>
-              {status.spoolCount} স্পুল ({formatSize(status.spoolTotalBytes)})
+              {status.spoolCount} <span className="hidden xl:inline">স্পুল ({formatSize(status.spoolTotalBytes)})</span>
             </span>
           </>
         ) : isRecording ? (
@@ -59,13 +60,13 @@ const HeaderVideoSpoolBadge = () => {
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
               <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-500"></span>
             </span>
-            <span className="hidden sm:inline">REC (30 FPS)</span>
-            <span className="sm:hidden font-mono">REC</span>
+            <span className="hidden xl:inline">REC (30 FPS)</span>
+            <span className="xl:hidden font-mono text-[11px]">REC</span>
           </>
         ) : (
           <>
             <FiVideo className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-            <span className="hidden sm:inline">সার্ভিল্যান্স</span>
+            <span className="hidden xl:inline">সার্ভিল্যান্স</span>
           </>
         )}
       </button>

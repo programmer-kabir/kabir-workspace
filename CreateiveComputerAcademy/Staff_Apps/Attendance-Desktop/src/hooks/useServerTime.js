@@ -1,12 +1,25 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
-import { API_BASE } from '../utils/api';
+import { getApiBase } from '../utils/api';
+
+/**
+ * Converts a UTC epoch (ms) into a Date object whose local getters
+ * (getHours, getMinutes, getSeconds, toLocaleTimeString) represent
+ * Bangladesh Standard Time (Asia/Dhaka, UTC+06:00) on ANY machine.
+ */
+const toDhakaShiftedDate = (utcEpochMs) => {
+  const temp = new Date(utcEpochMs);
+  const dhakaOffsetMinutes = 360; // UTC+06:00
+  const localOffsetMinutes = -temp.getTimezoneOffset();
+  const shiftMs = (dhakaOffsetMinutes - localOffsetMinutes) * 60 * 1000;
+  return new Date(utcEpochMs + shiftMs);
+};
 
 /**
  * useServerTime
- * Fetches server time string once, parses it as Asia/Dhaka time,
- * then tracks elapsed time correctly to tick every second.
- * Returns a Date object synced to server time.
+ * Fetches server time from server_time.php, binds it to Bangladesh Standard Time (Asia/Dhaka),
+ * and tracks real elapsed time every second.
+ * Returns a Date object synced to Bangladesh Standard Time.
  */
 const useServerTime = () => {
   const [serverNow, setServerNow] = useState(null);
@@ -16,29 +29,38 @@ const useServerTime = () => {
 
     const init = async () => {
       try {
-        const res = await axios.get(`${API_BASE}api/server_time.php`);
+        const apiBase = (getApiBase() || '').replace(/\/+$/, '') + '/';
+        const res = await axios.get(`${apiBase}api/server_time.php`);
 
         if (res.data.status === 'success') {
-          const raw = res.data.server_time; // e.g. "2026-08-25 10:09:41"
-          const [datePart, timePart] = raw.split(' ');
-          const [y, mo, d] = datePart.split('-').map(Number);
-          const [h, mi, s] = timePart.split(':').map(Number);
+          let serverUtcEpoch;
 
-          const serverDate = new Date(y, mo - 1, d, h, mi, s, 0);
+          if (res.data.timestamp_ms) {
+            serverUtcEpoch = Number(res.data.timestamp_ms);
+          } else if (res.data.server_time) {
+            const [datePart, timePart] = res.data.server_time.split(' ');
+            serverUtcEpoch = new Date(`${datePart}T${timePart}+06:00`).getTime();
+          } else {
+            throw new Error('Invalid server_time payload');
+          }
+
           const capturedAt = Date.now();
-
-          setServerNow(new Date(serverDate));
+          setServerNow(toDhakaShiftedDate(serverUtcEpoch));
 
           interval = setInterval(() => {
             const elapsed = Date.now() - capturedAt;
-            setServerNow(new Date(serverDate.getTime() + elapsed));
+            setServerNow(toDhakaShiftedDate(serverUtcEpoch + elapsed));
           }, 1000);
         } else {
           throw new Error('Bad response');
         }
       } catch (err) {
-        setServerNow(new Date());
-        interval = setInterval(() => setServerNow(new Date()), 1000);
+        console.warn('useServerTime: Falling back to local time synced to Dhaka offset.', err);
+        const fallbackCapturedAt = Date.now();
+        setServerNow(toDhakaShiftedDate(fallbackCapturedAt));
+        interval = setInterval(() => {
+          setServerNow(toDhakaShiftedDate(Date.now()));
+        }, 1000);
       }
     };
 

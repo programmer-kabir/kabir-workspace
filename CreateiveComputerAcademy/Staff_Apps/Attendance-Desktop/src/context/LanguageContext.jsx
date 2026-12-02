@@ -25,6 +25,7 @@ const dictionary = {
     academy_feed: "Academy Feed",
     community_wall: "Community Wall",
     team_events: "Team Feasts & Tours",
+    live_meetings: "Live Meetings 🎙️",
     desktop_app: "Desktop App & Updates",
     my_workstation: "My Workstation & Recordings",
     mango_tree: "Mango Break Tree",
@@ -75,6 +76,8 @@ const dictionary = {
     student_approved_notice: "Student status is approved. You can apply for up to 3 days of student academic leaves each month.",
     center_closed: "Center Closed / Holiday",
     paid_holiday: "Official Paid Holiday (100% Salary Protected)",
+    noon_tiffin_break: "Noon Tiffin Break (40 min)",
+    asr_prayer_break: "Asr Prayer & Evening Break (20 min)",
   },
   bn: {
     dashboard: "ড্যাশবোর্ড",
@@ -96,6 +99,7 @@ const dictionary = {
     academy_feed: "অ্যাকাডেমি ফিড",
     community_wall: "কমিউনিটি ওয়াল",
     team_events: "টিম ফিস্ট ও ট্যুর 🎉",
+    live_meetings: "লাইভ মিটিং 🎙️",
     desktop_app: "ডেস্কটপ অ্যাপ ও আপডেট",
     my_workstation: "আমার কাজের লগ ও ভিডিও",
     mango_tree: "ম্যাঙ্গো ব্রেক ট্রি",
@@ -146,6 +150,8 @@ const dictionary = {
     student_approved_notice: "শিক্ষার্থী স্ট্যাটাস অনুমোদিত। আপনি প্রতি মাসে সর্বোচ্চ ৩ দিন পর্যন্ত স্টুডেন্ট অ্যাকাডেমিক ছুটি নিতে পারবেন।",
     center_closed: "ছুটি ও সেন্টার বন্ধ",
     paid_holiday: "বেতনভুক্ত সরকারি ছুটি (১০০% বেতন সুরক্ষিত)",
+    noon_tiffin_break: "দুপুরের টিফিন বিরতি (৪০ মিনিট)",
+    asr_prayer_break: "আসরের নামাজ ও বিকাল বিরতি (২০ মিনিট)",
   }
 };
 

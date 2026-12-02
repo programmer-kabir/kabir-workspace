@@ -30,11 +30,18 @@ function startInjector() {
   try {
     injectorProcess = spawn(exePath, [], { stdio: ['pipe', 'pipe', 'pipe'] });
     injectorProcess.on('error', (err) => console.error('Injector process error:', err));
-    injectorProcess.on('exit', () => { 
+    injectorProcess.on('exit', () => {
       injectorProcess = null;
       if (appsPollInterval) {
         clearInterval(appsPollInterval);
         appsPollInterval = null;
+      }
+      if (!app.isQuitting) {
+        setTimeout(() => {
+          if (!app.isQuitting && !injectorProcess) {
+            startInjector();
+          }
+        }, 5000);
       }
     });
 
@@ -72,7 +79,8 @@ function startInjector() {
       }
     });
 
-    // Request running applications list periodically every 20 seconds
+    // Request initial active window & running applications list, then poll apps every 20 seconds
+    sendInputCommand('GAW');
     sendInputCommand('APPS');
     if (!appsPollInterval) {
       appsPollInterval = setInterval(() => {
@@ -481,8 +489,14 @@ ipcMain.handle('set-startup-on-boot', (_, enable) => {
   return app.getLoginItemSettings().openAtLogin;
 });
 
-ipcMain.handle('get-active-window', () => currentActiveWindow);
-ipcMain.handle('get-running-apps', () => currentRunningApps);
+ipcMain.handle('get-active-window', () => {
+  if (!injectorProcess) startInjector();
+  return currentActiveWindow;
+});
+ipcMain.handle('get-running-apps', () => {
+  if (!injectorProcess) startInjector();
+  return currentRunningApps;
+});
 
 ipcMain.handle('get-device-metadata', () => {
   return {

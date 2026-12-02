@@ -1,17 +1,19 @@
 import React, { useState, useEffect } from 'react';
 import {
   FiHome, FiClock, FiList, FiCalendar, FiUser, FiLogOut, FiFileText, FiCheckCircle,
-  FiMessageSquare, FiSettings, FiCoffee, FiBookOpen, FiVideo,
+  FiMessageSquare, FiSettings, FiCoffee, FiBookOpen, FiVideo, FiX,
   FiDollarSign, FiUsers, FiTerminal, FiChevronDown, FiActivity, FiRadio, FiDatabase, FiCode, FiDownload, FiMonitor, FiAward, FiCheckSquare
 } from 'react-icons/fi';
 import { HiSparkles } from 'react-icons/hi';
 import { FaCoins } from 'react-icons/fa6';
 import axios from 'axios';
-import { API_BASE } from '../utils/api';
+import { getApiBase } from '../utils/api';
 import { useLanguage } from '../context/LanguageContext';
 
 const DesktopSidebar = ({
   isOpen = true,
+  isCompactMode = false,
+  onClose,
   activeTab = '/',
   setActiveTab,
   currentUser,
@@ -29,7 +31,7 @@ const DesktopSidebar = ({
 
     const fetchUnreadCount = async () => {
       try {
-        const cleanBase = (API_BASE || '').replace(/\/+$/, '');
+        const cleanBase = (getApiBase() || '').replace(/\/+$/, '');
         const res = await axios.post(`${cleanBase}/api/chat/get_chats.php`, {
           user_id: currentUser.id
         }, {
@@ -114,31 +116,72 @@ const DesktopSidebar = ({
     { name: 'Settings', path: '/settings', icon: <FiSettings size={19} />, transKey: 'settings' },
   ];
 
-  const cleanBase = (API_BASE || '').replace(/\/+$/, '');
+  const cleanBase = (getApiBase() || '').replace(/\/+$/, '');
   const avatarUrl = currentUser?.profile_picture
     ? (currentUser.profile_picture.startsWith('http') ? currentUser.profile_picture : `${cleanBase}/${currentUser.profile_picture.replace(/^\/+/, '')}`)
     : null;
 
-  return (
-    <aside
-      style={{ willChange: 'transform, width, opacity' }}
-      className={`bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 h-full flex flex-col shadow-2xl lg:shadow-xl border-r border-slate-200 dark:border-slate-800 z-20 overflow-hidden shrink-0 select-none transition-all duration-300 ease-in-out ${isOpen ? 'w-64 opacity-100' : 'w-0 opacity-0 pointer-events-none border-r-0'
-        }`}
-    >
-      <div className="w-64 h-full flex flex-col shrink-0">
+  const handleSelectRoute = (path) => {
+    setActiveTab(path);
+    if (onClose && (isCompactMode || (typeof window !== 'undefined' && window.innerWidth < 1024))) {
+      onClose();
+    }
+  };
 
-        {/* Exact Logo / Brand Area matching staff-frontend */}
-        <div className="h-16 flex items-center justify-between px-5 border-b border-slate-200 dark:border-slate-800 transition-colors duration-300 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <img src="./logo.png" alt="CCA Logo" className="w-8 h-8 rounded-lg object-contain drop-shadow-xs shrink-0" />
-            <h1 className="text-xl font-black text-slate-800 dark:text-white tracking-wide truncate">
-              CCA<span className="text-primary-600 dark:text-primary-400 drop-shadow-sm">Staff</span>
-            </h1>
+  return (
+    <>
+      {/* Backdrop Overlay for Narrow Screens (< lg) & Compact Mode (positioned below 36px TitleBar) */}
+      <div
+        onClick={onClose}
+        aria-hidden="true"
+        className={`fixed inset-x-0 top-9 bottom-0 bg-slate-950/55 backdrop-blur-xs z-40 ${
+          isCompactMode ? '' : 'lg:hidden'
+        } transition-opacity duration-300 ease-in-out ${
+          isOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+        }`}
+      />
+
+      <aside
+        style={{ willChange: 'transform, width, opacity' }}
+        className={`bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 flex flex-col shadow-2xl border-r border-slate-200 dark:border-slate-800 z-50 overflow-hidden shrink-0 select-none fixed top-9 bottom-0 left-0 ${
+          isCompactMode
+            ? `transition-transform duration-300 ease-out ${
+                isOpen ? 'w-64 translate-x-0 opacity-100 pointer-events-auto' : 'w-64 -translate-x-full opacity-0 pointer-events-none'
+              }`
+            : `lg:static lg:top-auto lg:bottom-auto lg:h-full lg:shadow-xl transition-[transform,opacity,width] duration-300 ease-in-out ${
+                isOpen
+                  ? 'w-64 translate-x-0 opacity-100 pointer-events-auto'
+                  : 'w-64 -translate-x-full lg:translate-x-0 lg:w-0 lg:opacity-0 pointer-events-none lg:border-r-0'
+              }`
+        }`}
+      >
+        <div className="w-64 h-full flex flex-col shrink-0">
+
+          {/* Exact Logo / Brand Area matching staff-frontend */}
+          <div className="h-16 flex items-center justify-between px-5 border-b border-slate-200 dark:border-slate-800 transition-colors duration-300 shrink-0">
+            <div className="flex items-center gap-3 min-w-0">
+              <img src="./logo.png" alt="CCA Logo" className="w-8 h-8 rounded-lg object-contain drop-shadow-xs shrink-0" />
+              <h1 className="text-xl font-black text-slate-800 dark:text-white tracking-wide truncate">
+                CCA<span className="text-primary-600 dark:text-primary-400 drop-shadow-sm">Staff</span>
+              </h1>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="text-[10px] font-black uppercase px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20 tracking-wider">
+                App
+              </span>
+              {onClose && (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className={`${isCompactMode ? 'flex' : 'lg:hidden flex'} p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer`}
+                  title="Close menu"
+                  aria-label="Close Sidebar"
+                >
+                  <FiX size={16} />
+                </button>
+              )}
+            </div>
           </div>
-          <span className="text-[10px] font-black uppercase px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20 tracking-wider">
-            App
-          </span>
-        </div>
 
         {/* Navigation Menu matching staff-frontend */}
         <div className="flex-1 py-4 overflow-y-auto custom-scrollbar">
@@ -149,7 +192,7 @@ const DesktopSidebar = ({
                 <button
                   key={item.name}
                   type="button"
-                  onClick={() => setActiveTab(item.path)}
+                  onClick={() => handleSelectRoute(item.path)}
                   className={`w-full group relative flex items-center justify-between px-3 py-2.5 rounded-xl transition-all duration-300 ease-out overflow-hidden cursor-pointer ${isActive
                       ? 'bg-primary-50/90 dark:bg-primary-500/15 text-primary-700 dark:text-primary-400 shadow-[inset_0_1px_4px_rgba(0,0,0,0.02)] font-black'
                       : 'hover:bg-slate-100/80 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-slate-200 hover:translate-x-1 font-bold text-slate-600 dark:text-slate-400'
@@ -239,7 +282,7 @@ const DesktopSidebar = ({
                         <button
                           key={sub.path}
                           type="button"
-                          onClick={() => setActiveTab(sub.path)}
+                          onClick={() => handleSelectRoute(sub.path)}
                           className={`w-full group flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-all duration-200 cursor-pointer ${isSubActive
                               ? 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 font-black shadow-2xs'
                               : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100/70 dark:hover:bg-slate-800/40 font-semibold'
@@ -303,6 +346,7 @@ const DesktopSidebar = ({
         </div>
       </div>
     </aside>
+    </>
   );
 };
 
