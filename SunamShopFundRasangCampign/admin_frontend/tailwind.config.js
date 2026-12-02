@@ -8,6 +8,7 @@ export default {
     extend: {
       fontFamily: {
         sans: ['"Hind Siliguri"', 'system-ui', 'sans-serif'],
+        mono: ['"JetBrains Mono"', 'monospace'],
       },
     },
   },

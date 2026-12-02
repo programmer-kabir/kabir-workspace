@@ -16,7 +16,8 @@ import {
   ArrowUpRight,
 } from 'lucide-react';
 import MembershipCardPreview from '../components/MembershipCardPreview';
-import { apiFetch, compressImageFile } from '../utils/api';
+import Footer from '../components/Footer';
+import { apiFetch, apiUrl, compressImageFile } from '../utils/api';
 import { formatBdt, formatFileSize, toBnDigits } from '../utils/formatters';
 
 function formatCountdown(totalSeconds) {
@@ -187,17 +188,19 @@ export default function DashboardPage() {
     summary.is_booking_open;
 
   return (
-    <div className="min-h-screen bg-canvas text-[#0B1915]">
+    <div className="min-h-screen flex flex-col bg-white text-slate-900">
       {/* Header */}
-      <header className="sticky top-0 z-30 border-b border-[#E4E1D8] bg-[#F7F6F2]/92 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6">
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur-xl">
+        <div className="w-full flex items-center justify-between px-4 py-3 sm:px-8 lg:px-14">
           <Link to="/" className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-obsidian text-brass-light font-serif text-lg font-bold border border-brass/40">
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-slate-900 font-serif text-lg font-bold text-brass-light shadow-sm ring-1 ring-brass/40">
               S
             </div>
             <div>
-              <p className="text-sm font-bold text-[#0B1915]">Sunamshop.com</p>
-              <p className="text-[11px] text-[#4B5E58]">ইনভেস্টর ড্যাশবোর্ড</p>
+              <p className="text-sm font-bold text-slate-900">Sunamshop.com</p>
+              <p className="text-[11px] text-slate-500">
+                ইনভেস্টর ড্যাশবোর্ড • Powered by <span className="font-semibold text-slate-800">Supplylink</span>
+              </p>
             </div>
           </Link>
 
@@ -222,7 +225,7 @@ export default function DashboardPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl space-y-7 px-4 py-8 sm:px-6">
+      <main className="w-full flex-1 space-y-7 px-4 py-8 sm:px-8 lg:px-14">
         {errorMsg && (
           <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900">
             {errorMsg}
@@ -268,117 +271,117 @@ export default function DashboardPage() {
 
         {/* Status Banner + Document Vault: Approved */}
         {investor.status === 'approved' && (
-          <div className="rounded-3xl border border-obsidian-border bg-obsidian p-6 text-white shadow-xl sm:p-9">
+          <div className="rounded-3xl border border-slate-200 bg-slate-50 p-6 text-slate-900 shadow-sm sm:p-9">
             <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 items-center">
               <div className="lg:col-span-7">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-3 py-1 text-xs font-bold text-emerald-300">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800">
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   VERIFIED FOUNDER INVESTOR
                 </span>
-                <h1 className="mt-3 font-serif text-2xl font-bold sm:text-3xl">
+                <h1 className="mt-3 font-serif text-2xl font-bold text-slate-900 sm:text-3xl">
                   অভিনন্দন, {investor.full_name}!
                 </h1>
-                <p className="mt-2 text-sm leading-relaxed text-emerald-100/80">
+                <p className="mt-2 text-sm leading-relaxed text-slate-600">
                   আপনার ৳ ২০,০০০ বিনিয়োগ অনুমোদিত হয়েছে এবং স্থায়ী ফাউন্ডার স্লট{' '}
-                  <strong className="font-mono text-brass-light">{investor.slot_code}</strong> বরাদ্দ হয়েছে।
+                  <strong className="font-mono text-amber-700">{investor.slot_code}</strong> বরাদ্দ হয়েছে।
                   নিচ থেকে আপনার অফিশিয়াল ডকুমেন্টগুলো ডাউনলোড করুন।
                 </p>
 
                 <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <a
-                    href="/api/documents/contract.php?lang=bn&stamp=digital"
+                    href={apiUrl('/api/documents/contract.php?lang=bn&stamp=digital')}
                     target="_blank"
                     rel="noreferrer"
-                    className="flex items-center justify-between gap-3 rounded-xl border border-obsidian-border bg-obsidian-soft/80 px-4 py-3 hover:border-brass/50 transition-colors"
+                    className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm hover:border-slate-400 transition-colors"
                   >
                     <div className="flex items-center gap-3">
-                      <FileText className="h-5 w-5 text-emerald-400 shrink-0" />
+                      <FileText className="h-5 w-5 text-emerald-700 shrink-0" />
                       <div>
-                        <p className="text-xs font-bold text-white">বাংলা চুক্তিপত্র (PDF)</p>
-                        <p className="text-[11px] text-emerald-100/65">ডিজিটাল ৩০০৳ স্ট্যাম্প</p>
+                        <p className="text-xs font-bold text-slate-900">বাংলা চুক্তিপত্র (PDF)</p>
+                        <p className="text-[11px] text-slate-500">ডিজিটাল ৩০০৳ স্ট্যাম্প</p>
                       </div>
                     </div>
-                    <ArrowUpRight className="h-4 w-4 text-brass-light shrink-0" />
+                    <ArrowUpRight className="h-4 w-4 text-slate-500 shrink-0" />
                   </a>
 
                   <a
-                    href="/api/documents/contract.php?lang=bn&stamp=physical"
+                    href={apiUrl('/api/documents/contract.php?lang=bn&stamp=physical')}
                     target="_blank"
                     rel="noreferrer"
-                    className="flex items-center justify-between gap-3 rounded-xl border border-obsidian-border bg-obsidian-soft/80 px-4 py-3 hover:border-brass/50 transition-colors"
+                    className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm hover:border-slate-400 transition-colors"
                   >
                     <div className="flex items-center gap-3">
-                      <FileText className="h-5 w-5 text-brass-light shrink-0" />
+                      <FileText className="h-5 w-5 text-amber-700 shrink-0" />
                       <div>
-                        <p className="text-xs font-bold text-white">স্ট্যাম্প প্রিন্ট কপি (PDF)</p>
-                        <p className="text-[11px] text-emerald-100/65">৩.২&quot; টপ মার্জিনসহ</p>
+                        <p className="text-xs font-bold text-slate-900">স্ট্যাম্প প্রিন্ট কপি (PDF)</p>
+                        <p className="text-[11px] text-slate-500">৩.২&quot; টপ মার্জিনসহ</p>
                       </div>
                     </div>
-                    <ArrowUpRight className="h-4 w-4 text-brass-light shrink-0" />
+                    <ArrowUpRight className="h-4 w-4 text-slate-500 shrink-0" />
                   </a>
 
                   <a
-                    href="/api/documents/contract.php?lang=en&stamp=digital"
+                    href={apiUrl('/api/documents/contract.php?lang=en&stamp=digital')}
                     target="_blank"
                     rel="noreferrer"
-                    className="flex items-center justify-between gap-3 rounded-xl border border-obsidian-border bg-obsidian-soft/80 px-4 py-3 hover:border-brass/50 transition-colors"
+                    className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm hover:border-slate-400 transition-colors"
                   >
                     <div className="flex items-center gap-3">
-                      <FileText className="h-5 w-5 text-sky-300 shrink-0" />
+                      <FileText className="h-5 w-5 text-sky-700 shrink-0" />
                       <div>
-                        <p className="text-xs font-bold text-white">English Agreement</p>
-                        <p className="text-[11px] text-emerald-100/65">Official PDF copy</p>
+                        <p className="text-xs font-bold text-slate-900">English Agreement</p>
+                        <p className="text-[11px] text-slate-500">Official PDF copy</p>
                       </div>
                     </div>
-                    <ArrowUpRight className="h-4 w-4 text-brass-light shrink-0" />
+                    <ArrowUpRight className="h-4 w-4 text-slate-500 shrink-0" />
                   </a>
 
                   <a
-                    href="/api/documents/certificate.php"
+                    href={apiUrl('/api/documents/certificate.php')}
                     target="_blank"
                     rel="noreferrer"
-                    className="flex items-center justify-between gap-3 rounded-xl border border-obsidian-border bg-obsidian-soft/80 px-4 py-3 hover:border-brass/50 transition-colors"
+                    className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm hover:border-slate-400 transition-colors"
                   >
                     <div className="flex items-center gap-3">
-                      <Award className="h-5 w-5 text-brass-light shrink-0" />
+                      <Award className="h-5 w-5 text-amber-700 shrink-0" />
                       <div>
-                        <p className="text-xs font-bold text-white">ইনভেস্টমেন্ট সার্টিফিকেট</p>
-                        <p className="text-[11px] text-emerald-100/65">সিল ও QR কোডযুক্ত PDF</p>
+                        <p className="text-xs font-bold text-slate-900">ইনভেস্টমেন্ট সার্টিফিকেট</p>
+                        <p className="text-[11px] text-slate-500">সিল ও QR কোডযুক্ত PDF</p>
                       </div>
                     </div>
-                    <ArrowUpRight className="h-4 w-4 text-brass-light shrink-0" />
+                    <ArrowUpRight className="h-4 w-4 text-slate-500 shrink-0" />
                   </a>
 
                   <a
-                    href="/api/documents/card.php?format=png"
+                    href={apiUrl('/api/documents/card.php?format=png')}
                     target="_blank"
                     rel="noreferrer"
-                    className="flex items-center justify-between gap-3 rounded-xl border border-obsidian-border bg-obsidian-soft/80 px-4 py-3 hover:border-brass/50 transition-colors"
+                    className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm hover:border-slate-400 transition-colors"
                   >
                     <div className="flex items-center gap-3">
-                      <CreditCard className="h-5 w-5 text-emerald-400 shrink-0" />
+                      <CreditCard className="h-5 w-5 text-emerald-700 shrink-0" />
                       <div>
-                        <p className="text-xs font-bold text-white">৫% ডিসকাউন্ট কার্ড (PNG)</p>
-                        <p className="text-[11px] text-emerald-100/65">মোবাইল ইমেজ</p>
+                        <p className="text-xs font-bold text-slate-900">৫% ডিসকাউন্ট কার্ড (PNG)</p>
+                        <p className="text-[11px] text-slate-500">মোবাইল ইমেজ</p>
                       </div>
                     </div>
-                    <ArrowUpRight className="h-4 w-4 text-brass-light shrink-0" />
+                    <ArrowUpRight className="h-4 w-4 text-slate-500 shrink-0" />
                   </a>
 
                   <a
-                    href="/api/documents/card.php?format=pdf"
+                    href={apiUrl('/api/documents/card.php?format=pdf')}
                     target="_blank"
                     rel="noreferrer"
-                    className="flex items-center justify-between gap-3 rounded-xl border border-obsidian-border bg-obsidian-soft/80 px-4 py-3 hover:border-brass/50 transition-colors"
+                    className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm hover:border-slate-400 transition-colors"
                   >
                     <div className="flex items-center gap-3">
-                      <CreditCard className="h-5 w-5 text-sky-300 shrink-0" />
+                      <CreditCard className="h-5 w-5 text-sky-700 shrink-0" />
                       <div>
-                        <p className="text-xs font-bold text-white">৫% ডিসকাউন্ট কার্ড (PDF)</p>
-                        <p className="text-[11px] text-emerald-100/65">প্রিন্টেবল কার্ড</p>
+                        <p className="text-xs font-bold text-slate-900">৫% ডিসকাউন্ট কার্ড (PDF)</p>
+                        <p className="text-[11px] text-slate-500">প্রিন্টেবল কার্ড</p>
                       </div>
                     </div>
-                    <ArrowUpRight className="h-4 w-4 text-brass-light shrink-0" />
+                    <ArrowUpRight className="h-4 w-4 text-slate-500 shrink-0" />
                   </a>
                 </div>
               </div>
@@ -392,7 +395,7 @@ export default function DashboardPage() {
                 />
                 <Link
                   to={`/verify?code=${encodeURIComponent(investor.slot_code || '')}&hash=${encodeURIComponent(investor.verification_hash || '')}`}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-brass/40 bg-brass/10 px-4 py-2.5 text-xs font-semibold text-brass-light hover:bg-brass/20 transition-colors"
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-800 shadow-sm hover:bg-slate-100 transition-colors"
                 >
                   <QrCode className="h-4 w-4" />
                   পাবলিক QR ভেরিফিকেশন পেজ দেখুন
@@ -509,14 +512,14 @@ export default function DashboardPage() {
                 <button
                   type="submit"
                   disabled={resubmitting || Boolean(compressing)}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-obsidian px-6 py-2.5 text-sm font-semibold text-white hover:bg-obsidian-soft disabled:opacity-60"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-slate-900 px-6 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
                 >
                   {resubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
                   {resubmitting ? 'সাবমিট হচ্ছে...' : 'পুনরায় সাবমিট করুন'}
                 </button>
               </form>
             ) : (
-              <div className="mt-5 rounded-xl bg-[#F7F6F2] border border-[#DFDBD0] p-4 text-xs font-medium text-[#4B5E58]">
+              <div className="mt-5 rounded-xl bg-slate-50 border border-slate-200 p-4 text-xs font-medium text-slate-600">
                 এই মুহূর্তে কোনো স্লট খালি নেই অথবা রেজিস্ট্রেশন বন্ধ থাকায় পুনরায় সাবমিট করা যাচ্ছে না।
               </div>
             )}
@@ -525,56 +528,56 @@ export default function DashboardPage() {
 
         {/* Investor Profile Ledger & Payment History */}
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <div className="lg:col-span-5 rounded-3xl border border-[#DFDBD0] bg-white p-6 shadow-sm">
-            <h3 className="font-serif text-lg font-bold text-[#0B1915] mb-4">
+          <div className="lg:col-span-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+            <h3 className="font-serif text-lg font-bold text-slate-900 mb-4">
               ব্যক্তিগত ও নমিনি তথ্য
             </h3>
-            <dl className="divide-y divide-[#ECE9E0] text-xs">
+            <dl className="divide-y divide-slate-100 text-xs">
               <div className="flex justify-between gap-2 py-2.5">
-                <dt className="text-[#4B5E58]">নাম</dt>
-                <dd className="font-bold text-[#0B1915] text-right">{investor.full_name}</dd>
+                <dt className="text-slate-500">নাম</dt>
+                <dd className="font-bold text-slate-900 text-right">{investor.full_name}</dd>
               </div>
               <div className="flex justify-between gap-2 py-2.5">
-                <dt className="text-[#4B5E58]">পিতা/স্বামী</dt>
-                <dd className="font-semibold text-[#0B1915] text-right">{investor.guardian_name}</dd>
+                <dt className="text-slate-500">পিতা/স্বামী</dt>
+                <dd className="font-semibold text-slate-900 text-right">{investor.guardian_name}</dd>
               </div>
               <div className="flex justify-between gap-2 py-2.5">
-                <dt className="text-[#4B5E58]">মোবাইল</dt>
-                <dd className="font-mono font-bold text-[#0B1915]">{investor.phone}</dd>
+                <dt className="text-slate-500">মোবাইল</dt>
+                <dd className="font-mono font-bold text-slate-900">{investor.phone}</dd>
               </div>
               <div className="flex justify-between gap-2 py-2.5">
-                <dt className="text-[#4B5E58]">এনআইডি</dt>
-                <dd className="font-mono font-bold text-[#0B1915]">{investor.nid_number}</dd>
+                <dt className="text-slate-500">এনআইডি</dt>
+                <dd className="font-mono font-bold text-slate-900">{investor.nid_number}</dd>
               </div>
               <div className="flex justify-between gap-2 py-2.5">
-                <dt className="text-[#4B5E58]">নমিনি</dt>
-                <dd className="font-semibold text-[#0B1915] text-right">
+                <dt className="text-slate-500">নমিনি</dt>
+                <dd className="font-semibold text-slate-900 text-right">
                   {investor.nominee_name} ({investor.nominee_relation})
                 </dd>
               </div>
               <div className="flex justify-between gap-2 py-2.5">
-                <dt className="text-[#4B5E58]">নমিনির NID/মোবাইল</dt>
-                <dd className="font-mono font-semibold text-[#0B1915]">{investor.nominee_nid_phone}</dd>
+                <dt className="text-slate-500">নমিনির NID/মোবাইল</dt>
+                <dd className="font-mono font-semibold text-slate-900">{investor.nominee_nid_phone}</dd>
               </div>
             </dl>
           </div>
 
-          <div className="lg:col-span-7 rounded-3xl border border-[#DFDBD0] bg-white p-6 shadow-sm">
-            <h3 className="font-serif text-lg font-bold text-[#0B1915] mb-4">পেমেন্ট হিস্ট্রি</h3>
+          <div className="lg:col-span-7 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+            <h3 className="font-serif text-lg font-bold text-slate-900 mb-4">পেমেন্ট হিস্ট্রি</h3>
             {payments.length === 0 ? (
-              <p className="text-xs text-[#4B5E58]">কোনো পেমেন্ট রেকর্ড পাওয়া যায়নি।</p>
+              <p className="text-xs text-slate-500">কোনো পেমেন্ট রেকর্ড পাওয়া যায়নি।</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
-                    <tr className="border-b border-[#ECE9E0] text-[#4B5E58]">
+                    <tr className="border-b border-slate-200 text-slate-500">
                       <th className="pb-2.5 font-semibold">ট্রানজেকশন আইডি</th>
                       <th className="pb-2.5 font-semibold">মেথড</th>
                       <th className="pb-2.5 font-semibold">পরিমাণ</th>
                       <th className="pb-2.5 font-semibold">স্ট্যাটাস</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#ECE9E0]">
+                  <tbody className="divide-y divide-slate-100">
                     {payments.map((p) => {
                       const badge = PAYMENT_STATUS_BADGE[p.payment_status] || {
                         label: p.payment_status,
@@ -582,11 +585,11 @@ export default function DashboardPage() {
                       };
                       return (
                         <tr key={p.id}>
-                          <td className="py-3 font-mono font-bold text-[#0B1915]">
+                          <td className="py-3 font-mono font-bold text-slate-900">
                             {p.transaction_id}
                           </td>
-                          <td className="py-3 uppercase text-[#4B5E58]">{p.payment_method}</td>
-                          <td className="py-3 font-mono font-bold">{formatBdt(p.amount)}</td>
+                          <td className="py-3 uppercase text-slate-600">{p.payment_method}</td>
+                          <td className="py-3 font-mono font-bold text-slate-900">{formatBdt(p.amount)}</td>
                           <td className="py-3">
                             <span className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${badge.cls}`}>
                               {badge.label}
@@ -602,6 +605,8 @@ export default function DashboardPage() {
           </div>
         </div>
       </main>
+
+      <Footer />
     </div>
   );
 }

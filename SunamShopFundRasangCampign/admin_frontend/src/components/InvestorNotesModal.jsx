@@ -13,10 +13,10 @@ import {
 import { apiFetch } from '../utils/api';
 
 const NOTE_TYPE_META = {
-  call: { label: 'ফোন কল', cls: 'bg-indigo-500/20 text-indigo-300' },
-  face_to_face: { label: 'সরাসরি সাক্ষাৎ', cls: 'bg-emerald-500/20 text-emerald-300' },
-  callback: { label: 'কল-ব্যাক', cls: 'bg-amber-500/20 text-amber-300' },
-  note: { label: 'নোট', cls: 'bg-slate-800 text-slate-300' },
+  call: { label: 'ফোন কল', cls: 'bg-indigo-100 text-indigo-800' },
+  face_to_face: { label: 'সরাসরি সাক্ষাৎ', cls: 'bg-emerald-100 text-emerald-800' },
+  callback: { label: 'কল-ব্যাক', cls: 'bg-amber-100 text-amber-800' },
+  note: { label: 'নোট', cls: 'bg-slate-100 text-slate-700' },
 };
 
 const OUTCOME_OPTIONS = [
@@ -29,12 +29,12 @@ const OUTCOME_OPTIONS = [
 ];
 
 const OUTCOME_BADGE = {
-  interested: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
-  will_pay: 'bg-teal-500/15 text-teal-300 border-teal-500/30',
-  busy: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
-  no_answer: 'bg-orange-500/15 text-orange-300 border-orange-500/30',
-  not_interested: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
-  none: 'bg-slate-800 text-slate-300 border-slate-700',
+  interested: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  will_pay: 'bg-teal-50 text-teal-800 border-teal-200',
+  busy: 'bg-amber-50 text-amber-800 border-amber-200',
+  no_answer: 'bg-orange-50 text-orange-800 border-orange-200',
+  not_interested: 'bg-rose-50 text-rose-800 border-rose-200',
+  none: 'bg-slate-100 text-slate-700 border-slate-200',
 };
 
 function toLocalDatetimeInput(date) {
@@ -153,38 +153,42 @@ export default function InvestorNotesModal({ investor, onClose, onSaved }) {
   const isResolved = invInfo?.status === 'approved' || invInfo?.status === 'rejected';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-4 backdrop-blur-sm">
-      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-slate-800 bg-slate-900 shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 p-0 sm:p-4 backdrop-blur-sm">
+      <div className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl border border-slate-200 bg-white shadow-2xl">
         {/* Header */}
-        <div className="flex items-start justify-between gap-3 border-b border-slate-800 px-6 py-4">
-          <div>
-            <h3 className="text-base font-bold text-white flex items-center gap-2">
-              <MessageSquarePlus className="h-4 w-4 text-indigo-400" />
+        <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4 sm:px-6">
+          <div className="min-w-0">
+            <h3 className="truncate text-base font-bold text-slate-900 flex items-center gap-2">
+              <MessageSquarePlus className="h-4 w-4 shrink-0 text-indigo-600" />
               ইনভেস্টর নোট ও কল-ব্যাক — {invInfo?.full_name}
             </h3>
-            <p className="mt-0.5 text-xs text-slate-400">
-              মোবাইল: <span className="font-mono text-slate-200">{invInfo?.phone}</span> • স্ট্যাটাস:{' '}
-              <span className="uppercase font-semibold text-emerald-300">{invInfo?.status}</span>
+            <p className="mt-0.5 text-xs text-slate-500">
+              মোবাইল:{' '}
+              <a href={`tel:${invInfo?.phone}`} className="font-mono font-semibold text-slate-900 underline">
+                {invInfo?.phone}
+              </a>{' '}
+              • স্ট্যাটাস:{' '}
+              <span className="uppercase font-semibold text-emerald-700">{invInfo?.status}</span>
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl border border-slate-700 bg-slate-800 p-1.5 text-slate-300 hover:text-white"
+            className="rounded-xl border border-slate-200 bg-slate-50 p-1.5 text-slate-600 hover:bg-slate-100"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+        <div className="flex-1 overflow-y-auto px-5 py-4 sm:px-6 space-y-4">
           {/* Active Callback Status Banner */}
           {invInfo?.callback_status === 'scheduled' && invInfo?.callback_at && !isResolved && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs">
-              <div className="flex items-center gap-2 text-amber-200">
-                <CalendarClock className="h-4 w-4 text-amber-400 shrink-0" />
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs">
+              <div className="flex items-center gap-2 text-amber-900">
+                <CalendarClock className="h-4 w-4 text-amber-700 shrink-0" />
                 <span>
                   নির্ধারিত কল-ব্যাক:{' '}
-                  <strong className="font-mono text-white">{invInfo.callback_at}</strong>
+                  <strong className="font-mono text-slate-900">{invInfo.callback_at}</strong>
                 </span>
               </div>
               <div className="flex items-center gap-2">
@@ -192,7 +196,7 @@ export default function InvestorNotesModal({ investor, onClose, onSaved }) {
                   type="button"
                   disabled={saving}
                   onClick={() => handleCallbackAction('done')}
-                  className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
+                  className="rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
                 >
                   কল সম্পন্ন (Done)
                 </button>
@@ -200,7 +204,7 @@ export default function InvestorNotesModal({ investor, onClose, onSaved }) {
                   type="button"
                   disabled={saving}
                   onClick={() => handleCallbackAction('cancel')}
-                  className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-300 hover:text-white disabled:opacity-50"
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                 >
                   বাতিল
                 </button>
@@ -209,43 +213,43 @@ export default function InvestorNotesModal({ investor, onClose, onSaved }) {
           )}
 
           {err && (
-            <div className="flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">
-              <AlertCircle className="h-4 w-4 shrink-0" />
+            <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800">
+              <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
               <span>{err}</span>
             </div>
           )}
           {msg && (
-            <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-300">
-              <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-800">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
               <span>{msg}</span>
             </div>
           )}
 
           {/* Add Note / Call / Face-to-Face Form */}
-          <form onSubmit={handleSubmit} className="rounded-2xl border border-slate-800 bg-slate-950/70 p-4 space-y-3">
+          <form onSubmit={handleSubmit} className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
+              <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                 {noteType === 'face_to_face' ? (
-                  <Users className="h-3.5 w-3.5 text-emerald-400" />
+                  <Users className="h-3.5 w-3.5 text-emerald-700" />
                 ) : (
-                  <PhoneCall className="h-3.5 w-3.5 text-indigo-400" />
+                  <PhoneCall className="h-3.5 w-3.5 text-indigo-600" />
                 )}
                 নতুন নোট / কথাবার্তার লগ যোগ করুন
               </span>
               <div className="flex flex-wrap gap-1.5">
                 {[
-                  { key: 'call', label: 'ফোন কল', active: 'bg-indigo-600 text-white' },
-                  { key: 'face_to_face', label: 'সরাসরি সাক্ষাৎ (Face-to-Face)', active: 'bg-emerald-600 text-white' },
-                  { key: 'note', label: 'সাধারণ নোট', active: 'bg-slate-700 text-white' },
+                  { key: 'call', label: 'ফোন কল', active: 'bg-indigo-600 text-white border-indigo-600' },
+                  { key: 'face_to_face', label: 'সরাসরি সাক্ষাৎ', active: 'bg-emerald-600 text-white border-emerald-600' },
+                  { key: 'note', label: 'সাধারণ নোট', active: 'bg-slate-800 text-white border-slate-800' },
                 ].map((t) => (
                   <button
                     key={t.key}
                     type="button"
                     onClick={() => setNoteType(t.key)}
-                    className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                    className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
                       noteType === t.key
                         ? t.active
-                        : 'border border-slate-700 bg-slate-900 text-slate-400 hover:text-white'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
                     }`}
                   >
                     {t.label}
@@ -255,7 +259,7 @@ export default function InvestorNotesModal({ investor, onClose, onSaved }) {
             </div>
 
             <div>
-              <p className="text-[11px] text-slate-400 mb-1.5">
+              <p className="text-[11px] font-semibold text-slate-600 mb-1.5">
                 {noteType === 'face_to_face'
                   ? 'সাক্ষাতের ফলাফল / ডিল স্ট্যাটাস:'
                   : 'কলের ফলাফল / স্ট্যাটাস ট্যাগ:'}
@@ -266,10 +270,10 @@ export default function InvestorNotesModal({ investor, onClose, onSaved }) {
                     key={opt.key}
                     type="button"
                     onClick={() => setCallOutcome(opt.key)}
-                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                    className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
                       callOutcome === opt.key
-                        ? 'border-indigo-400 bg-indigo-600 text-white'
-                        : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'
+                        ? 'border-slate-900 bg-slate-900 text-white'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
                     }`}
                   >
                     {opt.label}
@@ -289,15 +293,15 @@ export default function InvestorNotesModal({ investor, onClose, onSaved }) {
                     ? 'সরাসরি সাক্ষাতে কী কথা হলো (যেমন: সামনাসামনি বসে কথা হয়েছে, কাল টাকা ও NID দিবেন)...'
                     : 'যেমন: ফোনে কথা হয়েছে, কাল দুপুর ২টায় বিকাশে ২০,০০০ টাকা পাঠাবেন...'
                 }
-                className="w-full rounded-xl border border-slate-700 bg-slate-900 p-3 text-xs text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
               />
             </div>
 
             {!isResolved && (
-              <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3 space-y-2">
+              <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="text-[11px] font-semibold text-amber-300 flex items-center gap-1.5">
-                    <Clock className="h-3.5 w-3.5" />
+                  <label className="text-[11px] font-semibold text-amber-800 flex items-center gap-1.5">
+                    <Clock className="h-3.5 w-3.5 text-amber-600" />
                     পরবর্তী Call Back সময় সেট করুন (ঐচ্ছিক)
                   </label>
                   <div className="flex flex-wrap gap-1">
@@ -311,7 +315,7 @@ export default function InvestorNotesModal({ investor, onClose, onSaved }) {
                         key={p.k}
                         type="button"
                         onClick={() => applyPreset(p.k)}
-                        className="rounded-md border border-slate-700 bg-slate-950 px-2 py-0.5 text-[10px] font-semibold text-slate-300 hover:border-amber-500/50 hover:text-amber-300"
+                        className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[10px] font-semibold text-slate-700 hover:border-amber-400 hover:bg-amber-50"
                       >
                         {p.label}
                       </button>
@@ -323,13 +327,13 @@ export default function InvestorNotesModal({ investor, onClose, onSaved }) {
                     type="datetime-local"
                     value={callbackAt}
                     onChange={(e) => setCallbackAt(e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-mono text-white"
+                    className="w-full min-h-[38px] rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-mono text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none"
                   />
                   {callbackAt && (
                     <button
                       type="button"
                       onClick={() => setCallbackAt('')}
-                      className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-[11px] text-slate-400 hover:text-white"
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] text-slate-600 hover:bg-slate-50"
                     >
                       মুছুন
                     </button>
@@ -342,7 +346,7 @@ export default function InvestorNotesModal({ investor, onClose, onSaved }) {
               <button
                 type="submit"
                 disabled={saving}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-500 disabled:opacity-60"
+                className="inline-flex min-h-[40px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-5 py-2 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-60"
               >
                 {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 নোট সংরক্ষণ করুন
@@ -352,20 +356,20 @@ export default function InvestorNotesModal({ investor, onClose, onSaved }) {
 
           {/* Notes Timeline */}
           <div className="space-y-2.5">
-            <p className="text-xs font-bold text-slate-300">
+            <p className="text-xs font-bold text-slate-800">
               পূর্ববর্তী নোট ও কল হিস্ট্রি ({notes.length})
             </p>
             {loading ? (
               <p className="text-xs text-slate-500">লোড হচ্ছে...</p>
             ) : notes.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-slate-800 p-4 text-center text-xs text-slate-500">
+              <p className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-center text-xs text-slate-500">
                 এখনো কোনো নোট বা কল লগ যুক্ত করা হয়নি।
               </p>
             ) : (
               notes.map((n) => (
                 <div
                   key={n.id}
-                  className="rounded-2xl border border-slate-800 bg-slate-950/60 p-3.5 text-xs space-y-1.5"
+                  className="rounded-2xl border border-slate-200 bg-white p-3.5 text-xs shadow-sm space-y-1.5"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -385,15 +389,15 @@ export default function InvestorNotesModal({ investor, onClose, onSaved }) {
                           {OUTCOME_OPTIONS.find((o) => o.key === n.call_outcome)?.label || n.call_outcome}
                         </span>
                       )}
-                      <span className="text-[11px] font-semibold text-slate-300">
+                      <span className="text-[11px] font-semibold text-slate-700">
                         {n.admin_name || 'System / Website'}
                       </span>
                     </div>
-                    <span className="font-mono text-[10px] text-slate-500">{n.created_at}</span>
+                    <span className="font-mono text-[10px] text-slate-400">{n.created_at}</span>
                   </div>
-                  <p className="text-slate-200 whitespace-pre-line">{n.note_text}</p>
+                  <p className="text-slate-700 whitespace-pre-line">{n.note_text}</p>
                   {n.callback_at && (
-                    <p className="text-[11px] font-mono text-amber-300">
+                    <p className="text-[11px] font-mono font-semibold text-amber-700">
                       Callback scheduled: {n.callback_at}
                     </p>
                   )}

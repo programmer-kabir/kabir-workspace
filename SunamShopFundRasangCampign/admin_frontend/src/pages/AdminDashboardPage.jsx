@@ -21,10 +21,24 @@ import {
   BarChart3,
   StickyNote,
   Filter,
-  Award,
   CheckCheck,
+  Phone,
+  ListChecks,
+  UserPlus,
+  Users,
+  Settings,
+  ChevronDown,
+  ChevronUp,
+  Calendar,
+  ArrowUpDown,
+  Wallet,
+  TrendingUp,
+  Menu,
+  X,
+  Plus,
 } from 'lucide-react';
-import { apiFetch, formatBdt } from '../utils/api';
+import { apiFetch, apiUrl, formatBdt } from '../utils/api';
+import FilterSelect from '../components/FilterSelect';
 import DocViewerModal from '../components/DocViewerModal';
 import ConfirmLeadModal from '../components/ConfirmLeadModal';
 import AddLeadForm from '../components/AddLeadForm';
@@ -36,20 +50,46 @@ import ReportsPanel from '../components/ReportsPanel';
 
 const STATUS_TABS = [
   { key: 'all', label: 'সকল' },
-  { key: 'lead', label: 'Lead (অপেক্ষমাণ)' },
+  { key: 'lead', label: 'Lead' },
   { key: 'approved', label: 'Confirmed' },
   { key: 'pending', label: 'Pending' },
   { key: 'rejected', label: 'Rejected' },
   { key: 'expired', label: 'Expired' },
 ];
 
-const BADGE_MAP = {
-  lead: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
-  pending: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
-  approved: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
-  rejected: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
-  expired: 'bg-slate-700/60 text-slate-300 border-slate-600',
+const STATUS_META = {
+  lead: {
+    pill: 'bg-sky-50 text-sky-700 ring-1 ring-sky-600/20',
+    dot: 'bg-sky-500',
+    label: 'Lead',
+  },
+  pending: {
+    pill: 'bg-amber-50 text-amber-800 ring-1 ring-amber-600/20',
+    dot: 'bg-amber-500',
+    label: 'Pending',
+  },
+  approved: {
+    pill: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20',
+    dot: 'bg-emerald-500',
+    label: 'Confirmed',
+  },
+  rejected: {
+    pill: 'bg-rose-50 text-rose-700 ring-1 ring-rose-600/20',
+    dot: 'bg-rose-500',
+    label: 'Rejected',
+  },
+  expired: {
+    pill: 'bg-slate-100 text-slate-600 ring-1 ring-slate-500/20',
+    dot: 'bg-slate-400',
+    label: 'Expired',
+  },
 };
+
+function getInitials(name) {
+  const clean = String(name || '').trim();
+  if (!clean) return 'U';
+  return clean.slice(0, 1).toUpperCase();
+}
 
 export default function AdminDashboardPage() {
   const navigate = useNavigate();
@@ -70,19 +110,21 @@ export default function AdminDashboardPage() {
     website_scheduled: 0,
   });
 
-  const [mainTab, setMainTab] = useState('list'); // 'list' | 'add' | 'reports' | 'team' | 'settings'
+  const [mainTab, setMainTab] = useState('list');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState('all');
-  const [sourceFilter, setSourceFilter] = useState('all'); // 'all' | 'website' | 'admin'
+  const [sourceFilter, setSourceFilter] = useState('all');
   const [addedByFilter, setAddedByFilter] = useState('0');
-  const [callbackFilter, setCallbackFilter] = useState('all'); // 'all' | 'overdue' | 'today' | 'scheduled' | 'website_pending'
-  const [followupFilter, setFollowupFilter] = useState('all'); // 'all' | 'untouched' | 'contacted'
-  const [datePreset, setDatePreset] = useState('all'); // 'all' | 'today' | '7d' | 'month' | 'custom'
+  const [callbackFilter, setCallbackFilter] = useState('all');
+  const [followupFilter, setFollowupFilter] = useState('all');
+  const [datePreset, setDatePreset] = useState('all');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
-  const [dateField, setDateField] = useState('created'); // 'created' | 'approved'
+  const [dateField, setDateField] = useState('created');
   const [sortBy, setSortBy] = useState('default');
   const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [showMobileFilters, setShowMobileFilters] = useState(false);
 
   const [actionMsg, setActionMsg] = useState('');
   const [actionErr, setActionErr] = useState('');
@@ -100,7 +142,6 @@ export default function AdminDashboardPage() {
   const [pinModal, setPinModal] = useState(null);
   const [copiedId, setCopiedId] = useState(null);
 
-  // Debounce search input cleanly (300ms)
   useEffect(() => {
     const timer = setTimeout(() => {
       setSearchQuery(searchInput.trim());
@@ -340,887 +381,1153 @@ export default function AdminDashboardPage() {
     setSearchQuery('');
   };
 
-  const hasSecondaryFilters =
-    callbackFilter !== 'all' ||
-    followupFilter !== 'all' ||
-    datePreset !== 'all' ||
-    sortBy !== 'default' ||
-    sourceFilter !== 'all' ||
-    addedByFilter !== '0' ||
-    searchQuery !== '';
+  const sourceSelectValue =
+    addedByFilter !== '0' ? `admin:${addedByFilter}` : sourceFilter;
 
-  return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
-      {/* Header */}
-      <header className="border-b border-slate-800 bg-slate-900/90 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 text-white">
-              <ShieldCheck className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-base font-bold text-white">Sunamshop.com</h1>
-                <span className="rounded-full bg-indigo-500/20 px-2.5 py-0.5 text-[10px] font-bold uppercase text-indigo-300">
-                  {isSuper ? 'Super Admin' : 'Normal Admin'}
-                </span>
-              </div>
-              <p className="text-xs text-slate-400">
-                {admin ? `${admin.name} (${admin.designation})` : 'Loading...'}
-              </p>
-            </div>
-          </div>
+  const handleSourceSelectChange = (val) => {
+    if (val === 'all' || val === 'website') {
+      setSourceFilter(val);
+      setAddedByFilter('0');
+    } else if (val.startsWith('admin:')) {
+      setSourceFilter('admin');
+      setAddedByFilter(val.replace('admin:', ''));
+    }
+  };
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            {isSuper && (
-              <a
-                href={`/api/admin/export_csv.php?status=${encodeURIComponent(statusFilter)}`}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700"
-              >
-                <Download className="h-3.5 w-3.5 text-emerald-400" />
-                CSV এক্সপোর্ট
-              </a>
-            )}
-            <button
-              type="button"
-              onClick={loadAll}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-              রিফ্রেশ
-            </button>
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              লগআউট
-            </button>
-          </div>
-        </div>
-      </header>
+  const activeFilterCount =
+    (callbackFilter !== 'all' ? 1 : 0) +
+    (followupFilter !== 'all' ? 1 : 0) +
+    (datePreset !== 'all' ? 1 : 0) +
+    (sortBy !== 'default' ? 1 : 0) +
+    (sourceFilter !== 'all' ? 1 : 0) +
+    (addedByFilter !== '0' ? 1 : 0);
 
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-7 sm:px-6">
-        {/* SUPER ADMIN OVERVIEW: Source Breakdown + Team Counts */}
-        {isSuper && summary && sourceStats && (
+  const hasSecondaryFilters = activeFilterCount > 0 || searchQuery !== '' || statusFilter !== 'all';
+
+  const navTabs = [
+    {
+      key: 'list',
+      label: isSuper ? 'আবেদন ও লিড' : 'আমার তালিকা',
+      shortLabel: 'তালিকা',
+      title: isSuper ? 'আবেদন ও লিড ম্যানেজমেন্ট' : 'আমার লিড তালিকা',
+      subtitle: 'সকল ইনভেস্টর, লিড এবং কল-ব্যাক পরিচালনা করুন',
+      icon: ListChecks,
+      badge: summary?.lead_count > 0 ? summary.lead_count : null,
+      show: true,
+    },
+    {
+      key: 'add',
+      label: 'নতুন যোগ',
+      shortLabel: 'যোগ',
+      title: 'নতুন লিড ও অফলাইন এন্ট্রি',
+      subtitle: 'ফিল্ড লিড অথবা সরাসরি অফলাইন ইনভেস্টর যুক্ত করুন',
+      icon: UserPlus,
+      show: true,
+    },
+    {
+      key: 'reports',
+      label: 'ডেইলি রিপোর্ট',
+      shortLabel: 'রিপোর্ট',
+      title: 'ডেইলি প্রগ্রেস ও টিম রিপোর্ট',
+      subtitle: `প্রতি অ্যাডমিন বেস টার্গেট: ${dailyLeadTarget}+ লিড/দিন`,
+      icon: BarChart3,
+      show: isSuper,
+    },
+    {
+      key: 'team',
+      label: 'টিম ম্যানেজমেন্ট',
+      shortLabel: 'টিম',
+      title: 'টিম ও নরমাল অ্যাডমিন',
+      subtitle: 'নতুন স্টাফ অ্যাকাউন্ট তৈরি ও দৈনিক টার্গেট সেট করুন',
+      icon: Users,
+      show: isSuper,
+    },
+    {
+      key: 'settings',
+      label: 'সেটিংস ও লগ',
+      shortLabel: 'সেটিংস',
+      title: 'সাইট সেটিংস ও অডিট লগ',
+      subtitle: 'ব্যাংক, বিকাশ, রেজিস্ট্রেশন ও সিস্টেম লগ নিয়ন্ত্রণ করুন',
+      icon: Settings,
+      show: isSuper,
+    },
+  ].filter((t) => t.show);
+
+  const currentTabMeta = navTabs.find((t) => t.key === mainTab) || navTabs[0];
+
+  const slotPct = summary
+    ? Math.min(100, Math.round(((summary.approved_slots || 0) / (summary.total_slots || 100)) * 100))
+    : 0;
+
+  const renderInvestorActions = (inv, compact = false) => {
+    const btnBase = compact
+      ? 'inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-all'
+      : 'inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all';
+
+    return (
+      <>
+        {compact && inv.phone && (
+          <a
+            href={`tel:${inv.phone}`}
+            className={`${btnBase} border border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100`}
+          >
+            <Phone className="h-3.5 w-3.5" />
+            Call
+          </a>
+        )}
+
+        {(isSuper || Number(inv.added_by_admin_id) === Number(admin?.id)) && (
+          <button
+            type="button"
+            onClick={() => setNotesTarget(inv)}
+            className={`${btnBase} border border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700`}
+          >
+            <StickyNote className="h-3.5 w-3.5 text-indigo-500" />
+            নোট ({inv.notes_count ?? 0})
+          </button>
+        )}
+
+        {isSuper && (inv.has_slip || inv.has_nid_front || inv.has_nid_back || inv.has_signature) && (
+          <button
+            type="button"
+            onClick={() => setViewerInvestor(inv)}
+            className={`${btnBase} border border-slate-200 bg-white text-slate-700 hover:bg-slate-50`}
+          >
+            <Eye className="h-3.5 w-3.5 text-slate-500" />
+            ডকুমেন্ট
+          </button>
+        )}
+
+        {isSuper && inv.status === 'lead' && (
           <>
-            <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-              <div className="rounded-2xl border border-slate-800 bg-slate-900 p-4">
-                <p className="text-[11px] text-slate-400">Confirmed ফান্ড</p>
-                <p className="mt-1 text-lg font-bold text-emerald-400">
-                  {formatBdt(summary.confirmed_amount)}
-                </p>
-                <p className="mt-0.5 text-[11px] text-slate-400">
-                  {summary.approved_slots} / {summary.total_slots} কনফার্মড
-                </p>
-              </div>
-
-              <div className="rounded-2xl border border-sky-500/25 bg-slate-900 p-4">
-                <div className="flex items-center gap-1.5 text-[11px] text-sky-300">
-                  <Globe className="h-3.5 w-3.5" />
-                  <span>নিজে থেকে এসেছে (Website)</span>
-                </div>
-                <p className="mt-1 text-lg font-bold text-white">
-                  {sourceStats.website_total} জন
-                </p>
-                <p className="mt-0.5 text-[11px] text-slate-400">
-                  Lead: {sourceStats.website_leads} • Confirmed: {sourceStats.website_approved}
-                </p>
-              </div>
-
-              <div className="rounded-2xl border border-indigo-500/25 bg-slate-900 p-4">
-                <div className="flex items-center gap-1.5 text-[11px] text-indigo-300">
-                  <UserCheck className="h-3.5 w-3.5" />
-                  <span>অ্যাডমিনরা অ্যাড করেছে</span>
-                </div>
-                <p className="mt-1 text-lg font-bold text-white">
-                  {sourceStats.admin_total} জন
-                </p>
-                <p className="mt-0.5 text-[11px] text-slate-400">
-                  Lead: {sourceStats.admin_leads} • Confirmed: {sourceStats.admin_approved}
-                </p>
-              </div>
-
-              <div className="rounded-2xl border border-slate-800 bg-slate-900 p-4">
-                <p className="text-[11px] text-slate-400">মোট অপেক্ষমাণ (Lead)</p>
-                <p className="mt-1 text-lg font-bold text-amber-300">
-                  {summary.lead_count ?? 0} জন
-                </p>
-                <p className="mt-0.5 text-[11px] text-slate-500">কনফার্মের অপেক্ষায়</p>
-              </div>
-
-              <div className="rounded-2xl border border-emerald-500/20 bg-emerald-950/30 p-4">
-                <p className="text-[11px] text-emerald-300">খালি স্লট বাকি</p>
-                <p className="mt-1 text-lg font-bold text-white">
-                  {summary.available_slots} / {summary.total_slots}
-                </p>
-                <p className="mt-0.5 text-[11px] text-emerald-200/60">১০০ পরিবারের কোটা</p>
-              </div>
-            </div>
-
-            {/* Interactive Source & Admin Leaderboard Filter Strip */}
-            <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
-              <p className="text-xs font-bold text-slate-300 mb-3">
-                সোর্স ও অ্যাডমিন অনুযায়ী হিসাব (ক্লিক করে ফিল্টার করুন):
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSourceFilter('all');
-                    setAddedByFilter('0');
-                    setMainTab('list');
-                  }}
-                  className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                    sourceFilter === 'all' && addedByFilter === '0'
-                      ? 'border-indigo-500 bg-indigo-600 text-white'
-                      : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-600'
-                  }`}
-                >
-                  সকল সোর্স ({sourceStats.website_total + sourceStats.admin_total})
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSourceFilter('website');
-                    setAddedByFilter('0');
-                    setMainTab('list');
-                  }}
-                  className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                    sourceFilter === 'website'
-                      ? 'border-sky-500 bg-sky-600 text-white'
-                      : 'border-slate-700 bg-slate-950 text-sky-300 hover:border-sky-500/40'
-                  }`}
-                >
-                  নিজে থেকে এসেছে: {sourceStats.website_total} (Conf: {sourceStats.website_approved})
-                </button>
-
-                {teamStats.map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => {
-                      setSourceFilter('admin');
-                      setAddedByFilter(String(m.id));
-                      setMainTab('list');
-                    }}
-                    className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                      addedByFilter === String(m.id)
-                        ? 'border-emerald-500 bg-emerald-600 text-white'
-                        : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-emerald-500/40'
-                    }`}
-                  >
-                    {m.name}: {m.total_added} (আজ: {m.today_added ?? 0}/{m.effective_daily_target ?? dailyLeadTarget})
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Super Admin Today's Snapshot + Call Back Queue */}
-            {todayStats && (
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                <div className="rounded-2xl border border-indigo-500/25 bg-slate-900 p-4 flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <p className="text-[11px] font-bold text-indigo-300 flex items-center gap-1.5">
-                      <Award className="h-3.5 w-3.5" />
-                      আজকের ডেইলি প্রগ্রেস ও টিম বেস টার্গেট ({dailyLeadTarget}+/অ্যাডমিন)
-                    </p>
-                    <p className="mt-1 text-xs text-slate-300">
-                      আজকের নতুন লিড: <strong className="text-white">{todayStats.today_leads}</strong>{' '}
-                      (Website: {todayStats.today_website_leads}, Admin: {todayStats.today_admin_leads}) •
-                      আজকের কনফার্ম: <strong className="text-emerald-400">{todayStats.today_confirmed}</strong> •
-                      কল/নোট: <strong className="text-indigo-300">{todayStats.today_notes}</strong>
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs font-bold text-amber-300">
-                      টার্গেট পূরণ: {todayStats.normal_targets_met_today} / {todayStats.active_normal_admins} জন
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setMainTab('reports')}
-                      className="rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-500"
-                    >
-                      রিপোর্ট দেখুন
-                    </button>
-                  </div>
-                </div>
-
-                <div className="rounded-2xl border border-amber-500/25 bg-slate-900 p-4 flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-xs">
-                    <p className="font-bold text-amber-300 flex items-center gap-1.5">
-                      <CalendarClock className="h-3.5 w-3.5" />
-                      Call Back রিমাইন্ডার কিউ
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-slate-400">
-                      ওয়েবসাইট থেকে নিজে আসা পেন্ডিং কল ব্যাক: {callbackCounts.website_scheduled} টি
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCallbackFilter('overdue');
-                        setMainTab('list');
-                      }}
-                      className={`rounded-xl border px-3 py-1.5 text-xs font-bold ${
-                        callbackFilter === 'overdue'
-                          ? 'border-rose-500 bg-rose-600 text-white'
-                          : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
-                      }`}
-                    >
-                      Overdue ({callbackCounts.overdue})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCallbackFilter('today');
-                        setMainTab('list');
-                      }}
-                      className={`rounded-xl border px-3 py-1.5 text-xs font-bold ${
-                        callbackFilter === 'today'
-                          ? 'border-amber-500 bg-amber-600 text-white'
-                          : 'border-amber-500/30 bg-amber-500/10 text-amber-300'
-                      }`}
-                    >
-                      আজকের কল ({callbackCounts.today})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCallbackFilter('website_pending');
-                        setMainTab('list');
-                      }}
-                      className={`rounded-xl border px-3 py-1.5 text-xs font-bold ${
-                        callbackFilter === 'website_pending'
-                          ? 'border-sky-500 bg-sky-600 text-white'
-                          : 'border-sky-500/30 bg-sky-500/10 text-sky-300'
-                      }`}
-                    >
-                      Website কল ({callbackCounts.website_scheduled})
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
+            <button
+              type="button"
+              onClick={() => setConfirmTarget(inv)}
+              className={`${btnBase} bg-slate-900 text-white hover:bg-slate-800 shadow-sm`}
+            >
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+              Confirm
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setRejectTarget(inv);
+                setRejectReason('');
+                setRefundNote('');
+              }}
+              className={`${btnBase} border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100`}
+            >
+              <XCircle className="h-3.5 w-3.5" />
+              Reject
+            </button>
           </>
         )}
 
-        {/* NORMAL ADMIN OVERVIEW */}
-        {!isSuper && myStats && summary && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-5">
-              <div className="rounded-2xl border border-amber-500/30 bg-slate-900 p-4">
-                <p className="text-[11px] text-amber-300">আজকের বেস টার্গেট</p>
-                <p className="mt-1 text-2xl font-bold text-white font-mono">
-                  {myStats.today_added ?? 0}{' '}
-                  <span className="text-sm text-slate-400">/ {myStats.daily_target ?? 10}+</span>
-                </p>
-                <p className="mt-0.5 text-[11px] font-semibold">
-                  {(myStats.today_added ?? 0) > (myStats.daily_target ?? 10) ? (
-                    <span className="text-amber-300">
-                      +{(myStats.today_added ?? 0) - (myStats.daily_target ?? 10)} টার্গেটের চেয়ে বেশি!
-                    </span>
-                  ) : (myStats.today_added ?? 0) >= (myStats.daily_target ?? 10) ? (
-                    <span className="text-emerald-400">আজকের বেস টার্গেট পূরণ!</span>
-                  ) : (
-                    <span className="text-slate-400">আজ কল/নোট: {myStats.today_notes ?? 0}</span>
-                  )}
-                </p>
-              </div>
-              <div className="rounded-2xl border border-slate-800 bg-slate-900 p-4">
-                <p className="text-[11px] text-slate-400">আমার মোট অ্যাড</p>
-                <p className="mt-1 text-2xl font-bold text-white">{myStats.total_added} জন</p>
-              </div>
-              <div className="rounded-2xl border border-slate-800 bg-slate-900 p-4">
-                <p className="text-[11px] text-slate-400">অপেক্ষমাণ (Lead)</p>
-                <p className="mt-1 text-2xl font-bold text-amber-300">{myStats.lead_count} জন</p>
-              </div>
-              <div className="rounded-2xl border border-emerald-500/20 bg-slate-900 p-4">
-                <p className="text-[11px] text-emerald-300">আমার কনফার্মড</p>
-                <p className="mt-1 text-2xl font-bold text-emerald-400">{myStats.approved_count} জন</p>
-              </div>
-              <div className="rounded-2xl border border-slate-800 bg-slate-900 p-4">
-                <p className="text-[11px] text-slate-400">মোট খালি স্লট</p>
-                <p className="mt-1 text-2xl font-bold text-white">
-                  {summary.available_slots} / {summary.total_slots}
-                </p>
-              </div>
-            </div>
-
-            {/* Normal Admin Own Call Back Queue */}
-            <div className="rounded-2xl border border-slate-800 bg-slate-900/80 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-bold text-slate-200 flex items-center gap-1.5">
-                <CalendarClock className="h-4 w-4 text-amber-400" />
-                আমার আনা ইনভেস্টরদের কল-ব্যাক কিউ:
-              </span>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCallbackFilter(callbackFilter === 'overdue' ? 'all' : 'overdue');
-                    setMainTab('list');
-                  }}
-                  className={`rounded-xl border px-3 py-1 font-bold ${
-                    callbackFilter === 'overdue'
-                      ? 'border-rose-500 bg-rose-600 text-white'
-                      : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
-                  }`}
-                >
-                  Overdue ({callbackCounts.overdue})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCallbackFilter(callbackFilter === 'today' ? 'all' : 'today');
-                    setMainTab('list');
-                  }}
-                  className={`rounded-xl border px-3 py-1 font-bold ${
-                    callbackFilter === 'today'
-                      ? 'border-amber-500 bg-amber-600 text-white'
-                      : 'border-amber-500/30 bg-amber-500/10 text-amber-300'
-                  }`}
-                >
-                  আজকের কল ({callbackCounts.today})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCallbackFilter(callbackFilter === 'scheduled' ? 'all' : 'scheduled');
-                    setMainTab('list');
-                  }}
-                  className={`rounded-xl border px-3 py-1 font-bold ${
-                    callbackFilter === 'scheduled'
-                      ? 'border-indigo-500 bg-indigo-600 text-white'
-                      : 'border-slate-700 bg-slate-950 text-slate-300'
-                  }`}
-                >
-                  মোট শিডিউল ({callbackCounts.scheduled})
-                </button>
-              </div>
-            </div>
-          </div>
+        {isSuper && inv.status === 'pending' && (
+          <>
+            <button
+              type="button"
+              disabled={busyId === inv.id}
+              onClick={() => handleApprove(inv)}
+              className={`${btnBase} bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 shadow-sm`}
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              Approve
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setRejectTarget(inv);
+                setRejectReason('');
+                setRefundNote('');
+              }}
+              className={`${btnBase} border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100`}
+            >
+              <XCircle className="h-3.5 w-3.5" />
+              Reject
+            </button>
+          </>
         )}
 
-        {/* Primary Tabs */}
-        <div className="flex flex-wrap gap-2 border-b border-slate-800 pb-3">
+        {isSuper && inv.status === 'expired' && (
           <button
             type="button"
-            onClick={() => setMainTab('list')}
-            className={`rounded-xl px-4 py-2 text-xs font-bold transition-colors ${
-              mainTab === 'list'
-                ? 'bg-indigo-600 text-white'
-                : 'bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
-            }`}
+            onClick={() => {
+              setLateTarget(inv);
+              setLateRefundNote('');
+            }}
+            className={`${btnBase} bg-amber-600 text-white hover:bg-amber-700`}
           >
-            {isSuper ? 'আবেদন ও লিড তালিকা' : 'আমার অ্যাড করা তালিকা'}
+            <RotateCcw className="h-3.5 w-3.5" />
+            Late Action
           </button>
+        )}
 
+        {isSuper && inv.status === 'approved' && (
           <button
             type="button"
-            onClick={() => setMainTab('add')}
-            className={`rounded-xl px-4 py-2 text-xs font-bold transition-colors ${
-              mainTab === 'add'
-                ? 'bg-indigo-600 text-white'
-                : 'bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
-            }`}
+            disabled={busyId === inv.id}
+            onClick={() => handleGeneratePin(inv)}
+            className={`${btnBase} border border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700`}
           >
-            {isSuper ? 'নতুন লিড ও অফলাইন এন্ট্রি' : '+ নতুন ব্যক্তি অ্যাড করুন'}
+            <KeyRound className="h-3.5 w-3.5 text-indigo-500" />
+            PIN
           </button>
+        )}
 
-          {isSuper && (
-            <>
-              <button
-                type="button"
-                onClick={() => setMainTab('reports')}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-colors ${
-                  mainTab === 'reports'
-                    ? 'bg-indigo-600 text-white'
-                    : 'bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
-                }`}
-              >
-                <BarChart3 className="h-3.5 w-3.5" />
-                ডেইলি প্রগ্রেস ও রিপোর্ট
-              </button>
-              <button
-                type="button"
-                onClick={() => setMainTab('team')}
-                className={`rounded-xl px-4 py-2 text-xs font-bold transition-colors ${
-                  mainTab === 'team'
-                    ? 'bg-indigo-600 text-white'
-                    : 'bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
-                }`}
-              >
-                টিম ও নরমাল অ্যাডমিন
-              </button>
-              <button
-                type="button"
-                onClick={() => setMainTab('settings')}
-                className={`rounded-xl px-4 py-2 text-xs font-bold transition-colors ${
-                  mainTab === 'settings'
-                    ? 'bg-indigo-600 text-white'
-                    : 'bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
-                }`}
-              >
-                সাইট সেটিংস ও অডিট লগ
-              </button>
-            </>
+        <button
+          type="button"
+          onClick={() => handleCopyWhatsApp(inv)}
+          className={`${btnBase} border border-slate-200 bg-white text-slate-700 hover:bg-slate-50`}
+          title="WhatsApp/SMS মেসেজ কপি"
+        >
+          {copiedId === inv.id ? (
+            <Check className="h-3.5 w-3.5 text-emerald-600" />
+          ) : (
+            <MessageSquare className="h-3.5 w-3.5 text-emerald-600" />
+          )}
+          {copiedId === inv.id ? 'Copied' : 'Msg'}
+        </button>
+      </>
+    );
+  };
+
+  const renderSidebarContent = (onCloseDrawer) => (
+    <div className="flex h-full flex-col justify-between p-4">
+      <div>
+        {/* Brand Header */}
+        <div className="flex items-center justify-between gap-2 px-2 py-2">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-amber-300 shadow-sm">
+              <ShieldCheck className="h-5 w-5" />
+            </div>
+            <div>
+              <p className="text-sm font-bold tracking-tight text-slate-900">Sunamshop.com</p>
+              <p className="text-[11px] font-medium text-slate-500">Admin Workspace</p>
+            </div>
+          </div>
+          {onCloseDrawer && (
+            <button
+              type="button"
+              onClick={onCloseDrawer}
+              className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 lg:hidden"
+            >
+              <X className="h-5 w-5" />
+            </button>
           )}
         </div>
 
-        {actionMsg && (
-          <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs font-medium text-emerald-300">
-            {actionMsg}
-          </div>
-        )}
-        {actionErr && (
-          <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs font-medium text-rose-300">
-            {actionErr}
-          </div>
-        )}
+        <p className="mt-6 mb-2 px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+          Workspace Menu
+        </p>
 
-        {/* TAB 1: Leads & Investors Table */}
-        {mainTab === 'list' && (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap gap-1.5">
-                {STATUS_TABS.map((st) => (
-                  <button
-                    key={st.key}
-                    type="button"
-                    onClick={() => setStatusFilter(st.key)}
-                    className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold ${
-                      statusFilter === st.key
-                        ? 'bg-emerald-600 text-white'
-                        : 'border border-slate-800 bg-slate-900 text-slate-400 hover:text-white'
+        <nav className="space-y-1">
+          {navTabs.map((t) => {
+            const Icon = t.icon;
+            const active = mainTab === t.key;
+            return (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => {
+                  setMainTab(t.key);
+                  if (onCloseDrawer) onCloseDrawer();
+                }}
+                className={`flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold transition-all ${
+                  active
+                    ? 'bg-slate-900 text-white shadow-sm'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                <span className="flex items-center gap-2.5">
+                  <Icon className={`h-4 w-4 ${active ? 'text-amber-300' : 'text-slate-400'}`} />
+                  <span>{t.label}</span>
+                </span>
+                {t.badge !== null && t.badge !== undefined && (
+                  <span
+                    className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-bold ${
+                      active ? 'bg-white/20 text-white' : 'bg-sky-100 text-sky-700'
                     }`}
                   >
-                    {st.label}
-                  </button>
-                ))}
-              </div>
+                    {t.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+      </div>
 
-              <div className="relative w-full sm:w-72">
-                <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
-                <input
-                  type="text"
-                  value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
-                  placeholder="নাম, মোবাইল, ঠিকানা, নোট বা SSM..."
-                  className="w-full rounded-xl border border-slate-800 bg-slate-900 pl-9 pr-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
-                />
+      {/* Sidebar Bottom: Quota Widget + User Card */}
+      <div className="space-y-3">
+        {summary && (
+          <div className="rounded-2xl border border-slate-200/90 bg-slate-50 p-3.5">
+            <div className="flex items-center justify-between text-[11px] font-semibold">
+              <span className="text-slate-600">স্লট প্রগ্রেস</span>
+              <span className="font-mono font-bold text-slate-900">
+                {summary.approved_slots} / {summary.total_slots}
+              </span>
+            </div>
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+              <div
+                className="h-full rounded-full bg-emerald-600 transition-all duration-500"
+                style={{ width: `${Math.max(slotPct, summary.approved_slots > 0 ? 4 : 0)}%` }}
+              />
+            </div>
+            <p className="mt-1.5 text-[11px] text-slate-500">
+              বাকি আছে <strong className="text-slate-800">{summary.available_slots}টি</strong> স্লট
+            </p>
+          </div>
+        )}
+
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-3 shadow-sm">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-xs font-bold text-indigo-700">
+                {getInitials(admin?.name)}
+              </div>
+              <div className="min-w-0">
+                <p className="truncate text-xs font-bold text-slate-900">
+                  {admin?.name || 'Admin'}
+                </p>
+                <p className="truncate text-[10px] text-slate-500">
+                  {isSuper ? 'Super Admin' : 'Normal Admin'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors"
+              title="লগআউট"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        <p className="px-2 text-center text-[10px] text-slate-400">
+          Powered by <span className="font-semibold text-slate-600">Supplylink Bangladesh Ltd.</span>
+        </p>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen bg-[#F8FAFC] text-slate-900">
+      {/* Desktop Fixed Left Sidebar */}
+      <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:w-64 lg:flex-col border-r border-slate-200/80 bg-white">
+        {renderSidebarContent(null)}
+      </aside>
+
+      {/* Mobile Slide-Over Sidebar Drawer */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 flex lg:hidden">
+          <div
+            className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <aside className="relative z-10 flex w-72 max-w-[85vw] flex-col bg-white shadow-2xl">
+            {renderSidebarContent(() => setMobileMenuOpen(false))}
+          </aside>
+        </div>
+      )}
+
+      {/* Main Workspace Area */}
+      <div className="lg:pl-64 flex min-h-screen flex-col">
+        {/* Slim Sticky Top Utility Bar */}
+        <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/85 backdrop-blur-xl">
+          <div className="flex h-16 items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 lg:hidden"
+                aria-label="Open menu"
+              >
+                <Menu className="h-4 w-4" />
+              </button>
+              <div className="min-w-0">
+                <h2 className="truncate text-sm font-bold text-slate-900 sm:text-base">
+                  {currentTabMeta?.title}
+                </h2>
+                <p className="hidden truncate text-xs text-slate-500 sm:block">
+                  {currentTabMeta?.subtitle}
+                </p>
               </div>
             </div>
 
-            {/* Advanced CRM Filter Bar */}
-            <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-800 bg-slate-900/60 p-3 text-xs">
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-400 mr-1">
-                <Filter className="h-3.5 w-3.5 text-indigo-400" />
-                ফিল্টার:
-              </span>
-
-              <select
-                value={datePreset}
-                onChange={(e) => setDatePreset(e.target.value)}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200"
-              >
-                <option value="all">তারিখ: সব সময়</option>
-                <option value="today">আজ (Today)</option>
-                <option value="7d">গত ৭ দিন</option>
-                <option value="month">এই মাস</option>
-                <option value="custom">কাস্টম তারিখ</option>
-              </select>
-
-              {datePreset !== 'all' && (
-                <select
-                  value={dateField}
-                  onChange={(e) => setDateField(e.target.value)}
-                  className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200"
+            <div className="flex items-center gap-2 shrink-0">
+              {mainTab !== 'add' && (
+                <button
+                  type="button"
+                  onClick={() => setMainTab('add')}
+                  className="hidden sm:inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-slate-800 transition-colors"
                 >
-                  <option value="created">যোগ হওয়ার তারিখ</option>
-                  <option value="approved">কনফার্ম তারিখ</option>
-                </select>
+                  <Plus className="h-3.5 w-3.5 text-amber-300" />
+                  নতুন যোগ
+                </button>
               )}
 
-              {datePreset === 'custom' && (
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="date"
-                    value={dateFrom}
-                    onChange={(e) => setDateFrom(e.target.value)}
-                    className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white"
-                  />
-                  <span className="text-slate-500">–</span>
-                  <input
-                    type="date"
-                    value={dateTo}
-                    onChange={(e) => setDateTo(e.target.value)}
-                    className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white"
-                  />
+              {isSuper && (
+                <a
+                  href={apiUrl(`/api/admin/export_csv.php?status=${encodeURIComponent(statusFilter)}`)}
+                  className="hidden sm:inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
+                >
+                  <Download className="h-3.5 w-3.5 text-emerald-600" />
+                  CSV
+                </a>
+              )}
+
+              <button
+                type="button"
+                onClick={loadAll}
+                className="inline-flex h-9 w-9 sm:w-auto sm:px-3 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
+                title="রিফ্রেশ"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+                <span className="hidden sm:inline">রিফ্রেশ</span>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main className="flex-1 space-y-6 px-4 py-6 pb-24 sm:px-6 lg:px-8 lg:pb-10">
+          {actionMsg && (
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
+              {actionMsg}
+            </div>
+          )}
+          {actionErr && (
+            <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800">
+              {actionErr}
+            </div>
+          )}
+
+          {/* TAB 1: MODERN LIST VIEW */}
+          {mainTab === 'list' && (
+            <div className="space-y-6">
+              {/* Super Admin 4 Modern Metric Cards */}
+              {isSuper && summary && sourceStats && (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-slate-500">কনফার্মড ফান্ড</span>
+                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                        <Wallet className="h-4 w-4" />
+                      </span>
+                    </div>
+                    <p className="mt-3 font-mono text-2xl font-bold tracking-tight text-slate-900">
+                      {formatBdt(summary.confirmed_amount)}
+                    </p>
+                    <div className="mt-3 flex items-center justify-between text-[11px] text-slate-500">
+                      <span>{summary.approved_slots} / {summary.total_slots} কনফার্ম</span>
+                      <span className="font-semibold text-emerald-700">{slotPct}%</span>
+                    </div>
+                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                      <div
+                        className="h-full rounded-full bg-emerald-500"
+                        style={{ width: `${Math.max(slotPct, summary.approved_slots > 0 ? 4 : 0)}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-slate-500">অপেক্ষমাণ লিড</span>
+                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
+                        <Users className="h-4 w-4" />
+                      </span>
+                    </div>
+                    <p className="mt-3 font-mono text-2xl font-bold tracking-tight text-slate-900">
+                      {summary.lead_count ?? 0}{' '}
+                      <span className="font-sans text-sm font-semibold text-slate-500">জন</span>
+                    </p>
+                    <div className="mt-3 flex flex-wrap gap-1.5 text-[11px]">
+                      <span className="rounded-md bg-sky-50 px-2 py-0.5 font-medium text-sky-700">
+                        Website: {sourceStats.website_total}
+                      </span>
+                      <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-medium text-indigo-700">
+                        টিম: {sourceStats.admin_total}
+                      </span>
+                    </div>
+                  </div>
+
+                  {todayStats && (
+                    <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-slate-500">আজকের অ্যাক্টিভিটি</span>
+                        <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+                          <TrendingUp className="h-4 w-4" />
+                        </span>
+                      </div>
+                      <p className="mt-3 font-mono text-2xl font-bold tracking-tight text-slate-900">
+                        {todayStats.today_leads}{' '}
+                        <span className="font-sans text-sm font-semibold text-slate-500">লিড</span>
+                        <span className="mx-1.5 text-slate-300">/</span>
+                        <span className="text-emerald-600">{todayStats.today_confirmed}</span>{' '}
+                        <span className="font-sans text-sm font-semibold text-slate-500">কনফার্ম</span>
+                      </p>
+                      <p className="mt-3 text-[11px] text-slate-500">
+                        কল/নোট: <strong className="text-slate-800">{todayStats.today_notes}</strong> •
+                        টার্গেট: <strong className="text-slate-800">{todayStats.normal_targets_met_today}/{todayStats.active_normal_admins}</strong>
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] flex flex-col justify-between">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-slate-500">কল-ব্যাক রিমাইন্ডার</span>
+                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+                        <CalendarClock className="h-4 w-4" />
+                      </span>
+                    </div>
+                    <div className="mt-3 flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setCallbackFilter(callbackFilter === 'overdue' ? 'all' : 'overdue')}
+                        className={`rounded-xl px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                          callbackFilter === 'overdue'
+                            ? 'bg-rose-600 text-white shadow-sm'
+                            : 'bg-rose-50 text-rose-700 hover:bg-rose-100'
+                        }`}
+                      >
+                        Overdue ({callbackCounts.overdue})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCallbackFilter(callbackFilter === 'today' ? 'all' : 'today')}
+                        className={`rounded-xl px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                          callbackFilter === 'today'
+                            ? 'bg-amber-600 text-white shadow-sm'
+                            : 'bg-amber-50 text-amber-800 hover:bg-amber-100'
+                        }`}
+                      >
+                        আজ ({callbackCounts.today})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCallbackFilter(callbackFilter === 'website_pending' ? 'all' : 'website_pending')
+                        }
+                        className={`rounded-xl px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                          callbackFilter === 'website_pending'
+                            ? 'bg-sky-600 text-white shadow-sm'
+                            : 'bg-sky-50 text-sky-700 hover:bg-sky-100'
+                        }`}
+                      >
+                        Web ({callbackCounts.website_scheduled})
+                      </button>
+                    </div>
+                  </div>
                 </div>
               )}
 
-              <select
-                value={callbackFilter}
-                onChange={(e) => setCallbackFilter(e.target.value)}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200"
-              >
-                <option value="all">কল ব্যাক: সব</option>
-                <option value="overdue">Overdue ({callbackCounts.overdue})</option>
-                <option value="today">আজকের কল ({callbackCounts.today})</option>
-                <option value="scheduled">সব শিডিউল ({callbackCounts.scheduled})</option>
-                {isSuper && (
-                  <option value="website_pending">
-                    Website কল ({callbackCounts.website_scheduled})
-                  </option>
-                )}
-              </select>
-
-              <select
-                value={followupFilter}
-                onChange={(e) => setFollowupFilter(e.target.value)}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200"
-              >
-                <option value="all">ফলো-আপ: সব</option>
-                <option value="untouched">এখনো কথা হয়নি (Untouched)</option>
-                <option value="contacted">নোট / কথা হয়েছে</option>
-                <option value="face_to_face">সরাসরি সাক্ষাৎ হয়েছে</option>
-                <option value="call">ফোন কল হয়েছে</option>
-              </select>
-
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value)}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200"
-              >
-                <option value="default">সর্ট: ডিফল্ট (Lead আগে)</option>
-                <option value="callback_soonest">আসন্ন কল ব্যাক আগে</option>
-                <option value="last_contacted">সর্বশেষ যোগাযোগ আগে</option>
-                <option value="newest">নতুন লিড আগে</option>
-                <option value="oldest">পুরোনো লিড আগে</option>
-              </select>
-
-              {hasSecondaryFilters && (
-                <button
-                  type="button"
-                  onClick={resetAllFilters}
-                  className="ml-auto rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-[11px] font-semibold text-rose-300 hover:bg-rose-500/20"
-                >
-                  ফিল্টার মুছুন
-                </button>
-              )}
-            </div>
-
-            <div className="overflow-x-auto rounded-3xl border border-slate-800 bg-slate-900">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-800 text-slate-400">
-                    <th className="p-4 font-semibold">স্ট্যাটাস / স্লট</th>
-                    <th className="p-4 font-semibold">নাম, মোবাইল ও ঠিকানা</th>
-                    <th className="p-4 font-semibold">সোর্স / অ্যাড করেছেন</th>
-                    <th className="p-4 font-semibold">পেমেন্ট ও নোট</th>
-                    <th className="p-4 font-semibold text-right">অ্যাকশন</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/80">
-                  {investors.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="p-8 text-center text-slate-500">
-                        কোনো তথ্য পাওয়া যায়নি।
-                      </td>
-                    </tr>
-                  ) : (
-                    investors.map((inv) => (
-                      <tr key={inv.id} className="hover:bg-slate-800/30">
-                        <td className="p-4 align-top">
-                          <span
-                            className={`inline-block rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase ${
-                              BADGE_MAP[inv.status] || ''
-                            }`}
-                          >
-                            {inv.status}
-                          </span>
-                          {inv.slot_code && (
-                            <p className="mt-1.5 font-mono text-sm font-bold text-emerald-400">
-                              {inv.slot_code}
-                            </p>
-                          )}
-                        </td>
-
-                        <td className="p-4 align-top">
-                          <p className="font-bold text-white text-sm">{inv.full_name}</p>
-                          <p className="font-mono text-slate-300 mt-0.5">{inv.phone}</p>
-                          <p className="text-[11px] text-slate-400 mt-0.5">{inv.address}</p>
-                          {inv.nid_number && (
-                            <p className="font-mono text-[11px] text-slate-500 mt-0.5">
-                              NID: {inv.nid_number}
-                            </p>
-                          )}
-                        </td>
-
-                        <td className="p-4 align-top">
-                          {inv.source === 'website' ? (
-                            <span className="inline-flex items-center gap-1 rounded-lg bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-300">
-                              <Globe className="h-3 w-3" />
-                              নিজে থেকে (Website)
-                            </span>
-                          ) : (
-                            <div>
-                              <span className="inline-flex items-center gap-1 rounded-lg bg-indigo-500/15 px-2.5 py-1 text-[11px] font-semibold text-indigo-300">
-                                <UserCheck className="h-3 w-3" />
-                                {inv.added_by_name || 'Admin'}
-                              </span>
-                              {inv.added_by_designation && (
-                                <p className="mt-1 text-[10px] text-slate-500">
-                                  {inv.added_by_designation}
-                                </p>
-                              )}
-                            </div>
-                          )}
-                          <p className="mt-1.5 font-mono text-[10px] text-slate-500">
-                            {inv.created_at}
-                          </p>
-                        </td>
-
-                        <td className="p-4 align-top">
-                          {inv.transaction_id ? (
-                            <>
-                              <p className="uppercase font-semibold text-slate-300">
-                                {inv.payment_method}
-                              </p>
-                              <p className="font-mono text-emerald-300 mt-0.5">
-                                {inv.transaction_id}
-                              </p>
-                            </>
-                          ) : (
-                            <span className="text-slate-500">পেমেন্ট বাকি</span>
-                          )}
-                          {inv.lead_note && (
-                            <p className="mt-1 text-[11px] text-amber-300/90 max-w-xs">
-                              প্রাথমিক নোট: {inv.lead_note}
-                            </p>
-                          )}
-                          {inv.last_note_preview && (
-                            <p className="mt-1 text-[11px] text-indigo-300 max-w-xs">
-                              সর্বশেষ লগ: {inv.last_note_preview}
-                            </p>
-                          )}
-                          {inv.face_to_face_count > 0 && (
-                            <span className="mt-1 inline-block rounded-md border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
-                              সরাসরি সাক্ষাৎ ({inv.face_to_face_count})
-                            </span>
-                          )}
-                          {inv.callback_status === 'scheduled' &&
-                            inv.callback_at &&
-                            inv.status !== 'approved' &&
-                            inv.status !== 'rejected' && (
-                              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                                <span
-                                  className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-bold font-mono ${
-                                    inv.is_callback_overdue
-                                      ? 'border-rose-500/40 bg-rose-500/15 text-rose-300'
-                                      : 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-                                  }`}
-                                >
-                                  <CalendarClock className="h-3 w-3" />
-                                  {inv.is_callback_overdue ? 'Overdue: ' : 'Call: '}
-                                  {inv.callback_at.slice(0, 16)}
-                                </span>
-                                <button
-                                  type="button"
-                                  disabled={busyId === inv.id}
-                                  onClick={() => handleQuickCallbackDone(inv)}
-                                  className="inline-flex items-center gap-0.5 rounded-md bg-emerald-600/80 px-1.5 py-0.5 text-[10px] font-bold text-white hover:bg-emerald-500"
-                                  title="কল-ব্যাক সম্পন্ন মার্ক করুন"
-                                >
-                                  <CheckCheck className="h-3 w-3" />
-                                  Done
-                                </button>
-                              </div>
-                            )}
-                          {inv.reject_reason && (
-                            <p className="mt-1 text-[11px] text-rose-400 max-w-xs">
-                              কারণ: {inv.reject_reason}
-                            </p>
-                          )}
-                        </td>
-
-                        <td className="p-4 align-top text-right">
-                          <div className="flex flex-wrap justify-end gap-1.5">
-                            {(isSuper || Number(inv.added_by_admin_id) === Number(admin?.id)) && (
-                              <button
-                                type="button"
-                                onClick={() => setNotesTarget(inv)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-indigo-500/30 bg-indigo-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-indigo-200 hover:bg-indigo-500/25"
-                              >
-                                <StickyNote className="h-3.5 w-3.5" />
-                                Notes ({inv.notes_count ?? 0})
-                              </button>
-                            )}
-                            {isSuper && (inv.has_slip || inv.has_nid_front || inv.has_nid_back || inv.has_signature) && (
-                              <button
-                                type="button"
-                                onClick={() => setViewerInvestor(inv)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-slate-700"
-                              >
-                                <Eye className="h-3.5 w-3.5" />
-                                Docs
-                              </button>
-                            )}
-
-                            {isSuper && inv.status === 'lead' && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmTarget(inv)}
-                                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-500"
-                                >
-                                  <CheckCircle2 className="h-3.5 w-3.5" />
-                                  Confirm
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setRejectTarget(inv);
-                                    setRejectReason('');
-                                    setRefundNote('');
-                                  }}
-                                  className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-rose-500"
-                                >
-                                  <XCircle className="h-3.5 w-3.5" />
-                                  Reject
-                                </button>
-                              </>
-                            )}
-
-                            {isSuper && inv.status === 'pending' && (
-                              <>
-                                <button
-                                  type="button"
-                                  disabled={busyId === inv.id}
-                                  onClick={() => handleApprove(inv)}
-                                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
-                                >
-                                  <CheckCircle2 className="h-3.5 w-3.5" />
-                                  Approve
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setRejectTarget(inv);
-                                    setRejectReason('');
-                                    setRefundNote('');
-                                  }}
-                                  className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-rose-500"
-                                >
-                                  <XCircle className="h-3.5 w-3.5" />
-                                  Reject
-                                </button>
-                              </>
-                            )}
-
-                            {isSuper && inv.status === 'expired' && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setLateTarget(inv);
-                                  setLateRefundNote('');
-                                }}
-                                className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-amber-500"
-                              >
-                                <RotateCcw className="h-3.5 w-3.5" />
-                                Late Action
-                              </button>
-                            )}
-
-                            {isSuper && inv.status === 'approved' && (
-                              <button
-                                type="button"
-                                disabled={busyId === inv.id}
-                                onClick={() => handleGeneratePin(inv)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-indigo-500/30 bg-indigo-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-indigo-300 hover:bg-indigo-500/25"
-                              >
-                                <KeyRound className="h-3.5 w-3.5" />
-                                PIN
-                              </button>
-                            )}
-
-                            <button
-                              type="button"
-                              onClick={() => handleCopyWhatsApp(inv)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-300 hover:bg-slate-700"
-                              title="WhatsApp/SMS মেসেজ কপি"
-                            >
-                              {copiedId === inv.id ? (
-                                <Check className="h-3.5 w-3.5" />
-                              ) : (
-                                <MessageSquare className="h-3.5 w-3.5" />
-                              )}
-                              {copiedId === inv.id ? 'Copied' : 'Msg'}
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {/* TAB 2: Add New Lead / Offline Entry */}
-        {mainTab === 'add' && (
-          <div className="space-y-6">
-            <AddLeadForm onAdded={loadAll} />
-            {isSuper && <OfflineEntryForm onSuccess={loadAll} />}
-          </div>
-        )}
-
-        {/* TAB 3: Daily Progress & Admin Report (Super Admin Only) */}
-        {mainTab === 'reports' && isSuper && (
-          <ReportsPanel
-            onFilterByAdmin={(adminId) => {
-              setSourceFilter('admin');
-              setAddedByFilter(String(adminId));
-              setMainTab('list');
-            }}
-          />
-        )}
-
-        {/* TAB 4: Team Management (Super Admin Only) */}
-        {mainTab === 'team' && isSuper && <TeamManagementPanel onTeamChanged={loadAll} />}
-
-        {/* TAB 4: Settings & Audit Logs (Super Admin Only) */}
-        {mainTab === 'settings' && isSuper && (
-          <div className="space-y-6">
-            <SettingsPanel onUpdated={loadAll} />
-
-            <div className="rounded-3xl border border-slate-800 bg-slate-900 p-6">
-              <h3 className="text-base font-bold text-white mb-4">সাম্প্রতিক অডিট লগ</h3>
-              <div className="space-y-2 text-xs">
-                {recentLogs.map((log) => (
-                  <div
-                    key={log.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/60 px-3.5 py-2.5"
-                  >
-                    <div>
-                      <span className="font-mono font-bold text-indigo-300">{log.action}</span>
-                      <span className="ml-2 text-slate-400">
-                        by {log.admin_name || 'Website/System'}
-                        {log.target_investor_id ? ` • Record #${log.target_investor_id}` : ''}
+              {/* Normal Admin 4 Modern Metric Cards */}
+              {!isSuper && myStats && summary && (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-slate-500">আজকের টার্গেট</span>
+                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+                        <TrendingUp className="h-4 w-4" />
                       </span>
                     </div>
-                    <span className="font-mono text-[11px] text-slate-500">{log.timestamp}</span>
+                    <p className="mt-3 font-mono text-2xl font-bold text-slate-900">
+                      {myStats.today_added ?? 0}{' '}
+                      <span className="text-sm text-slate-400">/ {myStats.daily_target ?? 10}+</span>
+                    </p>
+                    <p className="mt-2 text-[11px] text-slate-500">
+                      আজ কল/নোট: {myStats.today_notes ?? 0} বার
+                    </p>
                   </div>
-                ))}
+
+                  <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-slate-500">আমার মোট এন্ট্রি</span>
+                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
+                        <Users className="h-4 w-4" />
+                      </span>
+                    </div>
+                    <p className="mt-3 font-mono text-2xl font-bold text-slate-900">
+                      {myStats.total_added} জন
+                    </p>
+                    <p className="mt-2 text-[11px] text-slate-500">
+                      অপেক্ষমাণ (Lead): {myStats.lead_count} জন
+                    </p>
+                  </div>
+
+                  <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-slate-500">আমার কনফার্মড</span>
+                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                        <CheckCircle2 className="h-4 w-4" />
+                      </span>
+                    </div>
+                    <p className="mt-3 font-mono text-2xl font-bold text-emerald-700">
+                      {myStats.approved_count} জন
+                    </p>
+                    <p className="mt-2 text-[11px] text-slate-500">
+                      বাকি স্লট: {summary.available_slots}/{summary.total_slots}
+                    </p>
+                  </div>
+
+                  <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] flex flex-col justify-between">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-slate-500">আমার কল-ব্যাক</span>
+                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+                        <CalendarClock className="h-4 w-4" />
+                      </span>
+                    </div>
+                    <div className="mt-3 flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setCallbackFilter(callbackFilter === 'overdue' ? 'all' : 'overdue')}
+                        className={`rounded-xl px-2.5 py-1.5 text-xs font-bold ${
+                          callbackFilter === 'overdue'
+                            ? 'bg-rose-600 text-white'
+                            : 'bg-rose-50 text-rose-700'
+                        }`}
+                      >
+                        Overdue ({callbackCounts.overdue})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCallbackFilter(callbackFilter === 'today' ? 'all' : 'today')}
+                        className={`rounded-xl px-2.5 py-1.5 text-xs font-bold ${
+                          callbackFilter === 'today'
+                            ? 'bg-amber-600 text-white'
+                            : 'bg-amber-50 text-amber-800'
+                        }`}
+                      >
+                        আজ ({callbackCounts.today})
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Unified Modern SaaS Data Table Card (Toolbar + Data together) */}
+              <div className="rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+                {/* Integrated Card Toolbar */}
+                <div className="border-b border-slate-200/80 p-4 sm:px-5 space-y-3.5">
+                  <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                    {/* Segmented Status Tabs */}
+                    <div className="flex items-center gap-1 overflow-x-auto rounded-xl bg-slate-100/90 p-1">
+                      {STATUS_TABS.map((st) => (
+                        <button
+                          key={st.key}
+                          type="button"
+                          onClick={() => setStatusFilter(st.key)}
+                          className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
+                            statusFilter === st.key
+                              ? 'bg-white text-slate-900 shadow-sm'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          {st.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <div className="relative flex-1 sm:w-80">
+                        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                        <input
+                          type="text"
+                          value={searchInput}
+                          onChange={(e) => setSearchInput(e.target.value)}
+                          placeholder="নাম, মোবাইল, ঠিকানা বা SSM..."
+                          className="w-full min-h-[40px] rounded-xl border border-slate-200 bg-slate-50/70 pl-9 pr-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:bg-white focus:outline-none"
+                        />
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setShowMobileFilters((v) => !v)}
+                        className="inline-flex md:hidden min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-sm"
+                      >
+                        <Filter className="h-3.5 w-3.5 text-indigo-600" />
+                        <span>ফিল্টার{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
+                        {showMobileFilters ? (
+                          <ChevronUp className="h-3.5 w-3.5" />
+                        ) : (
+                          <ChevronDown className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div
+                    className={`${
+                      showMobileFilters ? 'flex' : 'hidden md:flex'
+                    } flex-wrap items-center gap-2 pt-0.5 text-xs`}
+                  >
+                    {isSuper && (
+                      <FilterSelect
+                        icon={Globe}
+                        value={sourceSelectValue}
+                        onChange={handleSourceSelectChange}
+                        isActive={sourceSelectValue !== 'all'}
+                        options={[
+                          { value: 'all', label: 'সোর্স: সব' },
+                          { value: 'website', label: 'নিজে থেকে (Website)' },
+                          ...teamStats.map((m) => ({
+                            value: `admin:${m.id}`,
+                            label: `অ্যাডমিন: ${m.name} (${m.total_added})`,
+                          })),
+                        ]}
+                      />
+                    )}
+
+                    <FilterSelect
+                      icon={Calendar}
+                      value={datePreset}
+                      onChange={setDatePreset}
+                      isActive={datePreset !== 'all'}
+                      options={[
+                        { value: 'all', label: 'তারিখ: সব সময়' },
+                        { value: 'today', label: 'আজ (Today)' },
+                        { value: '7d', label: 'গত ৭ দিন' },
+                        { value: 'month', label: 'এই মাস' },
+                        { value: 'custom', label: 'কাস্টম তারিখ' },
+                      ]}
+                    />
+
+                    {datePreset !== 'all' && (
+                      <FilterSelect
+                        icon={Calendar}
+                        value={dateField}
+                        onChange={setDateField}
+                        isActive={dateField !== 'created'}
+                        options={[
+                          { value: 'created', label: 'যোগ হওয়ার তারিখ' },
+                          { value: 'approved', label: 'কনফার্ম তারিখ' },
+                        ]}
+                      />
+                    )}
+
+                    {datePreset === 'custom' && (
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="date"
+                          value={dateFrom}
+                          onChange={(e) => setDateFrom(e.target.value)}
+                          className="min-h-[40px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-900"
+                        />
+                        <span className="text-slate-400">–</span>
+                        <input
+                          type="date"
+                          value={dateTo}
+                          onChange={(e) => setDateTo(e.target.value)}
+                          className="min-h-[40px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-900"
+                        />
+                      </div>
+                    )}
+
+                    <FilterSelect
+                      icon={CalendarClock}
+                      value={callbackFilter}
+                      onChange={setCallbackFilter}
+                      isActive={callbackFilter !== 'all'}
+                      options={[
+                        { value: 'all', label: 'কল ব্যাক: সব' },
+                        { value: 'overdue', label: `Overdue (${callbackCounts.overdue})` },
+                        { value: 'today', label: `আজকের কল (${callbackCounts.today})` },
+                        { value: 'scheduled', label: `সব শিডিউল (${callbackCounts.scheduled})` },
+                        ...(isSuper
+                          ? [{ value: 'website_pending', label: `Website কল (${callbackCounts.website_scheduled})` }]
+                          : []),
+                      ]}
+                    />
+
+                    <FilterSelect
+                      icon={MessageSquare}
+                      value={followupFilter}
+                      onChange={setFollowupFilter}
+                      isActive={followupFilter !== 'all'}
+                      options={[
+                        { value: 'all', label: 'ফলো-আপ: সব' },
+                        { value: 'untouched', label: 'এখনো কথা হয়নি' },
+                        { value: 'contacted', label: 'নোট / কথা হয়েছে' },
+                        { value: 'face_to_face', label: 'সরাসরি সাক্ষাৎ' },
+                        { value: 'call', label: 'ফোন কল হয়েছে' },
+                      ]}
+                    />
+
+                    <FilterSelect
+                      icon={ArrowUpDown}
+                      value={sortBy}
+                      onChange={setSortBy}
+                      isActive={sortBy !== 'default'}
+                      options={[
+                        { value: 'default', label: 'সর্ট: Lead আগে' },
+                        { value: 'callback_soonest', label: 'আসন্ন কল ব্যাক আগে' },
+                        { value: 'last_contacted', label: 'সর্বশেষ যোগাযোগ আগে' },
+                        { value: 'newest', label: 'নতুন লিড আগে' },
+                        { value: 'oldest', label: 'পুরোনো লিড আগে' },
+                      ]}
+                    />
+
+                    {hasSecondaryFilters && (
+                      <button
+                        type="button"
+                        onClick={resetAllFilters}
+                        className="ml-auto rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                      >
+                        রিসেট
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Mobile Card List (< lg) */}
+                <div className="divide-y divide-slate-100 lg:hidden">
+                  {investors.length === 0 ? (
+                    <div className="p-10 text-center text-sm text-slate-500">
+                      কোনো তথ্য পাওয়া যায়নি।
+                    </div>
+                  ) : (
+                    investors.map((inv) => {
+                      const sm = STATUS_META[inv.status] || STATUS_META.lead;
+                      return (
+                        <div key={inv.id} className="p-4 space-y-3">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-start gap-3">
+                              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-100 text-sm font-bold text-slate-700">
+                                {getInitials(inv.full_name)}
+                              </div>
+                              <div>
+                                <p className="text-sm font-bold text-slate-900">{inv.full_name}</p>
+                                <p className="text-xs text-slate-500">{inv.address}</p>
+                                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                                  <span
+                                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${sm.pill}`}
+                                  >
+                                    <span className={`h-1.5 w-1.5 rounded-full ${sm.dot}`} />
+                                    {sm.label}
+                                  </span>
+                                  {inv.slot_code && (
+                                    <span className="rounded-md bg-slate-900 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-300">
+                                      {inv.slot_code}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="text-right shrink-0">
+                              {inv.source === 'website' ? (
+                                <span className="inline-flex items-center gap-1 rounded-md bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700">
+                                  Website
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+                                  {inv.added_by_name || 'Admin'}
+                                </span>
+                              )}
+                              <p className="mt-1 font-mono text-[10px] text-slate-400">
+                                {inv.created_at}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="rounded-xl bg-slate-50/90 px-3.5 py-2.5 text-xs space-y-1">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <a
+                                href={`tel:${inv.phone}`}
+                                className="font-mono text-sm font-bold text-slate-900 hover:underline"
+                              >
+                                {inv.phone}
+                              </a>
+                              {inv.transaction_id ? (
+                                <span className="font-mono text-xs font-semibold text-emerald-700">
+                                  {inv.payment_method?.toUpperCase()} • {inv.transaction_id}
+                                </span>
+                              ) : (
+                                <span className="text-xs text-slate-400">পেমেন্ট বাকি</span>
+                              )}
+                            </div>
+
+                            {inv.lead_note && (
+                              <p className="text-xs text-amber-800">নোট: {inv.lead_note}</p>
+                            )}
+                            {inv.last_note_preview && (
+                              <p className="text-xs text-indigo-700">
+                                সর্বশেষ লগ: {inv.last_note_preview}
+                              </p>
+                            )}
+                            {inv.callback_status === 'scheduled' &&
+                              inv.callback_at &&
+                              inv.status !== 'approved' &&
+                              inv.status !== 'rejected' && (
+                                <div className="pt-1 flex flex-wrap items-center gap-1.5">
+                                  <span
+                                    className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-bold font-mono ${
+                                      inv.is_callback_overdue
+                                        ? 'bg-rose-100 text-rose-800'
+                                        : 'bg-amber-100 text-amber-800'
+                                    }`}
+                                  >
+                                    <CalendarClock className="h-3 w-3" />
+                                    {inv.is_callback_overdue ? 'Overdue: ' : 'Call: '}
+                                    {inv.callback_at.slice(0, 16)}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={busyId === inv.id}
+                                    onClick={() => handleQuickCallbackDone(inv)}
+                                    className="inline-flex items-center gap-0.5 rounded-md bg-emerald-600 px-2 py-0.5 text-[11px] font-bold text-white"
+                                  >
+                                    <CheckCheck className="h-3 w-3" />
+                                    Done
+                                  </button>
+                                </div>
+                              )}
+                          </div>
+
+                          <div className="flex flex-wrap gap-1.5">
+                            {renderInvestorActions(inv, true)}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                {/* Desktop Modern Table View (lg+) */}
+                <div className="hidden lg:block overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead>
+                      <tr className="border-b border-slate-200/80 bg-slate-50/70 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                        <th className="py-3.5 px-5">ইনভেস্টর / লিড</th>
+                        <th className="py-3.5 px-4">স্ট্যাটাস ও স্লট</th>
+                        <th className="py-3.5 px-4">সোর্স</th>
+                        <th className="py-3.5 px-4">পেমেন্ট ও নোট</th>
+                        <th className="py-3.5 px-5 text-right">অ্যাকশন</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {investors.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="p-12 text-center text-sm text-slate-500">
+                            কোনো তথ্য পাওয়া যায়নি।
+                          </td>
+                        </tr>
+                      ) : (
+                        investors.map((inv) => {
+                          const sm = STATUS_META[inv.status] || STATUS_META.lead;
+                          return (
+                            <tr key={inv.id} className="transition-colors hover:bg-slate-50/80">
+                              <td className="py-4 px-5 align-top">
+                                <div className="flex items-start gap-3">
+                                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-bold text-slate-700 ring-1 ring-slate-200/80">
+                                    {getInitials(inv.full_name)}
+                                  </div>
+                                  <div>
+                                    <p className="font-bold text-slate-900">{inv.full_name}</p>
+                                    <a
+                                      href={`tel:${inv.phone}`}
+                                      className="inline-block font-mono text-xs font-semibold text-slate-600 hover:text-indigo-700"
+                                    >
+                                      {inv.phone}
+                                    </a>
+                                    <p className="text-xs text-slate-500 mt-0.5">{inv.address}</p>
+                                  </div>
+                                </div>
+                              </td>
+
+                              <td className="py-4 px-4 align-top">
+                                <span
+                                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${sm.pill}`}
+                                >
+                                  <span className={`h-1.5 w-1.5 rounded-full ${sm.dot}`} />
+                                  {sm.label}
+                                </span>
+                                {inv.slot_code && (
+                                  <div className="mt-1.5">
+                                    <span className="inline-block rounded-md bg-slate-900 px-2 py-0.5 font-mono text-xs font-bold text-amber-300">
+                                      {inv.slot_code}
+                                    </span>
+                                  </div>
+                                )}
+                              </td>
+
+                              <td className="py-4 px-4 align-top">
+                                {inv.source === 'website' ? (
+                                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-700">
+                                    <Globe className="h-3.5 w-3.5" />
+                                    Website
+                                  </span>
+                                ) : (
+                                  <div>
+                                    <span className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700">
+                                      <UserCheck className="h-3.5 w-3.5" />
+                                      {inv.added_by_name || 'Admin'}
+                                    </span>
+                                    {inv.added_by_designation && (
+                                      <p className="mt-1 text-[11px] text-slate-500">
+                                        {inv.added_by_designation}
+                                      </p>
+                                    )}
+                                  </div>
+                                )}
+                                <p className="mt-1.5 font-mono text-[11px] text-slate-400">
+                                  {inv.created_at}
+                                </p>
+                              </td>
+
+                              <td className="py-4 px-4 align-top text-xs">
+                                {inv.transaction_id ? (
+                                  <>
+                                    <p className="uppercase font-semibold text-slate-700">
+                                      {inv.payment_method}
+                                    </p>
+                                    <p className="font-mono font-semibold text-emerald-700 mt-0.5">
+                                      {inv.transaction_id}
+                                    </p>
+                                  </>
+                                ) : (
+                                  <span className="text-slate-400">পেমেন্ট বাকি</span>
+                                )}
+                                {inv.lead_note && (
+                                  <p className="mt-1 text-amber-800 max-w-xs">
+                                    নোট: {inv.lead_note}
+                                  </p>
+                                )}
+                                {inv.last_note_preview && (
+                                  <p className="mt-1 text-indigo-700 max-w-xs">
+                                    সর্বশেষ লগ: {inv.last_note_preview}
+                                  </p>
+                                )}
+                                {inv.callback_status === 'scheduled' &&
+                                  inv.callback_at &&
+                                  inv.status !== 'approved' &&
+                                  inv.status !== 'rejected' && (
+                                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                                      <span
+                                        className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-bold font-mono ${
+                                          inv.is_callback_overdue
+                                            ? 'bg-rose-100 text-rose-800'
+                                            : 'bg-amber-100 text-amber-800'
+                                        }`}
+                                      >
+                                        <CalendarClock className="h-3 w-3" />
+                                        {inv.is_callback_overdue ? 'Overdue: ' : 'Call: '}
+                                        {inv.callback_at.slice(0, 16)}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        disabled={busyId === inv.id}
+                                        onClick={() => handleQuickCallbackDone(inv)}
+                                        className="inline-flex items-center gap-0.5 rounded-md bg-emerald-600 px-2 py-0.5 text-[11px] font-bold text-white hover:bg-emerald-700"
+                                      >
+                                        <CheckCheck className="h-3 w-3" />
+                                        Done
+                                      </button>
+                                    </div>
+                                  )}
+                              </td>
+
+                              <td className="py-4 px-5 align-top text-right">
+                                <div className="flex flex-wrap justify-end gap-1.5">
+                                  {renderInvestorActions(inv, false)}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
-          </div>
-        )}
-      </main>
+          )}
+
+          {/* TAB 2: Add New Lead / Offline Entry */}
+          {mainTab === 'add' && (
+            <div className="space-y-6">
+              <AddLeadForm onAdded={loadAll} />
+              {isSuper && <OfflineEntryForm onSuccess={loadAll} />}
+            </div>
+          )}
+
+          {/* TAB 3: Daily Progress & Admin Report */}
+          {mainTab === 'reports' && isSuper && (
+            <ReportsPanel
+              onFilterByAdmin={(adminId) => {
+                setSourceFilter('admin');
+                setAddedByFilter(String(adminId));
+                setMainTab('list');
+              }}
+            />
+          )}
+
+          {/* TAB 4: Team Management */}
+          {mainTab === 'team' && isSuper && <TeamManagementPanel onTeamChanged={loadAll} />}
+
+          {/* TAB 5: Settings & Audit Logs */}
+          {mainTab === 'settings' && isSuper && (
+            <div className="space-y-6">
+              <SettingsPanel onUpdated={loadAll} />
+
+              <div className="rounded-2xl border border-slate-200/90 bg-white p-5 sm:p-6 shadow-sm">
+                <h3 className="text-base font-bold text-slate-900 mb-4">সাম্প্রতিক অডিট লগ</h3>
+                <div className="space-y-2 text-xs">
+                  {recentLogs.map((log) => (
+                    <div
+                      key={log.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50 px-3.5 py-2.5"
+                    >
+                      <div>
+                        <span className="font-mono font-bold text-indigo-700">{log.action}</span>
+                        <span className="ml-2 text-slate-600">
+                          by {log.admin_name || 'Website/System'}
+                          {log.target_investor_id ? ` • Record #${log.target_investor_id}` : ''}
+                        </span>
+                      </div>
+                      <span className="font-mono text-[11px] text-slate-400">{log.timestamp}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+        </main>
+      </div>
+
+      {/* Mobile Bottom Navigation Dock */}
+      <nav className="fixed bottom-0 inset-x-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur-xl md:hidden">
+        <div
+          className="grid"
+          style={{ gridTemplateColumns: `repeat(${navTabs.length}, minmax(0, 1fr))` }}
+        >
+          {navTabs.map((t) => {
+            const Icon = t.icon;
+            const active = mainTab === t.key;
+            return (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setMainTab(t.key)}
+                className={`flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-bold transition-colors ${
+                  active ? 'text-slate-900' : 'text-slate-400 hover:text-slate-700'
+                }`}
+              >
+                <span
+                  className={`flex h-7 w-11 items-center justify-center rounded-full transition-colors ${
+                    active ? 'bg-slate-900 text-amber-300' : ''
+                  }`}
+                >
+                  <Icon className="h-4 w-4" />
+                </span>
+                <span className="truncate">{t.shortLabel}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
 
       {/* Modals */}
       {viewerInvestor && (
@@ -1244,46 +1551,46 @@ export default function AdminDashboardPage() {
       )}
 
       {rejectTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 p-0 sm:p-4 backdrop-blur-sm">
           <form
             onSubmit={handleRejectSubmit}
-            className="w-full max-w-md rounded-3xl border border-slate-800 bg-slate-900 p-6 space-y-4"
+            className="w-full max-w-md rounded-t-3xl sm:rounded-3xl border border-slate-200 bg-white p-6 space-y-4 shadow-2xl"
           >
-            <h3 className="text-base font-bold text-white">
+            <h3 className="text-base font-bold text-slate-900">
               আবেদন বাতিল করুন — {rejectTarget.full_name}
             </h3>
             <div>
-              <label className="block text-xs text-slate-400 mb-1">বাতিলের কারণ *</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">বাতিলের কারণ *</label>
               <textarea
                 required
                 rows={3}
                 value={rejectReason}
                 onChange={(e) => setRejectReason(e.target.value)}
                 placeholder="যেমন: আগ্রহী নন বা ভুল তথ্য"
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-sm text-white"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none"
               />
             </div>
             <div>
-              <label className="block text-xs text-slate-400 mb-1">রিফান্ড নোট (ঐচ্ছিক)</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">রিফান্ড নোট (ঐচ্ছিক)</label>
               <input
                 type="text"
                 value={refundNote}
                 onChange={(e) => setRefundNote(e.target.value)}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+                className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none"
               />
             </div>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setRejectTarget(null)}
-                className="rounded-xl border border-slate-700 px-4 py-2 text-xs font-semibold text-slate-300"
+                className="min-h-[40px] rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
                 বাতিল
               </button>
               <button
                 type="submit"
                 disabled={busyId === rejectTarget.id}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-500"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700"
               >
                 {busyId === rejectTarget.id && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 নিশ্চিত Reject করুন
@@ -1294,39 +1601,39 @@ export default function AdminDashboardPage() {
       )}
 
       {lateTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4">
-          <div className="w-full max-w-md rounded-3xl border border-slate-800 bg-slate-900 p-6 space-y-4">
-            <h3 className="text-base font-bold text-white">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 p-0 sm:p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-t-3xl sm:rounded-3xl border border-slate-200 bg-white p-6 space-y-4 shadow-2xl">
+            <h3 className="text-base font-bold text-slate-900">
               Late Verification — {lateTarget.full_name}
             </h3>
             <div>
-              <label className="block text-xs text-slate-400 mb-1">রিফান্ড নোট</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">রিফান্ড নোট</label>
               <input
                 type="text"
                 value={lateRefundNote}
                 onChange={(e) => setLateRefundNote(e.target.value)}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+                className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none"
               />
             </div>
             <div className="flex flex-wrap justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setLateTarget(null)}
-                className="rounded-xl border border-slate-700 px-3.5 py-2 text-xs font-semibold text-slate-300"
+                className="min-h-[40px] rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
                 বন্ধ করুন
               </button>
               <button
                 type="button"
                 onClick={() => handleLateAction('mark_refund_required')}
-                className="rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-500"
+                className="min-h-[40px] rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-700"
               >
                 Refund Required
               </button>
               <button
                 type="button"
                 onClick={() => handleLateAction('reopen_approve')}
-                className="rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
+                className="min-h-[40px] rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
               >
                 Re-open &amp; Approve
               </button>
@@ -1336,14 +1643,14 @@ export default function AdminDashboardPage() {
       )}
 
       {pinModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4">
-          <div className="w-full max-w-sm rounded-3xl border border-indigo-500/30 bg-slate-900 p-6 text-center space-y-4">
-            <KeyRound className="mx-auto h-8 w-8 text-indigo-400" />
-            <h3 className="text-base font-bold text-white">ওয়ান-টাইম রিসেট পিন</h3>
-            <p className="text-xs text-slate-400">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 p-0 sm:p-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-t-3xl sm:rounded-3xl border border-slate-200 bg-white p-6 text-center space-y-4 shadow-2xl">
+            <KeyRound className="mx-auto h-8 w-8 text-indigo-600" />
+            <h3 className="text-base font-bold text-slate-900">ওয়ান-টাইম রিসেট পিন</h3>
+            <p className="text-xs text-slate-500">
               {pinModal.investor_name} ({pinModal.investor_phone}) — ৩০ মিনিট বৈধ:
             </p>
-            <div className="rounded-2xl bg-slate-950 border border-slate-800 py-3 font-mono text-3xl font-extrabold tracking-widest text-emerald-400">
+            <div className="rounded-2xl bg-slate-50 border border-slate-200 py-3 font-mono text-3xl font-extrabold tracking-widest text-emerald-700">
               {pinModal.pin}
             </div>
             <div className="flex justify-center gap-2">
@@ -1354,7 +1661,7 @@ export default function AdminDashboardPage() {
                     `Sunamshop.com রিসেট পিন: ${pinModal.pin} (৩০ মিনিট বৈধ)।`
                   );
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
               >
                 <Copy className="h-3.5 w-3.5" />
                 মেসেজ কপি করুন
@@ -1362,7 +1669,7 @@ export default function AdminDashboardPage() {
               <button
                 type="button"
                 onClick={() => setPinModal(null)}
-                className="rounded-xl border border-slate-700 px-4 py-2 text-xs font-semibold text-slate-300"
+                className="min-h-[40px] rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
                 বন্ধ করুন
               </button>

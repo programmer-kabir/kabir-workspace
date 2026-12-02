@@ -46,23 +46,23 @@ export default function VerifyPage() {
   }, [code, hash]);
 
   return (
-    <div className="min-h-screen bg-canvas flex flex-col justify-center px-4 py-10">
+    <div className="min-h-screen bg-white flex flex-col justify-center px-4 py-10 text-slate-900">
       <div className="mx-auto w-full max-w-md">
         <Link
           to="/"
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#4B5E58] hover:text-emerald-800 mb-4"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 mb-4"
         >
           <ArrowLeft className="h-4 w-4" />
           Sunamshop.com হোমপেজ
         </Link>
 
-        <div className="overflow-hidden rounded-3xl border border-[#DFDBD0] bg-white shadow-lg">
-          <div className="bg-obsidian px-6 py-4 text-white border-b border-brass/40 flex items-center justify-between">
+        <div className="overflow-hidden rounded-[2rem] border border-slate-200 bg-white shadow-[0_24px_60px_-15px_rgba(15,23,42,0.12)]">
+          <div className="bg-slate-900 px-6 py-4 text-white border-b border-brass/40 flex items-center justify-between">
             <div>
               <p className="font-mono text-xs font-bold tracking-wider">SUNAMSHOP.COM</p>
-              <p className="text-[11px] text-brass-light">QR Membership Verification</p>
+              <p className="text-[11px] text-brass-light">QR Membership Verification • Powered by Supplylink</p>
             </div>
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-obsidian-soft border border-brass/40 font-serif font-bold text-brass-light">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-800 border border-brass/40 font-serif font-bold text-brass-light">
               S
             </div>
           </div>
@@ -84,7 +84,7 @@ export default function VerifyPage() {
                   {member.full_name}
                 </h1>
                 <p className="mt-1 text-xs text-[#4B5E58]">
-                  সাপ্লাইলিংক বাংলাদেশ লিমিটেড — অনুমোদিত ফাউন্ডার সদস্য
+                  Powered by Supplylink Bangladesh Ltd. — অনুমোদিত ফাউন্ডার সদস্য
                 </p>
 
                 <dl className="mt-6 divide-y divide-[#ECE9E0] text-sm">

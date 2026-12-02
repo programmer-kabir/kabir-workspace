@@ -1,3 +1,11 @@
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+
+export function apiUrl(path) {
+  if (!path) return API_BASE;
+  if (/^https?:\/\//i.test(path)) return path;
+  return `${API_BASE}${path.startsWith('/') ? path : `/${path}`}`;
+}
+
 let cachedCsrfToken = '';
 
 export function setCsrfToken(token) {
@@ -8,7 +16,7 @@ export function setCsrfToken(token) {
 
 export async function ensureCsrfToken() {
   if (cachedCsrfToken) return cachedCsrfToken;
-  const res = await fetch('/api/csrf.php', {
+  const res = await fetch(apiUrl('/api/csrf.php'), {
     method: 'GET',
     credentials: 'include',
   });
@@ -30,7 +38,7 @@ export async function apiFetch(url, options = {}) {
     }
   }
 
-  const res = await fetch(url, {
+  const res = await fetch(apiUrl(url), {
     ...options,
     method,
     headers,
