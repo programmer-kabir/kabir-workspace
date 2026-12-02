@@ -40,6 +40,16 @@ export interface RiggedSvgData {
 
 export interface AiDirectorResult {
   success: boolean;
+  detectedTitle?: string;
+  detectedNiche?: string;
+  motionConcept?: string;
+  primaryColorHex?: string;
+  secondaryColorHex?: string;
+  layerRoles?: Array<{ id: string; role: 'primary' | 'cutout' }>;
+  customCss?: string;
+  shutterstockTitle?: string;
+  shutterstockKeywords?: string[];
+  recommendedPreset?: string;
   shutterstock_title?: string;
   keywords?: string[];
   recommended_preset?: string;
@@ -382,6 +392,7 @@ class StudioApiService implements PyWebViewAPI {
     fps?: number;
     name_hint?: string;
     model?: string;
+    speed?: number;
   }): Promise<IconFactoryScriptResult> {
     try {
       return await safeJsonFetch<IconFactoryScriptResult>(`${API_BASE}/icon-factory/generate-script`, {

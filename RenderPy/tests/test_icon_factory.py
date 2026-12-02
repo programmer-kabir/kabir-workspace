@@ -78,12 +78,32 @@ def test_generate_microstock_animation_code(preset, backdrop):
     exec(code, namespace)
     render = namespace["render"]
 
-    # Test at start (t=0.0), middle (t=0.5), and loop wrap (t=1.0)
-    for t in [0.0, 0.5, 1.0]:
+    # Test across full 5-second cycle (0.0 .. 4.9s)
+    for t in [0.0, 0.5, 1.0, 2.5, 4.9]:
         surface = render(t)
         assert isinstance(surface, cairo.ImageSurface)
         assert surface.get_width() == 320
         assert surface.get_height() == 180
+
+
+def test_tight_viewbox_and_ai_custom_css():
+    """Wide canvas SVG gets tightly cropped viewBox and fallback customCss."""
+    wide_svg = """<svg viewBox="0 0 1366 768" xmlns="http://www.w3.org/2000/svg">
+      <style>.st0{fill:#FFFFFF;}</style>
+      <rect x="500" y="200" width="200" height="200" fill="#0f766e"/>
+      <circle class="st0" cx="600" cy="300" r="50"/>
+    </svg>"""
+    rigged = rig_svg_document(wide_svg)
+    assert rigged["success"] is True
+    assert rigged["primary_layer_count"] == 1
+    assert rigged["cutout_layer_count"] == 1
+    assert rigged["tight_viewBox"][2] < 300.0
+    assert rigged["tight_viewBox"][3] < 300.0
+
+    ai_res = ai_direct_icon(wide_svg, name_hint="Wide Test Icon", api_key="")
+    assert ai_res["success"] is True
+    assert "#rig-layer-0" in ai_res["customCss"]
+    assert len(ai_res["layerRoles"]) == 2
 
 
 def test_build_icon_animation_package():

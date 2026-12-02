@@ -279,6 +279,7 @@ def icon_factory_generate_script():
     fps = int(data.get("fps", 30))
     name_hint = str(data.get("name_hint", "icon_anim")).strip()
     model = data.get("model")
+    speed = float(data.get("speed", 1.0))
 
     return build_icon_animation_package(
         svg_text=svg_content,
@@ -292,6 +293,7 @@ def icon_factory_generate_script():
         fps=fps,
         name_hint=name_hint,
         model=model,
+        speed=speed,
     )
 
 

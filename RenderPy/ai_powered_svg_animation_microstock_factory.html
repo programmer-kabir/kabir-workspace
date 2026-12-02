@@ -1,0 +1,1306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI-Powered SVG Animation &amp; Microstock Factory</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+    }
+    .checkerboard {
+      background-color: #f8fafc;
+      background-image:
+        linear-gradient(45deg, #e2e8f0 25%, transparent 25%),
+        linear-gradient(-45deg, #e2e8f0 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #e2e8f0 75%),
+        linear-gradient(-45deg, transparent 75%, #e2e8f0 75%);
+      background-size: 20px 20px;
+      background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col">
+
+  <!-- Top Navigation Header -->
+  <header class="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30">
+    <div class="flex items-center gap-3">
+      <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-teal-600 text-white flex items-center justify-center shadow-sm shrink-0">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+        </svg>
+      </div>
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="text-base sm:text-lg font-bold text-slate-900 leading-tight">AI SVG Animation Factory</h1>
+          <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-indigo-100 text-indigo-800">Gemini AI Auto-Choreography</span>
+        </div>
+        <p class="text-xs text-slate-500">Drop or paste any SVG &bull; AI writes custom motion keyframes, colors &amp; Shutterstock SEO</p>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+      <button id="btn-ai-animate" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white bg-gradient-to-r from-indigo-600 via-purple-600 to-teal-600 rounded-xl hover:opacity-95 active:scale-[0.99] transition shadow-sm">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z" />
+        </svg>
+        <span id="ai-btn-text">AI Magic Animate</span>
+      </button>
+
+      <label class="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-semibold text-teal-700 bg-teal-50 border border-teal-200 rounded-xl hover:bg-teal-100 cursor-pointer transition">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+        </svg>
+        <span>Upload SVGs</span>
+        <input id="svg-file-input" type="file" accept=".svg,image/svg+xml" multiple class="hidden" />
+      </label>
+
+      <button id="btn-paste-modal" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 transition">
+        <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
+        </svg>
+        <span>Paste SVG</span>
+      </button>
+
+      <button id="btn-render-video" type="button" class="inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800 active:scale-[0.99] transition shadow-sm">
+        <svg class="w-4 h-4 text-rose-400" fill="currentColor" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="6" />
+        </svg>
+        <span id="render-btn-text">Export Stock Video</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+    <!-- Left Sidebar: Batch Queue & AI Director (3 cols) -->
+    <section class="lg:col-span-3 flex flex-col gap-5">
+      <!-- Dropzone & Queue -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500">Batch Icon Queue</h2>
+          <label class="flex items-center gap-1.5 text-[11px] font-medium text-indigo-600 cursor-pointer">
+            <input id="toggle-auto-ai" type="checkbox" checked class="rounded text-indigo-600 focus:ring-indigo-500" />
+            <span>Auto-AI</span>
+          </label>
+        </div>
+
+        <div id="drop-zone" class="border-2 border-dashed border-slate-200 hover:border-teal-500 rounded-xl p-3 text-center transition cursor-pointer mb-3 bg-slate-50/50">
+          <p class="text-xs font-medium text-slate-600">Drag &amp; drop <span class="text-teal-600 font-semibold">.svg</span> files here</p>
+          <p class="text-[11px] text-slate-400 mt-0.5">Auto-rigs layers &amp; triggers AI motion</p>
+        </div>
+
+        <div id="batch-queue-list" class="space-y-2 max-h-60 overflow-y-auto pr-1"></div>
+      </div>
+
+      <!-- AI Motion Director Prompt -->
+      <div class="bg-white rounded-2xl border border-indigo-200 p-4 shadow-sm bg-gradient-to-b from-indigo-50/40 to-white">
+        <div class="flex items-center gap-1.5 mb-2">
+          <span class="w-2 h-2 rounded-full bg-indigo-600"></span>
+          <h2 class="text-xs font-bold uppercase tracking-wider text-indigo-900">AI Motion Director</h2>
+        </div>
+        <p id="ai-concept-summary" class="text-xs text-slate-600 mb-3 leading-relaxed">
+          Analyzing icon geometry to engineer commercial motion...
+        </p>
+        <div class="space-y-2">
+          <input id="ai-style-prompt" type="text" placeholder="Optional vibe (e.g. playful paw step, sleek SaaS)..." class="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          <button id="btn-ai-restyle" type="button" class="w-full py-2 px-3 text-xs font-semibold text-indigo-700 bg-indigo-100 hover:bg-indigo-200 rounded-xl transition">
+            Re-Generate AI Motion
+          </button>
+        </div>
+      </div>
+
+      <!-- Quick Colors & Canvas Backdrop -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-4">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500">Commercial Palette</h2>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-[11px] font-medium text-slate-500 mb-1">Primary Fill</label>
+            <div class="flex items-center gap-2 border border-slate-200 rounded-xl p-1.5 bg-slate-50">
+              <input id="color-primary" type="color" value="#0f766e" class="w-7 h-7 rounded-lg cursor-pointer border-0 bg-transparent" />
+              <span id="primary-hex-label" class="text-xs font-mono text-slate-700">#0F766E</span>
+            </div>
+          </div>
+          <div>
+            <label class="block text-[11px] font-medium text-slate-500 mb-1">Cutout / Accent</label>
+            <div class="flex items-center gap-2 border border-slate-200 rounded-xl p-1.5 bg-slate-50">
+              <input id="color-secondary" type="color" value="#ffffff" class="w-7 h-7 rounded-lg cursor-pointer border-0 bg-transparent" />
+              <span id="secondary-hex-label" class="text-xs font-mono text-slate-700">#FFFFFF</span>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-medium text-slate-500 mb-1.5">Stock Footage Backdrop</label>
+          <div class="grid grid-cols-4 gap-1.5">
+            <button type="button" data-bg="white" class="bg-swatch py-1.5 text-xs font-medium rounded-lg border-2 border-teal-600 bg-white text-slate-800">White</button>
+            <button type="button" data-bg="dark" class="bg-swatch py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-slate-900 text-white">Dark</button>
+            <button type="button" data-bg="chroma" class="bg-swatch py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-[#00b140] text-white">Green</button>
+            <button type="button" data-bg="alpha" class="bg-swatch py-1.5 text-xs font-medium rounded-lg border border-slate-200 checkerboard text-slate-800">Alpha</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Center Stage: Live 16:9 Stock Preview & Presets (5 cols) -->
+    <section class="lg:col-span-5 flex flex-col gap-5">
+      <!-- 16:9 Stage Card -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col">
+        <div class="flex items-center justify-between mb-3">
+          <div class="flex items-center gap-2">
+            <span class="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-600">16:9 Stock Stage Preview</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <select id="export-resolution" class="text-xs font-medium bg-slate-100 border border-slate-200 rounded-lg px-2 py-1 text-slate-700 focus:outline-none">
+              <option value="1080p">1920&times;1080 (Full HD)</option>
+              <option value="4k">3840&times;2160 (4K UHD)</option>
+            </select>
+            <button id="btn-replay" type="button" class="text-xs font-medium text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 px-2.5 py-1 rounded-lg transition">
+              Replay
+            </button>
+          </div>
+        </div>
+
+        <!-- Aspect-Video Canvas Container -->
+        <div id="stage-wrapper" class="relative w-full aspect-video rounded-xl border border-slate-200 bg-white flex items-center justify-center overflow-hidden transition-colors">
+          <div id="svg-preview-container" class="w-44 h-44 sm:w-52 sm:h-52 flex items-center justify-center"></div>
+
+          <!-- AI Generating Overlay -->
+          <div id="ai-thinking-overlay" class="hidden absolute inset-0 bg-slate-900/75 backdrop-blur-sm flex flex-col items-center justify-center text-white p-4 text-center z-10">
+            <div class="w-9 h-9 border-4 border-indigo-400 border-t-transparent rounded-full animate-spin mb-2.5"></div>
+            <p class="text-sm font-semibold">Gemini AI Choreography in Progress...</p>
+            <p class="text-xs text-slate-300 mt-0.5">Inspecting paths &amp; engineering seamless keyframes</p>
+          </div>
+
+          <!-- Video Recording Overlay -->
+          <div id="recording-overlay" class="hidden absolute inset-0 bg-slate-900/80 backdrop-blur-sm flex flex-col items-center justify-center text-white p-4 text-center z-20">
+            <div class="w-9 h-9 border-4 border-rose-500 border-t-transparent rounded-full animate-spin mb-2.5"></div>
+            <p class="text-sm font-semibold">Rendering Seamless Stock Loop...</p>
+            <p id="recording-progress-text" class="text-xs text-slate-300 mt-1">Encoding 5-second master clip (0%)</p>
+          </div>
+        </div>
+
+        <!-- Speed & Export Bar -->
+        <div class="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2 flex-1 min-w-[180px]">
+            <span class="text-xs font-medium text-slate-500">Speed</span>
+            <input id="speed-slider" type="range" min="0.5" max="2.5" step="0.1" value="1.0" class="flex-1 accent-teal-600 cursor-pointer" />
+            <span id="speed-label" class="text-xs font-mono font-semibold text-slate-700 w-9 text-right">1.0x</span>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <button id="btn-copy-svg" type="button" class="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition">
+              Copy SVG
+            </button>
+            <button id="btn-download-svg" type="button" class="px-3 py-1.5 text-xs font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-xl transition">
+              Download .SVG
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Motion Presets Grid -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">Motion Choreography Presets</h2>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <button type="button" data-preset="ai-custom" class="preset-card text-left p-3 rounded-xl border-2 border-indigo-600 bg-indigo-50/50 transition">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-indigo-900">AI Bespoke Motion</span>
+              <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-600 text-white">AI</span>
+            </div>
+            <p id="ai-preset-desc" class="text-[11px] text-slate-600 mt-1 line-clamp-2">Tailored per-layer motion engineered by Gemini AI for this specific icon.</p>
+          </button>
+
+          <button type="button" data-preset="stagger-pop" class="preset-card text-left p-3 rounded-xl border border-slate-200 hover:border-slate-300 transition">
+            <div class="text-xs font-bold text-slate-800">Sequential Layer Pop</div>
+            <p class="text-[11px] text-slate-500 mt-1">Primary shape lands first, inner elements pop in sequentially.</p>
+          </button>
+
+          <button type="button" data-preset="heartbeat" class="preset-card text-left p-3 rounded-xl border border-slate-200 hover:border-slate-300 transition">
+            <div class="text-xs font-bold text-slate-800">Heartbeat &amp; Glow Pulse</div>
+            <p class="text-[11px] text-slate-500 mt-1">Double-beat rhythmic pulse ideal for health, medical &amp; UI loaders.</p>
+          </button>
+
+          <button type="button" data-preset="float-tilt" class="preset-card text-left p-3 rounded-xl border border-slate-200 hover:border-slate-300 transition">
+            <div class="text-xs font-bold text-slate-800">Playful Float &amp; Tilt</div>
+            <p class="text-[11px] text-slate-500 mt-1">Gentle levitation with subtle character rock and inner bounce.</p>
+          </button>
+
+          <button type="button" data-preset="stroke-draw" class="preset-card text-left p-3 rounded-xl border border-slate-200 hover:border-slate-300 transition sm:col-span-2">
+            <div class="text-xs font-bold text-slate-800">Vector Stroke Reveal</div>
+            <p class="text-[11px] text-slate-500 mt-1">Self-drawing outline reveal that fills into solid vector shapes.</p>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Column: Shutterstock SEO & Export Guide (4 cols) -->
+    <section class="lg:col-span-4 flex flex-col gap-5">
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500">Shutterstock Contributor SEO</h2>
+          <span class="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">Ready to Paste</span>
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-xs font-semibold text-slate-700">Stock Footage Title</label>
+            <button id="btn-copy-title" type="button" class="text-[11px] font-semibold text-teal-600 hover:text-teal-700">Copy Title</button>
+          </div>
+          <textarea id="seo-title" rows="2" class="w-full p-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500"></textarea>
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-xs font-semibold text-slate-700">48 High-Converting Keywords</label>
+            <button id="btn-copy-keywords" type="button" class="text-[11px] font-semibold text-teal-600 hover:text-teal-700">Copy Keywords</button>
+          </div>
+          <textarea id="seo-keywords" rows="6" class="w-full p-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-700 leading-relaxed focus:outline-none focus:ring-2 focus:ring-teal-500"></textarea>
+        </div>
+      </div>
+
+      <!-- Microstock Workflow Checklist -->
+      <div class="bg-slate-900 text-slate-200 rounded-2xl p-4 shadow-sm space-y-2.5">
+        <h3 class="text-xs font-bold uppercase tracking-wider text-teal-400">Microstock Cashcow Pipeline</h3>
+        <ul class="text-xs space-y-2 text-slate-300">
+          <li class="flex items-start gap-2">
+            <span class="text-teal-400 font-bold">1.</span>
+            <span>Batch upload 20&ndash;50 SVG icons at once; AI auto-rigs layers and generates unique motion for each.</span>
+          </li>
+          <li class="flex items-start gap-2">
+            <span class="text-teal-400 font-bold">2.</span>
+            <span>Export <strong>1920&times;1080</strong> or <strong>4K</strong> seamless 5-second clips on White, Dark, and Green Screen.</span>
+          </li>
+          <li class="flex items-start gap-2">
+            <span class="text-teal-400 font-bold">3.</span>
+            <span>Upload video clips to <strong>Shutterstock Footage</strong> &amp; <strong>Adobe Stock</strong>, and `.svg` files to <strong>IconScout</strong> &amp; <strong>Envato</strong>.</span>
+          </li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <!-- Paste SVG Modal -->
+  <div id="paste-modal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-5 shadow-xl border border-slate-200 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900">Paste Raw SVG Code</h3>
+        <button id="btn-close-modal" type="button" class="text-slate-400 hover:text-slate-700 p-1">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-1">Icon Name (Optional)</label>
+          <input id="modal-icon-name" type="text" placeholder="e.g. Veterinary Paw Icon" class="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-1">Category / Niche</label>
+          <input id="modal-icon-niche" type="text" placeholder="e.g. Healthcare & Pets" class="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500" />
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-xs font-medium text-slate-600 mb-1">SVG Markup (`<svg>...</svg>`)</label>
+        <textarea id="modal-svg-input" rows="7" placeholder="<svg viewBox=&quot;0 0 512 512&quot;>...</svg>" class="w-full p-3 text-xs font-mono bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500"></textarea>
+      </div>
+
+      <div class="flex justify-end gap-2">
+        <button id="btn-cancel-modal" type="button" class="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl">Cancel</button>
+        <button id="btn-import-svg" type="button" class="px-4 py-2 text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 rounded-xl">Import &amp; AI Animate</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast-banner" class="fixed bottom-5 right-5 bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-xl shadow-lg opacity-0 pointer-events-none transition-opacity duration-200 z-50"></div>
+
+  <script>
+    // Default User Pet Care SVG
+    const DEFAULT_PET_CARE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1366 768">
+  <style type="text/css">.st0{fill:#FFFFFF;}</style>
+  <path d="M490.4,383.6c0-17.2-0.2-34.5,0-51.7c0.3-19.9,9.4-29,29.5-29.2c22.5-0.2,45.1,0,67.6-0.1c13.6-0.1,14.2-0.7,14.2-14.3 c0.1-20.3,0-40.6,0.1-61c0-4-0.1-8,0.4-11.9c2-15.3,11.1-23.7,26.5-24.2c11.9-0.4,23.9-0.1,35.8-0.1c23.4,0,46.8-0.2,70.3,0.1 c19.5,0.2,29.3,9.8,29.6,29.5c0.3,22.5,0,45.1,0.1,67.6c0.1,13.7,0.7,14.3,14.1,14.4c22.1,0.1,44.2-0.1,66.3,0.1 c21.8,0.1,30.6,8.8,30.7,30.6c0.1,33.1,0,66.3,0,99.4c0,1.8,0,3.5-0.1,5.3c-1.3,17.8-11,27.3-29,27.5c-20.8,0.3-41.5,0.1-62.3,0.1 c-3.1,0-6.2-0.1-9.3,0.1c-8.7,0.5-9.8,1.6-10.5,10.1c-0.2,3.1-0.1,6.2-0.1,9.3c0,19.9,0.2,39.8,0,59.6c-0.2,20.9-11.1,31.9-32,32.1 c-32.7,0.3-65.4,0.3-98.1,0c-22.6-0.2-32.4-10.1-32.5-32.4c-0.1-21.2,0-42.4,0-63.6c-0.1-14.7-0.4-15-14.7-15.1 c-21.6-0.1-43.3,0.1-65-0.1c-22.1-0.1-31.3-9.4-31.5-31.6C490.3,417.2,490.4,400.4,490.4,383.6z"/>
+  <g>
+    <path class="st0" d="M740,434.9c0.5-8.4-3.6-16.1-11.1-21.5c-9.2-6.6-15.9-15.1-21.1-25c-1.2-2.3-2.6-4.6-4.3-6.6 c-10.3-12.4-33.3-12.7-41.6,0.9c-8.1,13.4-16.9,25.6-29.4,35.1c-1.7,1.3-2.9,3.3-4,5.2c-5.6,9.2-5.3,18.6,0.2,27.5 c5.4,8.7,13.9,12,23.9,11c4.3-0.4,8.7-1.7,12.7-3.3c11.2-4.4,22.4-4.1,33.6-0.3c3.3,1.1,6.6,2.4,10.1,3.2 C726.3,464.6,739.9,453.6,740,434.9z"/>
+    <path class="st0" d="M673.5,337.5c0.2-13-3.2-23-13.3-29.8c-9-6-19-2.9-22,7.5c-3.4,11.8-2.5,23.6,4.9,34 c5.1,7.3,12.6,10.7,19.1,8.6c7.8-2.5,10-9.2,11-16.4C673.5,339.7,673.5,337.9,673.5,337.5z"/>
+    <path class="st0" d="M692.5,336.7c0,0.7,0.1,2.5,0.2,4.2c1,9.6,5.2,15.6,11.8,17.2c7.6,1.9,14.3-1.6,19.5-10.1 c5.6-9.1,6.8-19,4.6-29.2c-2.8-13.1-16.4-17.2-26.3-8.1C695,317.4,692.5,326.1,692.5,336.7z"/>
+    <path class="st0" d="M766,370.7c0.3-10.9-2.4-16.5-8-18.6c-6-2.3-13.9-0.1-19,5.7c-5.7,6.5-8.9,14.1-8.8,22.8 c0.2,13.3,9.9,19.4,21.4,13.1C761.3,388.2,765.3,379.2,766,370.7z"/>
+    <path class="st0" d="M599.8,366.9c0.1,11.6,6.4,22.9,14.8,27c11.1,5.4,20.7,0,21.3-12.3c0.5-10.4-3.7-18.8-11.4-25.6 c-5.7-4.9-13-6.2-18.3-3.3C600.3,355.9,599.9,361.7,599.8,366.9z"/>
+  </g>
+</svg>`;
+
+    // Application State
+    const state = {
+      queue: [],
+      activeIndex: 0,
+      preset: 'ai-custom',
+      primaryColor: '#0f766e',
+      secondaryColor: '#ffffff',
+      bgMode: 'white',
+      speed: 1.0,
+      isAiGenerating: false,
+      isRecording: false
+    };
+
+    // DOM References
+    const batchQueueList = document.getElementById('batch-queue-list');
+    const previewContainer = document.getElementById('svg-preview-container');
+    const stageWrapper = document.getElementById('stage-wrapper');
+    const seoTitleInput = document.getElementById('seo-title');
+    const seoKeywordsInput = document.getElementById('seo-keywords');
+
+    // Toast Notification Helper
+    let toastTimer = null;
+    function showToast(msg) {
+      const banner = document.getElementById('toast-banner');
+      banner.textContent = msg;
+      banner.classList.remove('opacity-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => banner.classList.add('opacity-0'), 2600);
+    }
+
+    // Copy to Clipboard Helper
+    function copyTextToClipboard(text, successMsg) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast(successMsg);
+      } catch (err) {
+        showToast('Unable to copy automatically.');
+      }
+      document.body.removeChild(ta);
+    }
+
+    // Parse any raw SVG string, measure tight bounding box, and tag shapes for universal rigging
+    function parseAndRigSVG(rawSvgText) {
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(rawSvgText, 'image/svg+xml');
+      const parserError = doc.querySelector('parsererror');
+      const svgEl = doc.querySelector('svg');
+      if (parserError || !svgEl) return null;
+
+      // Measure accurate tight bounding box using an off-screen rendered clone
+      const sandbox = document.createElement('div');
+      sandbox.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:1000px;height:1000px;visibility:hidden;pointer-events:none;';
+      const measureSvg = svgEl.cloneNode(true);
+      if (!measureSvg.getAttribute('viewBox')) {
+        const w = parseFloat(measureSvg.getAttribute('width')) || 512;
+        const h = parseFloat(measureSvg.getAttribute('height')) || 512;
+        measureSvg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+      }
+      sandbox.appendChild(measureSvg);
+      document.body.appendChild(sandbox);
+
+      let bbox = { x: 0, y: 0, width: 512, height: 512 };
+      try {
+        const b = measureSvg.getBBox();
+        if (b && b.width > 0 && b.height > 0) {
+          bbox = { x: b.x, y: b.y, width: b.width, height: b.height };
+        } else {
+          const vb = (measureSvg.getAttribute('viewBox') || '0 0 512 512').trim().split(/[\s,]+/).map(Number);
+          if (vb.length === 4 && vb[2] > 0 && vb[3] > 0) {
+            bbox = { x: vb[0], y: vb[1], width: vb[2], height: vb[3] };
+          }
+        }
+      } catch (e) {
+        // Fallback to viewBox if getBBox fails
+      } finally {
+        document.body.removeChild(sandbox);
+      }
+
+      // Extract all drawable vector elements in DOM order
+      const shapeSelector = 'path, circle, rect, ellipse, polygon, polyline';
+      const rawShapes = Array.from(svgEl.querySelectorAll(shapeSelector)).filter((el) => {
+        return !el.closest('defs, clipPath, mask');
+      });
+      if (rawShapes.length === 0) return null;
+
+      const layers = rawShapes.map((shape, index) => {
+        const cloned = shape.cloneNode(true);
+        const id = `rig-layer-${index}`;
+        cloned.setAttribute('id', id);
+
+        const existingFill = (cloned.getAttribute('fill') || '').toLowerCase();
+        const classAttr = (cloned.getAttribute('class') || '').toLowerCase();
+        const styleAttr = (cloned.getAttribute('style') || '').toLowerCase();
+        const isWhiteFill =
+          existingFill === '#fff' ||
+          existingFill === '#ffffff' ||
+          existingFill === 'white' ||
+          styleAttr.includes('#fff') ||
+          styleAttr.includes('white') ||
+          (index > 0 && classAttr.includes('st0'));
+
+        const role = index === 0 && !isWhiteFill ? 'primary' : isWhiteFill ? 'cutout' : index === 0 ? 'primary' : 'cutout';
+        cloned.setAttribute('data-role', role);
+        cloned.removeAttribute('fill');
+        if (cloned.style) cloned.style.fill = '';
+
+        // Approximate path length for stroke-draw animations
+        let length = 600;
+        try {
+          const tempSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+          const tempEl = cloned.cloneNode(true);
+          tempSvg.appendChild(tempEl);
+          document.body.appendChild(tempSvg);
+          if (typeof tempEl.getTotalLength === 'function') {
+            length = Math.ceil(tempEl.getTotalLength()) || 600;
+          }
+          document.body.removeChild(tempSvg);
+        } catch (err) {
+          length = 600;
+        }
+
+        return {
+          id,
+          role,
+          length,
+          outerHTML: cloned.outerHTML
+        };
+      });
+
+      const pad = Math.max(bbox.width, bbox.height) * 0.08;
+      const vx = (bbox.x - pad).toFixed(1);
+      const vy = (bbox.y - pad).toFixed(1);
+      const vw = (bbox.width + pad * 2).toFixed(1);
+      const vh = (bbox.height + pad * 2).toFixed(1);
+
+      return {
+        viewBox: `${vx} ${vy} ${vw} ${vh}`,
+        layers
+      };
+    }
+
+    // Sanitize AI-generated CSS
+    function sanitizeAiCss(rawCss) {
+      if (!rawCss || typeof rawCss !== 'string') return '';
+      return rawCss
+        .replace(/<\/?style[^>]*>/gi, '')
+        .replace(/@import[^;]+;/gi, '')
+        .replace(/url\s*\([^)]*\)/gi, 'none')
+        .trim();
+    }
+
+    // Gemini API Helper with Exponential Backoff
+    async function callGeminiAI(promptText, responseSchema) {
+      const apiKey = "";
+      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+
+      const payload = {
+        contents: [{ parts: [{ text: promptText }] }],
+        generationConfig: {
+          responseMimeType: "application/json",
+          responseSchema
+        }
+      };
+
+      let delay = 1000;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+          const response = await fetch(apiUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const data = await response.json();
+          const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (!rawJson) throw new Error('Empty AI response');
+          return JSON.parse(rawJson);
+        } catch (err) {
+          if (attempt === 3) throw err;
+          await new Promise((r) => setTimeout(r, delay));
+          delay *= 2;
+        }
+      }
+    }
+
+    // AI Director: Analyzes SVG geometry, writes bespoke per-layer CSS keyframes, picks colors & Shutterstock SEO
+    async function runAiDirector(itemIndex, customUserDirection = '') {
+      const item = state.queue[itemIndex];
+      if (!item || state.isAiGenerating) return;
+
+      const aiOverlay = document.getElementById('ai-thinking-overlay');
+      const aiBtnText = document.getElementById('ai-btn-text');
+      state.isAiGenerating = true;
+      aiOverlay.classList.remove('hidden');
+      aiBtnText.textContent = 'AI Animating...';
+
+      try {
+        const layerSummaries = item.rigged.layers.map((l, i) => {
+          const snippet = l.outerHTML.slice(0, 180);
+          return `Layer ID: #${l.id} (index ${i}, current role: ${l.role}, pathLength: ${l.length}) -> ${snippet}`;
+        }).join('\n');
+
+        const prompt = `You are a world-class Motion Designer & Microstock Video Director for Shutterstock.
+Analyze this SVG icon and create a seamless, loopable, commercial-grade CSS animation tailored to what the icon actually depicts!
+
+Icon Name Hint: "${item.name}"
+ViewBox: "${item.rigged.viewBox}"
+User Style Direction: "${customUserDirection || 'Automatic intelligent motion that matches the object physics and sells well on Shutterstock'}"
+
+Detected SVG Layers:
+${layerSummaries}
+
+CRITICAL TECHNICAL RULES FOR YOUR CSS OUTPUT:
+1. Every animated element MUST include: transform-box: fill-box; transform-origin: center;
+2. Target layers strictly using #rig-layer-0, #rig-layer-1, etc. (matching the exact Layer IDs above).
+3. Create smooth, seamless loop @keyframes (0% and 100% states must match seamlessly so a 5-second stock video loops cleanly).
+4. Make the motion expressive and tailored to the object (e.g., if it is a paw/medical cross, make the cross gently breathe/settle while the paw pad and individual toes pop/step playfully; if it is a rocket, thrust & float; if it is a chart, grow bars sequentially; if it is a heart/bell, realistic beat/ring).
+5. Do NOT use external URLs, <style> tags, or JS. Output pure valid CSS rules and @keyframes using a base duration around 2.2s to 3.0s.
+6. Also classify each layer's role as either "primary" (main colored shape) or "cutout" (negative space / inner contrast shape) and suggest a clean commercial primary hex color and cutout hex color.
+7. Provide a high-converting Shutterstock Footage title (under 150 chars) and 45 comma-separated SEO keywords.`;
+
+        const schema = {
+          type: "OBJECT",
+          properties: {
+            detectedTitle: { type: "STRING" },
+            detectedNiche: { type: "STRING" },
+            motionConcept: { type: "STRING" },
+            primaryColorHex: { type: "STRING" },
+            secondaryColorHex: { type: "STRING" },
+            layerRoles: {
+              type: "ARRAY",
+              items: {
+                type: "OBJECT",
+                properties: {
+                  id: { type: "STRING" },
+                  role: { type: "STRING" }
+                }
+              }
+            },
+            customCss: { type: "STRING" },
+            shutterstockTitle: { type: "STRING" },
+            shutterstockKeywords: {
+              type: "ARRAY",
+              items: { type: "STRING" }
+            }
+          },
+          required: [
+            "detectedTitle",
+            "detectedNiche",
+            "motionConcept",
+            "primaryColorHex",
+            "secondaryColorHex",
+            "layerRoles",
+            "customCss",
+            "shutterstockTitle",
+            "shutterstockKeywords"
+          ]
+        };
+
+        const aiResult = await callGeminiAI(prompt, schema);
+
+        if (aiResult.detectedTitle) item.name = aiResult.detectedTitle;
+        if (aiResult.detectedNiche) item.niche = aiResult.detectedNiche;
+        item.aiConcept = aiResult.motionConcept || 'Custom AI motion choreography';
+        item.aiCustomCss = sanitizeAiCss(aiResult.customCss || '');
+        item.aiSeoTitle = aiResult.shutterstockTitle || '';
+        item.aiSeoKeywords = Array.isArray(aiResult.shutterstockKeywords)
+          ? aiResult.shutterstockKeywords.slice(0, 50).join(', ')
+          : '';
+
+        if (Array.isArray(aiResult.layerRoles)) {
+          aiResult.layerRoles.forEach((lr) => {
+            const targetLayer = item.rigged.layers.find((l) => l.id === lr.id);
+            if (targetLayer && (lr.role === 'primary' || lr.role === 'cutout')) {
+              targetLayer.role = lr.role;
+              targetLayer.outerHTML = targetLayer.outerHTML.replace(/data-role="(primary|cutout)"/, `data-role="${lr.role}"`);
+            }
+          });
+        }
+
+        if (/^#[0-9A-Fa-f]{6}$/.test(aiResult.primaryColorHex)) {
+          item.primaryColor = aiResult.primaryColorHex;
+        }
+        if (/^#[0-9A-Fa-f]{6}$/.test(aiResult.secondaryColorHex)) {
+          item.secondaryColor = aiResult.secondaryColorHex;
+        }
+
+        if (state.activeIndex === itemIndex) {
+          if (item.primaryColor) {
+            state.primaryColor = item.primaryColor;
+            document.getElementById('color-primary').value = state.primaryColor;
+            document.getElementById('primary-hex-label').textContent = state.primaryColor;
+          }
+          if (item.secondaryColor) {
+            state.secondaryColor = item.secondaryColor;
+            document.getElementById('color-secondary').value = state.secondaryColor;
+            document.getElementById('secondary-hex-label').textContent = state.secondaryColor;
+          }
+
+          state.preset = 'ai-custom';
+          selectPresetCard('ai-custom');
+          document.getElementById('ai-concept-summary').textContent = `AI Choreography: ${item.aiConcept}`;
+          document.getElementById('ai-preset-desc').textContent = item.aiConcept;
+          renderQueueUI();
+          renderActiveSVG();
+          generateMicrostockSEO();
+        } else {
+          renderQueueUI();
+        }
+        showToast(`AI animated "${item.name}"!`);
+      } catch (err) {
+        if (state.activeIndex === itemIndex) {
+          state.preset = 'stagger-pop';
+          selectPresetCard('stagger-pop');
+          renderActiveSVG();
+          generateMicrostockSEO();
+        }
+        showToast('Applied built-in stagger animation.');
+      } finally {
+        state.isAiGenerating = false;
+        aiOverlay.classList.add('hidden');
+        aiBtnText.textContent = 'AI Magic Animate';
+      }
+    }
+
+    function selectPresetCard(presetName) {
+      document.querySelectorAll('.preset-card').forEach((c) => {
+        const isMatch = c.dataset.preset === presetName;
+        c.classList.remove('border-2', 'border-teal-600', 'bg-teal-50/50', 'border-indigo-600', 'bg-indigo-50/50', 'border', 'border-slate-200');
+        if (isMatch) {
+          c.classList.add('border-2', presetName === 'ai-custom' ? 'border-indigo-600' : 'border-teal-600', presetName === 'ai-custom' ? 'bg-indigo-50/50' : 'bg-teal-50/50');
+        } else {
+          c.classList.add('border', 'border-slate-200');
+        }
+      });
+    }
+
+    // Add an SVG item to the batch queue
+    async function addSvgToQueue(name, niche, rawSvgText, selectAfter = true, triggerAi = true) {
+      const rigged = parseAndRigSVG(rawSvgText);
+      if (!rigged) {
+        showToast('Could not detect valid vector paths in SVG.');
+        return;
+      }
+      const newIndex = state.queue.length;
+      state.queue.push({
+        id: crypto.randomUUID(),
+        name: name || `Icon ${newIndex + 1}`,
+        niche: niche || 'Business & Medical',
+        rigged,
+        primaryColor: state.primaryColor,
+        secondaryColor: state.secondaryColor,
+        aiConcept: '',
+        aiCustomCss: '',
+        aiSeoTitle: '',
+        aiSeoKeywords: ''
+      });
+      if (selectAfter) {
+        state.activeIndex = newIndex;
+      }
+      renderQueueUI();
+      renderActiveSVG();
+      generateMicrostockSEO();
+
+      const autoAiEnabled = document.getElementById('toggle-auto-ai')?.checked;
+      if (triggerAi && autoAiEnabled) {
+        await runAiDirector(newIndex, document.getElementById('ai-style-prompt')?.value.trim() || '');
+      }
+    }
+
+    // Sync UI controls, AI summary, and colors when switching items in the queue
+    function syncActiveItemUI() {
+      const activeItem = state.queue[state.activeIndex];
+      if (!activeItem) return;
+
+      if (activeItem.primaryColor) {
+        state.primaryColor = activeItem.primaryColor;
+        document.getElementById('color-primary').value = state.primaryColor;
+        document.getElementById('primary-hex-label').textContent = state.primaryColor;
+      }
+      if (activeItem.secondaryColor) {
+        state.secondaryColor = activeItem.secondaryColor;
+        document.getElementById('color-secondary').value = state.secondaryColor;
+        document.getElementById('secondary-hex-label').textContent = state.secondaryColor;
+      }
+
+      if (activeItem.aiCustomCss) {
+        state.preset = 'ai-custom';
+        selectPresetCard('ai-custom');
+        document.getElementById('ai-concept-summary').textContent = `AI Choreography: ${activeItem.aiConcept}`;
+        document.getElementById('ai-preset-desc').textContent = activeItem.aiConcept;
+      } else {
+        document.getElementById('ai-concept-summary').textContent = 'Click AI Magic Animate to generate bespoke motion for this icon.';
+        document.getElementById('ai-preset-desc').textContent = 'Tailored per-layer motion engineered by Gemini AI for this specific icon.';
+      }
+
+      renderQueueUI();
+      renderActiveSVG();
+      generateMicrostockSEO();
+    }
+
+    // Render the Batch Queue Sidebar
+    function renderQueueUI() {
+      batchQueueList.innerHTML = '';
+      state.queue.forEach((item, idx) => {
+        const isActive = idx === state.activeIndex;
+        const row = document.createElement('div');
+        row.className = `flex items-center justify-between gap-2 p-2.5 rounded-xl border text-left cursor-pointer transition ${
+          isActive
+            ? 'border-teal-600 bg-teal-50/70'
+            : 'border-slate-200 hover:border-slate-300 bg-white'
+        }`;
+        row.innerHTML = `
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0 p-1">
+              <svg viewBox="${item.rigged.viewBox}" class="w-full h-full">
+                ${item.rigged.layers.map((l) => l.outerHTML).join('')}
+              </svg>
+            </div>
+            <div class="min-w-0">
+              <div class="text-xs font-semibold text-slate-900 truncate">${item.name}</div>
+              <div class="text-[11px] text-slate-500 truncate">${item.rigged.layers.length} layers &bull; ${item.niche}</div>
+            </div>
+          </div>
+          ${
+            state.queue.length > 1
+              ? `<button type="button" data-remove="${idx}" class="remove-item-btn text-slate-400 hover:text-rose-600 p-1" title="Remove">
+                   <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                     <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                   </svg>
+                 </button>`
+              : ''
+          }
+        `;
+        row.addEventListener('click', (e) => {
+          if (e.target.closest('.remove-item-btn')) {
+            state.queue.splice(idx, 1);
+            if (state.activeIndex >= state.queue.length) {
+              state.activeIndex = Math.max(0, state.queue.length - 1);
+            }
+            syncActiveItemUI();
+            return;
+          }
+          state.activeIndex = idx;
+          syncActiveItemUI();
+        });
+        batchQueueList.appendChild(row);
+      });
+    }
+
+    // Generate dynamic CSS for N auto-rigged layers
+    function generateAnimationCSS(scopeSelector = '') {
+      const activeItem = state.queue[state.activeIndex];
+      if (!activeItem) return '';
+
+      const s = scopeSelector ? `${scopeSelector} ` : '';
+      const layers = activeItem.rigged.layers;
+      const dur = (base) => `${(base / state.speed).toFixed(2)}s`;
+
+      let css = `
+  ${s}[data-role="primary"] {
+    fill: ${state.primaryColor};
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  ${s}[data-role="cutout"] {
+    fill: ${state.secondaryColor};
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  ${s}#inner-group {
+    transform-box: fill-box;
+    transform-origin: center;
+  }`;
+
+      if (state.preset === 'ai-custom' && activeItem.aiCustomCss) {
+        let scopedAiCss = activeItem.aiCustomCss.replace(/(#rig-layer-\d+|#inner-group)\b/g, `${s}$1`);
+        if (state.speed !== 1.0) {
+          scopedAiCss = scopedAiCss.replace(/(:\s*[^;{}]*?)\b(\d+(?:\.\d+)?)s\b/g, (match, prefix, sec) => {
+            const val = parseFloat(sec);
+            return val > 0 ? `${prefix}${(val / state.speed).toFixed(2)}s` : match;
+          });
+        }
+        css += `\n${scopedAiCss}`;
+        return css;
+      }
+
+      if (state.preset === 'stagger-pop' || (state.preset === 'ai-custom' && !activeItem.aiCustomCss)) {
+        const cycleDur = dur(2.8);
+        css += `
+  @keyframes msBasePop {
+    0% { transform: scale(0.82); opacity: 0.2; }
+    16% { transform: scale(1.06); opacity: 1; }
+    24%, 88% { transform: scale(1); opacity: 1; }
+    100% { transform: scale(0.82); opacity: 0.2; }
+  }
+  @keyframes msLayerPop {
+    0%, 10% { transform: scale(0); opacity: 0; }
+    26% { transform: scale(1.22); opacity: 1; }
+    35%, 86% { transform: scale(1); opacity: 1; }
+    100% { transform: scale(0); opacity: 0; }
+  }
+  ${s}#rig-layer-0 {
+    animation: msBasePop ${cycleDur} cubic-bezier(0.34, 1.56, 0.64, 1) infinite both;
+  }`;
+        layers.slice(1).forEach((l, idx) => {
+          const delay = ((idx + 1) * 0.14 / state.speed).toFixed(2);
+          css += `
+  ${s}#${l.id} {
+    animation: msLayerPop ${cycleDur} cubic-bezier(0.34, 1.56, 0.64, 1) ${delay}s infinite both;
+  }`;
+        });
+      } else if (state.preset === 'heartbeat') {
+        const cycleDur = dur(1.8);
+        css += `
+  @keyframes msHeartbeat {
+    0%, 100% { transform: scale(1); }
+    14% { transform: scale(1.16); }
+    28% { transform: scale(0.96); }
+    42% { transform: scale(1.12); }
+    65% { transform: scale(1); }
+  }
+  ${s}#inner-group {
+    animation: msHeartbeat ${cycleDur} ease-in-out infinite;
+  }`;
+        if (layers.length === 1) {
+          css += `
+  ${s}#rig-layer-0 {
+    animation: msHeartbeat ${cycleDur} ease-in-out infinite;
+  }`;
+        }
+      } else if (state.preset === 'float-tilt') {
+        const cycleDur = dur(2.6);
+        css += `
+  @keyframes msFloatTilt {
+    0%, 100% { transform: translateY(0px) rotate(0deg); }
+    25% { transform: translateY(-10px) rotate(-4deg); }
+    50% { transform: translateY(0px) rotate(0deg); }
+    75% { transform: translateY(-10px) rotate(4deg); }
+  }
+  @keyframes msInnerBounce {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.08); }
+  }
+  ${s}#rig-root-group {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: msFloatTilt ${cycleDur} ease-in-out infinite;
+  }
+  ${s}#inner-group {
+    animation: msInnerBounce ${dur(1.3)} ease-in-out infinite;
+  }`;
+      } else if (state.preset === 'stroke-draw') {
+        const cycleDur = dur(3.2);
+        layers.forEach((l, idx) => {
+          const len = l.length;
+          const fillColor = l.role === 'primary' ? state.primaryColor : state.secondaryColor;
+          const strokeColor = l.role === 'primary' ? state.primaryColor : state.secondaryColor;
+          const delay = (idx * 0.15 / state.speed).toFixed(2);
+          css += `
+  @keyframes msDraw_${idx} {
+    0% { stroke-dashoffset: ${len}; fill-opacity: 0; }
+    45% { stroke-dashoffset: 0; fill-opacity: 0; }
+    65%, 88% { stroke-dashoffset: 0; fill-opacity: 1; }
+    100% { stroke-dashoffset: ${len}; fill-opacity: 0; }
+  }
+  ${s}#${l.id} {
+    fill: ${fillColor};
+    stroke: ${strokeColor};
+    stroke-width: 6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-dasharray: ${len};
+    animation: msDraw_${idx} ${cycleDur} ease-in-out ${delay}s infinite both;
+  }`;
+        });
+      }
+
+      return css;
+    }
+
+    // Build complete self-contained SVG string (used for preview, .svg export, and canvas video frame rendering)
+    function buildStandaloneSVG(forPreview = false) {
+      const activeItem = state.queue[state.activeIndex];
+      if (!activeItem) return '';
+
+      const scope = forPreview ? '#live-stage-svg' : '';
+      const idAttr = forPreview ? 'id="live-stage-svg"' : '';
+      const css = generateAnimationCSS(scope);
+
+      const primaryLayers = activeItem.rigged.layers.filter((_, i) => i === 0).map((l) => l.outerHTML).join('\n    ');
+      const innerLayers = activeItem.rigged.layers.slice(1).map((l) => l.outerHTML).join('\n      ');
+
+      return `<svg ${idAttr} xmlns="http://www.w3.org/2000/svg" viewBox="${activeItem.rigged.viewBox}" width="100%" height="100%">
+  <style>${css}</style>
+  <g id="rig-root-group">
+    ${primaryLayers}
+    <g id="inner-group">
+      ${innerLayers}
+    </g>
+  </g>
+</svg>`;
+    }
+
+    // Render Active SVG into Stage Preview
+    function renderActiveSVG() {
+      previewContainer.innerHTML = buildStandaloneSVG(true);
+    }
+
+    // Generate Shutterstock-optimized SEO Title & 48 Keywords
+    function generateMicrostockSEO() {
+      const activeItem = state.queue[state.activeIndex];
+      if (!activeItem) return;
+
+      if (state.preset === 'ai-custom' && activeItem.aiSeoTitle && activeItem.aiSeoKeywords) {
+        seoTitleInput.value = activeItem.aiSeoTitle;
+        seoKeywordsInput.value = activeItem.aiSeoKeywords;
+        return;
+      }
+
+      const name = activeItem.name;
+      const niche = activeItem.niche;
+      const presetDescriptions = {
+        'ai-custom': 'AI Animated Motion Graphic Loop',
+        'stagger-pop': 'Sequential Pop-In Motion Graphic Loop',
+        'heartbeat': 'Rhythmic Heartbeat Pulse Loader Loop',
+        'float-tilt': 'Playful Floating Character Animation Loop',
+        'stroke-draw': 'Minimalist Line Art Stroke Reveal Loop'
+      };
+      const bgLabels = {
+        white: 'Isolated on White Background',
+        dark: 'on Dark Minimalist Background',
+        chroma: 'on Green Screen Chroma Key',
+        alpha: 'with Clean Minimalist Background'
+      };
+
+      const title = `${name} Icon Animation, ${presetDescriptions[state.preset] || 'Motion Graphic Loop'} ${bgLabels[state.bgMode] || ''}, 4K Seamless Loop`;
+      seoTitleInput.value = title;
+
+      const baseNameWords = name.toLowerCase().replace(/[^a-z0-9\s]/g, '').split(/\s+/).filter(Boolean);
+      const nicheWords = niche.toLowerCase().replace(/[^a-z0-9\s]/g, '').split(/\s+/).filter(Boolean);
+
+      const stockKeywords = [
+        ...baseNameWords,
+        ...nicheWords,
+        'icon', 'animation', 'animated', 'motion graphic', 'loop', 'seamless loop',
+        'minimalist', 'flat design', 'vector', 'symbol', 'sign', 'emblem', 'badge',
+        'ui', 'ux', 'app', 'interface', 'loader', 'loading', 'web design',
+        'modern', 'clean', 'simple', '2d animation', 'motion design', 'infographic',
+        'digital', 'concept', 'service', 'care', 'professional', 'corporate',
+        'presentation', 'explainer', 'video', '4k', 'hd', 'isolated', 'alpha',
+        'graphic', 'illustration', 'clip', 'footage', 'template', 'element'
+      ];
+
+      const uniqueKeywords = Array.from(new Set(stockKeywords)).slice(0, 48);
+      seoKeywordsInput.value = uniqueKeywords.join(', ');
+    }
+
+    // Export Seamless Stock Video (.webm) using Offscreen Canvas + MediaRecorder
+    async function exportStockVideo() {
+      if (state.isRecording) return;
+      const activeItem = state.queue[state.activeIndex];
+      if (!activeItem) return;
+
+      if (typeof MediaRecorder === 'undefined') {
+        showToast('Video recording is not supported in this browser.');
+        return;
+      }
+
+      state.isRecording = true;
+      const overlay = document.getElementById('recording-overlay');
+      const progressText = document.getElementById('recording-progress-text');
+      overlay.classList.remove('hidden');
+
+      const res = document.getElementById('export-resolution').value;
+      const width = res === '4k' ? 3840 : 1920;
+      const height = res === '4k' ? 2160 : 1080;
+
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+
+      const liveSvgEl = document.getElementById('live-stage-svg');
+      const liveAnimatedNodes = liveSvgEl ? Array.from(liveSvgEl.querySelectorAll('#rig-root-group, #inner-group, [id^="rig-layer-"]')) : [];
+
+      const stream = canvas.captureStream(30);
+      const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+        ? 'video/webm;codecs=vp9'
+        : 'video/webm';
+      const recorder = new MediaRecorder(stream, {
+        mimeType,
+        videoBitsPerSecond: res === '4k' ? 18000000 : 8000000
+      });
+
+      const chunks = [];
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) chunks.push(e.data);
+      };
+
+      recorder.onstop = () => {
+        const blob = new Blob(chunks, { type: mimeType });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        const safeName = activeItem.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+        a.href = url;
+        a.download = `${safeName}-${res}-shutterstock-loop.webm`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+
+        state.isRecording = false;
+        overlay.classList.add('hidden');
+        showToast(`Exported ${res.toUpperCase()} Stock Video!`);
+      };
+
+      const durationMs = 5000;
+      const startTime = performance.now();
+      recorder.start();
+
+      function captureFrame(now) {
+        const elapsed = now - startTime;
+        const pct = Math.min(100, Math.round((elapsed / durationMs) * 100));
+        progressText.textContent = `Encoding 5-second master clip (${pct}%)`;
+
+        // Paint Background
+        ctx.clearRect(0, 0, width, height);
+        if (state.bgMode === 'white') {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, width, height);
+        } else if (state.bgMode === 'dark') {
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(0, 0, width, height);
+        } else if (state.bgMode === 'chroma') {
+          ctx.fillStyle = '#00b140';
+          ctx.fillRect(0, 0, width, height);
+        }
+
+        // Snapshot computed styles from live animated SVG onto cloned SVG for accurate frame capture
+        const cloneSvg = liveSvgEl.cloneNode(true);
+        cloneSvg.removeAttribute('id');
+        cloneSvg.setAttribute('width', width);
+        cloneSvg.setAttribute('height', height);
+
+        const cloneNodes = Array.from(cloneSvg.querySelectorAll('#rig-root-group, #inner-group, [id^="rig-layer-"]'));
+        liveAnimatedNodes.forEach((srcNode, idx) => {
+          const dstNode = cloneNodes[idx];
+          if (!dstNode) return;
+          const cs = window.getComputedStyle(srcNode);
+          dstNode.style.transform = cs.transform !== 'none' ? cs.transform : '';
+          dstNode.style.transformOrigin = cs.transformOrigin;
+          dstNode.style.opacity = cs.opacity;
+          dstNode.style.fill = cs.fill;
+          dstNode.style.fillOpacity = cs.fillOpacity;
+          dstNode.style.stroke = cs.stroke;
+          dstNode.style.strokeWidth = cs.strokeWidth;
+          dstNode.style.strokeDasharray = cs.strokeDasharray;
+          dstNode.style.strokeDashoffset = cs.strokeDashoffset;
+        });
+
+        const xml = new XMLSerializer().serializeToString(cloneSvg);
+        const svgBlob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' });
+        const frameUrl = URL.createObjectURL(svgBlob);
+        const img = new Image();
+
+        img.onload = () => {
+          const iconSize = Math.round(height * 0.56);
+          const x = Math.round((width - iconSize) / 2);
+          const y = Math.round((height - iconSize) / 2);
+          ctx.drawImage(img, x, y, iconSize, iconSize);
+          URL.revokeObjectURL(frameUrl);
+
+          if (elapsed < durationMs) {
+            requestAnimationFrame(captureFrame);
+          } else {
+            recorder.stop();
+          }
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(frameUrl);
+          if (elapsed < durationMs) {
+            requestAnimationFrame(captureFrame);
+          } else {
+            recorder.stop();
+          }
+        };
+        img.src = frameUrl;
+      }
+
+      requestAnimationFrame(captureFrame);
+    }
+
+    // Event Listeners: File Uploads & Drag-and-Drop
+    async function handleFileList(files) {
+      const svgFiles = Array.from(files).filter((f) => f.name.toLowerCase().endsWith('.svg') || f.type === 'image/svg+xml');
+      if (svgFiles.length === 0) {
+        showToast('Please select valid .svg files.');
+        return;
+      }
+      for (let i = 0; i < svgFiles.length; i++) {
+        const file = svgFiles[i];
+        const text = await file.text();
+        const cleanName = file.name.replace(/\.svg$/i, '').replace(/[_-]+/g, ' ').trim();
+        await addSvgToQueue(cleanName, 'Vector Icon', text, i === 0, true);
+      }
+    }
+
+    document.getElementById('svg-file-input').addEventListener('change', (e) => {
+      if (e.target.files?.length) {
+        handleFileList(e.target.files);
+        e.target.value = '';
+      }
+    });
+
+    const dropZone = document.getElementById('drop-zone');
+    dropZone.addEventListener('click', () => document.getElementById('svg-file-input').click());
+    dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropZone.classList.add('border-teal-500', 'bg-teal-50/40');
+    });
+    dropZone.addEventListener('dragleave', () => {
+      dropZone.classList.remove('border-teal-500', 'bg-teal-50/40');
+    });
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('border-teal-500', 'bg-teal-50/40');
+      if (e.dataTransfer?.files?.length) {
+        handleFileList(e.dataTransfer.files);
+      }
+    });
+
+    // Event Listeners: Color Pickers & Background Swatches
+    document.getElementById('color-primary').addEventListener('input', (e) => {
+      state.primaryColor = e.target.value;
+      if (state.queue[state.activeIndex]) {
+        state.queue[state.activeIndex].primaryColor = state.primaryColor;
+      }
+      document.getElementById('primary-hex-label').textContent = state.primaryColor.toUpperCase();
+      renderActiveSVG();
+    });
+
+    document.getElementById('color-secondary').addEventListener('input', (e) => {
+      state.secondaryColor = e.target.value;
+      if (state.queue[state.activeIndex]) {
+        state.queue[state.activeIndex].secondaryColor = state.secondaryColor;
+      }
+      document.getElementById('secondary-hex-label').textContent = state.secondaryColor.toUpperCase();
+      renderActiveSVG();
+    });
+
+    document.querySelectorAll('.bg-swatch').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.bgMode = btn.dataset.bg;
+        document.querySelectorAll('.bg-swatch').forEach((b) => {
+          b.classList.remove('border-2', 'border-teal-600');
+          b.classList.add('border', 'border-slate-200');
+        });
+        btn.classList.remove('border', 'border-slate-200');
+        btn.classList.add('border-2', 'border-teal-600');
+
+        stageWrapper.classList.remove('bg-white', 'bg-slate-900', 'bg-[#00b140]', 'checkerboard');
+        if (state.bgMode === 'white') stageWrapper.classList.add('bg-white');
+        else if (state.bgMode === 'dark') stageWrapper.classList.add('bg-slate-900');
+        else if (state.bgMode === 'chroma') stageWrapper.classList.add('bg-[#00b140]');
+        else stageWrapper.classList.add('checkerboard');
+
+        generateMicrostockSEO();
+      });
+    });
+
+    // Event Listeners: Speed, Replay, Export & Copy
+    document.getElementById('speed-slider').addEventListener('input', (e) => {
+      state.speed = parseFloat(e.target.value);
+      document.getElementById('speed-label').textContent = `${state.speed.toFixed(1)}x`;
+      renderActiveSVG();
+    });
+
+    document.getElementById('btn-replay').addEventListener('click', () => {
+      renderActiveSVG();
+    });
+
+    document.getElementById('btn-copy-svg').addEventListener('click', () => {
+      copyTextToClipboard(buildStandaloneSVG(false), 'Animated SVG code copied!');
+    });
+
+    document.getElementById('btn-download-svg').addEventListener('click', () => {
+      const activeItem = state.queue[state.activeIndex];
+      if (!activeItem) return;
+      const svgCode = buildStandaloneSVG(false);
+      const blob = new Blob([svgCode], { type: 'image/svg+xml;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const safeName = activeItem.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      a.href = url;
+      a.download = `${safeName}-animated.svg`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('Downloaded animated .SVG!');
+    });
+
+    document.getElementById('btn-render-video').addEventListener('click', exportStockVideo);
+    document.getElementById('btn-copy-title').addEventListener('click', () => {
+      copyTextToClipboard(seoTitleInput.value, 'Shutterstock title copied!');
+    });
+    document.getElementById('btn-copy-keywords').addEventListener('click', () => {
+      copyTextToClipboard(seoKeywordsInput.value, '48 SEO keywords copied!');
+    });
+
+    // Event Listeners: AI Magic Animate & Restyle Buttons
+    document.getElementById('btn-ai-animate').addEventListener('click', () => {
+      const customDir = document.getElementById('ai-style-prompt').value.trim();
+      runAiDirector(state.activeIndex, customDir);
+    });
+
+    document.getElementById('btn-ai-restyle').addEventListener('click', () => {
+      const customDir = document.getElementById('ai-style-prompt').value.trim();
+      runAiDirector(state.activeIndex, customDir);
+    });
+
+    // Event Listeners: Paste SVG Modal
+    const pasteModal = document.getElementById('paste-modal');
+    document.getElementById('btn-paste-modal').addEventListener('click', () => pasteModal.classList.remove('hidden'));
+    document.getElementById('btn-close-modal').addEventListener('click', () => pasteModal.classList.add('hidden'));
+    document.getElementById('btn-cancel-modal').addEventListener('click', () => pasteModal.classList.add('hidden'));
+    document.getElementById('btn-import-svg').addEventListener('click', async () => {
+      const raw = document.getElementById('modal-svg-input').value.trim();
+      const name = document.getElementById('modal-icon-name').value.trim() || `Uploaded Icon ${state.queue.length + 1}`;
+      const niche = document.getElementById('modal-icon-niche').value.trim() || 'Business & Tech';
+      if (!raw) return;
+      document.getElementById('modal-svg-input').value = '';
+      pasteModal.classList.add('hidden');
+      await addSvgToQueue(name, niche, raw, true, true);
+    });
+
+    // Event Listeners: Presets
+    document.querySelectorAll('.preset-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        state.preset = card.dataset.preset;
+        selectPresetCard(state.preset);
+        if (state.preset === 'ai-custom') {
+          const activeItem = state.queue[state.activeIndex];
+          if (activeItem && !activeItem.aiCustomCss) {
+            runAiDirector(state.activeIndex, document.getElementById('ai-style-prompt').value.trim());
+            return;
+          }
+        }
+        renderActiveSVG();
+        generateMicrostockSEO();
+      });
+    });
+
+    // Initialize with User's Pet Care SVG and automatically run AI Director
+    window.addEventListener('DOMContentLoaded', () => {
+      addSvgToQueue('Pet Care Medical Cross', 'Veterinary & Animal Clinic', DEFAULT_PET_CARE_SVG, true, true);
+    });
+  </script>
+</body>
+</html>

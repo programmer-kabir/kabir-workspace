@@ -1,19 +1,14 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Sparkles,
   Upload,
   Play,
-  RotateCcw,
-  Copy,
   Download,
   FolderOpen,
-  Check,
-  Video,
   X,
   Code,
   CheckCircle2,
   AlertCircle,
-  FileCode,
 } from 'lucide-react';
 import { studioApi } from '../services/api';
 import { SystemInfo } from '../types/pywebview';
@@ -60,11 +55,21 @@ const DEFAULT_PET_CARE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0
   </g>
 </svg>`;
 
+function sanitizeAiCss(rawCss: string): string {
+  if (!rawCss || typeof rawCss !== 'string') return '';
+  return rawCss
+    .replace(/<\/?style[^>]*>/gi, '')
+    .replace(/@import[^;]+;/gi, '')
+    .replace(/url\s*\([^)]*\)/gi, 'none')
+    .trim();
+}
+
 export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
   // Batch Queue
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [activeIndex, setActiveIndex] = useState<number>(0);
   const [autoAi, setAutoAi] = useState<boolean>(true);
+  const [isDragOver, setIsDragOver] = useState<boolean>(false);
 
   // Styling & Options
   const [primaryColor, setPrimaryColor] = useState<string>('#0F766E');
@@ -91,27 +96,46 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
 
   // Render Result State
   const [completedVideoPath, setCompletedVideoPath] = useState<string | null>(null);
+  const [showVideoOnStage, setShowVideoOnStage] = useState<boolean>(false);
   const [renderError, setRenderError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const previewContainerRef = useRef<HTMLDivElement>(null);
   const pollIntervalRef = useRef<any>(null);
+  const toastTimerRef = useRef<any>(null);
+  const queueRef = useRef<QueueItem[]>([]);
+  const activeItemIdRef = useRef<string | null>(null);
+  const initializedRef = useRef<boolean>(false);
 
-  // Toast Helper
-  const showToast = (msg: string) => {
+  useEffect(() => {
+    queueRef.current = queue;
+    const active = queue[activeIndex];
+    if (active) activeItemIdRef.current = active.id;
+  }, [queue, activeIndex]);
+
+  useEffect(() => {
+    return () => {
+      if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  // Toast Notification Helper
+  const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
-    setTimeout(() => {
-      setToastMessage((cur) => (cur === msg ? null : cur));
-    }, 2800);
-  };
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => {
+      setToastMessage(null);
+    }, 2600);
+  }, []);
 
-  // Copy helper
+  // Copy to Clipboard Helper
   const copyToClipboard = (text: string, msg: string) => {
     navigator.clipboard.writeText(text);
     showToast(msg);
   };
 
-  // Client-side SVG DOM Parser and Auto-Rigger (Exact implementation from HTML)
+  // Parse any raw SVG string, measure tight bounding box using getBBox(), and tag shapes for universal rigging
   const parseAndRigSVG = (rawSvgText: string): RiggedSvg | null => {
     try {
       const parser = new DOMParser();
@@ -120,19 +144,50 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
       const svgEl = doc.querySelector('svg');
       if (parserError || !svgEl) return null;
 
-      // Extract or calculate tight viewBox
-      let bbox = { x: 0, y: 0, width: 512, height: 512 };
-      const rawVb = (svgEl.getAttribute('viewBox') || svgEl.getAttribute('viewbox') || '').trim();
-      if (rawVb) {
-        const parts = rawVb.split(/[\s,]+/).map(Number);
-        if (parts.length === 4 && parts[2] > 0 && parts[3] > 0) {
-          bbox = { x: parts[0], y: parts[1], width: parts[2], height: parts[3] };
-        }
-      } else {
-        const w = parseFloat(svgEl.getAttribute('width') || '512') || 512;
-        const h = parseFloat(svgEl.getAttribute('height') || '512') || 512;
-        bbox = { x: 0, y: 0, width: w, height: h };
+      // Measure accurate tight bounding box using an off-screen rendered clone
+      const sandbox = document.createElement('div');
+      sandbox.style.cssText =
+        'position:fixed;left:-9999px;top:-9999px;width:1000px;height:1000px;visibility:hidden;pointer-events:none;';
+      const measureSvg = svgEl.cloneNode(true) as SVGSVGElement;
+      if (!measureSvg.getAttribute('viewBox') && !measureSvg.getAttribute('viewbox')) {
+        const w = parseFloat(measureSvg.getAttribute('width') || '512') || 512;
+        const h = parseFloat(measureSvg.getAttribute('height') || '512') || 512;
+        measureSvg.setAttribute('viewBox', `0 0 ${w} ${h}`);
       }
+      sandbox.appendChild(measureSvg);
+      document.body.appendChild(sandbox);
+
+      let bbox = { x: 0, y: 0, width: 512, height: 512 };
+      try {
+        const b = measureSvg.getBBox();
+        if (b && b.width > 0 && b.height > 0) {
+          bbox = { x: b.x, y: b.y, width: b.width, height: b.height };
+        } else {
+          const vb = (measureSvg.getAttribute('viewBox') || '0 0 512 512').trim().split(/[\s,]+/).map(Number);
+          if (vb.length === 4 && vb[2] > 0 && vb[3] > 0) {
+            bbox = { x: vb[0], y: vb[1], width: vb[2], height: vb[3] };
+          }
+        }
+      } catch {
+        const vb = (measureSvg.getAttribute('viewBox') || '0 0 512 512').trim().split(/[\s,]+/).map(Number);
+        if (vb.length === 4 && vb[2] > 0 && vb[3] > 0) {
+          bbox = { x: vb[0], y: vb[1], width: vb[2], height: vb[3] };
+        }
+      } finally {
+        document.body.removeChild(sandbox);
+      }
+
+      // Extract <style> CSS fill classes if present
+      const classFills: Record<string, string> = {};
+      Array.from(svgEl.querySelectorAll('style')).forEach((st) => {
+        const cssText = st.textContent || '';
+        const regex = /\.([a-zA-Z0-9_-]+)\s*\{([^}]*)\}/g;
+        let m: RegExpExecArray | null;
+        while ((m = regex.exec(cssText)) !== null) {
+          const fillMatch = m[2].match(/fill\s*:\s*([^;}\s]+)/i);
+          if (fillMatch) classFills[m[1].toLowerCase()] = fillMatch[1].trim().toLowerCase();
+        }
+      });
 
       // Extract all drawable vector elements in DOM order
       const shapeSelector = 'path, circle, rect, ellipse, polygon, polyline';
@@ -142,30 +197,59 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
       if (rawShapes.length === 0) return null;
 
       const layers: RiggedLayer[] = rawShapes.map((shape, index) => {
-        const cloned = shape.cloneNode(true) as SVGElement;
+        const cloned = shape.cloneNode(true) as SVGGeometryElement;
         const id = `rig-layer-${index}`;
         cloned.setAttribute('id', id);
 
         const existingFill = (cloned.getAttribute('fill') || '').toLowerCase();
+        const parentFill = (shape.parentElement?.closest('[fill]')?.getAttribute('fill') || '').toLowerCase();
         const classAttr = (cloned.getAttribute('class') || '').toLowerCase();
         const styleAttr = (cloned.getAttribute('style') || '').toLowerCase();
+        let classFill = '';
+        if (classAttr) {
+          for (const cls of classAttr.split(/\s+/)) {
+            if (classFills[cls]) {
+              classFill = classFills[cls];
+              break;
+            }
+          }
+        }
+        const effectiveFill = existingFill || classFill || parentFill;
+
         const isWhiteFill =
-          existingFill === '#fff' ||
-          existingFill === '#ffffff' ||
-          existingFill === 'white' ||
+          effectiveFill === '#fff' ||
+          effectiveFill === '#ffffff' ||
+          effectiveFill === 'white' ||
           styleAttr.includes('#fff') ||
           styleAttr.includes('white') ||
           (index > 0 && classAttr.includes('st0'));
 
-        const role = index === 0 && !isWhiteFill ? 'primary' : isWhiteFill ? 'cutout' : index === 0 ? 'primary' : 'cutout';
+        const role: 'primary' | 'cutout' =
+          index === 0 && !isWhiteFill ? 'primary' : isWhiteFill ? 'cutout' : index === 0 ? 'primary' : 'cutout';
         cloned.setAttribute('data-role', role);
         cloned.removeAttribute('fill');
         if ((cloned as any).style) (cloned as any).style.fill = '';
 
+        // Exact path length for stroke-draw animations
+        let length = 600;
+        try {
+          const tempSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+          tempSvg.style.cssText = 'position:fixed;left:-9999px;top:-9999px;visibility:hidden;';
+          const tempEl = cloned.cloneNode(true) as SVGGeometryElement;
+          tempSvg.appendChild(tempEl);
+          document.body.appendChild(tempSvg);
+          if (typeof tempEl.getTotalLength === 'function') {
+            length = Math.ceil(tempEl.getTotalLength()) || 600;
+          }
+          document.body.removeChild(tempSvg);
+        } catch {
+          length = 600;
+        }
+
         return {
           id,
           role,
-          length: 600,
+          length,
           outerHTML: cloned.outerHTML,
         };
       });
@@ -185,17 +269,110 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
     }
   };
 
+  // Run AI Director directly against a QueueItem object (eliminates stale closure bugs)
+  const runAiDirectorForItem = async (targetItem: QueueItem, customUserDirection = '') => {
+    if (!targetItem) return;
+
+    setIsAiGenerating(true);
+    setRenderError(null);
+    setShowVideoOnStage(false);
+
+    try {
+      const res = await studioApi.ai_direct_icon({
+        svg_content: targetItem.rawSvg,
+        name_hint: targetItem.name,
+        user_direction: customUserDirection,
+      });
+
+      if (res.success) {
+        const nextName = res.detectedTitle || targetItem.name;
+        const nextNiche = res.detectedNiche || targetItem.niche;
+        const nextConcept = res.motionConcept || res.motion_description || 'Custom AI motion choreography';
+        const nextCss = sanitizeAiCss(res.customCss || '');
+        const nextTitle = res.shutterstockTitle || res.shutterstock_title || `${nextName} Icon Animation, 4K Seamless Loop`;
+        const kwList = res.shutterstockKeywords || res.keywords || [];
+        const nextKeywords = kwList.slice(0, 48).join(', ');
+        const rawPrimary = res.primaryColorHex || res.suggested_primary_color || '';
+        const rawSecondary = res.secondaryColorHex || res.suggested_cutout_color || '';
+        const nextPrimary = /^#[0-9A-Fa-f]{6}$/.test(rawPrimary) ? rawPrimary.toUpperCase() : targetItem.primaryColor;
+        const nextSecondary = /^#[0-9A-Fa-f]{6}$/.test(rawSecondary) ? rawSecondary.toUpperCase() : targetItem.secondaryColor;
+
+        const roleMap = new Map<string, 'primary' | 'cutout'>();
+        if (Array.isArray(res.layerRoles)) {
+          res.layerRoles.forEach((lr) => {
+            if (lr.role === 'primary' || lr.role === 'cutout') {
+              roleMap.set(lr.id, lr.role);
+            }
+          });
+        }
+
+        setQueue((prev) => {
+          const updated = prev.map((it) => {
+            if (it.id !== targetItem.id) return it;
+            const updatedLayers = it.rigged.layers.map((layer) => {
+              const newRole = roleMap.get(layer.id);
+              if (!newRole) return layer;
+              return {
+                ...layer,
+                role: newRole,
+                outerHTML: layer.outerHTML.replace(/data-role="(primary|cutout)"/, `data-role="${newRole}"`),
+              };
+            });
+            return {
+              ...it,
+              name: nextName,
+              niche: nextNiche,
+              rigged: { ...it.rigged, layers: updatedLayers },
+              primaryColor: nextPrimary,
+              secondaryColor: nextSecondary,
+              aiConcept: nextConcept,
+              aiCustomCss: nextCss,
+              aiSeoTitle: nextTitle,
+              aiSeoKeywords: nextKeywords,
+            };
+          });
+          queueRef.current = updated;
+          return updated;
+        });
+
+        if (activeItemIdRef.current === targetItem.id || queueRef.current.length <= 1) {
+          setPrimaryColor(nextPrimary);
+          setSecondaryColor(nextSecondary);
+          setPreset('ai-custom');
+          setSeoTitle(nextTitle);
+          setSeoKeywords(nextKeywords);
+        }
+
+        showToast(`AI animated "${nextName}"!`);
+      } else {
+        throw new Error(res.error || 'AI Director unavailable');
+      }
+    } catch {
+      showToast('Applied built-in stagger animation.');
+      setPreset('stagger-pop');
+    } finally {
+      setIsAiGenerating(false);
+    }
+  };
+
   // Add SVG item to queue
-  const addSvgToQueue = (name: string, niche: string, rawSvgText: string, selectAfter = true, triggerAi = true) => {
+  const addSvgToQueue = async (
+    name: string,
+    niche: string,
+    rawSvgText: string,
+    selectAfter = true,
+    triggerAi = true
+  ) => {
     const rigged = parseAndRigSVG(rawSvgText);
     if (!rigged) {
       showToast('Could not detect valid vector paths in SVG.');
       return;
     }
 
+    const currentLen = queueRef.current.length;
     const newItem: QueueItem = {
-      id: `item_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`,
-      name: name || `Icon ${queue.length + 1}`,
+      id: `item_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name: name || `Icon ${currentLen + 1}`,
       niche: niche || 'Business & Medical',
       rawSvg: rawSvgText,
       rigged,
@@ -207,88 +384,49 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
       aiSeoKeywords: '',
     };
 
-    setQueue((prev) => {
-      const updated = [...prev, newItem];
-      const newIdx = updated.length - 1;
-      if (selectAfter) {
-        setActiveIndex(newIdx);
-      }
-      return updated;
-    });
+    const nextQueue = [...queueRef.current, newItem];
+    queueRef.current = nextQueue;
+    const targetIndex = nextQueue.length - 1;
+    setQueue(nextQueue);
+
+    if (selectAfter) {
+      activeItemIdRef.current = newItem.id;
+      setActiveIndex(targetIndex);
+      setShowVideoOnStage(false);
+    }
 
     if (triggerAi && autoAi) {
-      setTimeout(() => {
-        runAiDirector(queue.length, stylePrompt);
-      }, 100);
+      await runAiDirectorForItem(newItem, stylePrompt.trim());
     }
   };
 
-  // Run AI Director
-  const runAiDirector = async (itemIndex: number, customUserDirection = '') => {
-    const item = queue[itemIndex];
-    if (!item || isAiGenerating) return;
-
-    setIsAiGenerating(true);
-    setRenderError(null);
-
-    try {
-      const res = await studioApi.ai_direct_icon({
-        svg_content: item.rawSvg,
-        name_hint: item.name,
-        user_direction: customUserDirection,
-      });
-
-      if (res.success) {
-        const detectedTitle = res.shutterstock_title || item.name;
-        const newKeywords = (res.keywords || []).slice(0, 48).join(', ');
-        const suggestedPrimary = res.suggested_primary_color || item.primaryColor;
-        const suggestedCutout = res.suggested_cutout_color || item.secondaryColor;
-
-        setQueue((prev) =>
-          prev.map((it, idx) => {
-            if (idx !== itemIndex) return it;
-            return {
-              ...it,
-              aiConcept: res.motion_description || 'Custom AI motion choreography',
-              aiSeoTitle: detectedTitle,
-              aiSeoKeywords: newKeywords,
-              primaryColor: suggestedPrimary,
-              secondaryColor: suggestedCutout,
-            };
-          })
-        );
-
-        if (activeIndex === itemIndex) {
-          if (suggestedPrimary) setPrimaryColor(suggestedPrimary);
-          if (suggestedCutout) setSecondaryColor(suggestedCutout);
-          setPreset('ai-custom');
-          setSeoTitle(detectedTitle);
-          setSeoKeywords(newKeywords);
-        }
-        showToast(`AI animated "${item.name}"!`);
-      } else {
-        throw new Error(res.error || 'AI Director unavailable');
-      }
-    } catch {
-      showToast('Applied built-in sequential pop animation.');
-      if (activeIndex === itemIndex) {
-        setPreset('stagger-pop');
-      }
-    } finally {
-      setIsAiGenerating(false);
-    }
-  };
-
-  // Initial load: Add user's Pet Care Medical Cross SVG
+  // Initialize with User's Pet Care SVG and automatically run AI Director (like HTML DOMContentLoaded)
   useEffect(() => {
-    if (queue.length === 0) {
-      addSvgToQueue('Pet Care Medical Cross', 'Veterinary & Animal Clinic', DEFAULT_PET_CARE_SVG, true, false);
+    if (!initializedRef.current) {
+      initializedRef.current = true;
+      addSvgToQueue('Pet Care Medical Cross', 'Veterinary & Animal Clinic', DEFAULT_PET_CARE_SVG, true, true);
     }
   }, []);
 
   const activeItem = queue[activeIndex] || queue[0];
 
-  // Sync SEO and UI when active item or preset changes
+  // Sync palette & preset when switching active item in queue
+  const handleSelectQueueItem = (idx: number) => {
+    const item = queueRef.current[idx] || queue[idx];
+    setActiveIndex(idx);
+    if (item) activeItemIdRef.current = item.id;
+    setShowVideoOnStage(false);
+
+    if (!item) return;
+
+    if (item.primaryColor) setPrimaryColor(item.primaryColor);
+    if (item.secondaryColor) setSecondaryColor(item.secondaryColor);
+    if (item.aiCustomCss) {
+      setPreset('ai-custom');
+    }
+  };
+
+  // Sync Shutterstock SEO Title & 48 Keywords
   useEffect(() => {
     if (!activeItem) return;
 
@@ -335,9 +473,9 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
 
     const uniqueKeywords = Array.from(new Set(stockKeywords)).slice(0, 48);
     setSeoKeywords(uniqueKeywords.join(', '));
-  }, [activeIndex, activeItem?.name, preset, bgMode]);
+  }, [activeIndex, activeItem?.name, activeItem?.niche, activeItem?.aiSeoTitle, activeItem?.aiSeoKeywords, preset, bgMode]);
 
-  // Generate Dynamic CSS Animation Keyframes matching HTML
+  // Generate Dynamic CSS Animation Keyframes matching HTML exactly
   const generateAnimationCSS = (scopeSelector = '') => {
     if (!activeItem?.rigged) return '';
 
@@ -364,9 +502,9 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
     if (preset === 'ai-custom' && activeItem.aiCustomCss) {
       let scopedAiCss = activeItem.aiCustomCss.replace(/(#rig-layer-\d+|#inner-group)\b/g, `${s}$1`);
       if (speed !== 1.0) {
-        scopedAiCss = scopedAiCss.replace(/(:\s*[^;{}]*?)\b(\d+(?:\.\d+)?)s\b/g, (_, prefix, sec) => {
+        scopedAiCss = scopedAiCss.replace(/(:\s*[^;{}]*?)\b(\d+(?:\.\d+)?)s\b/g, (match, prefix, sec) => {
           const val = parseFloat(sec);
-          return val > 0 ? `${prefix}${(val / speed).toFixed(2)}s` : _;
+          return val > 0 ? `${prefix}${(val / speed).toFixed(2)}s` : match;
         });
       }
       css += `\n${scopedAiCss}`;
@@ -467,7 +605,7 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
     return css;
   };
 
-  // Build complete SVG markup with embedded CSS
+  // Build complete self-contained SVG string
   const buildStandaloneSVG = (forPreview = false) => {
     if (!activeItem?.rigged) return '';
     const scope = forPreview ? '#live-stage-svg' : '';
@@ -490,28 +628,34 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
 
   // Re-render live stage preview
   const refreshPreview = () => {
+    setShowVideoOnStage(false);
     if (previewContainerRef.current) {
+      previewContainerRef.current.innerHTML = '';
+      // Force reflow before injecting so CSS animations restart cleanly on Replay
+      void previewContainerRef.current.offsetWidth;
       previewContainerRef.current.innerHTML = buildStandaloneSVG(true);
     }
   };
 
   useEffect(() => {
-    refreshPreview();
-  }, [activeIndex, activeItem, preset, primaryColor, secondaryColor, speed]);
+    if (!showVideoOnStage) {
+      refreshPreview();
+    }
+  }, [activeIndex, activeItem, preset, primaryColor, secondaryColor, speed, showVideoOnStage]);
 
-  // Export Stock Video via RenderPy Multi-Core PyCairo Engine
+  // Export Stock Video via RenderPy Multi-Core PyCairo Engine (MP4 for solid bg, WebM with Alpha for transparent)
   const exportStockVideo = async () => {
     if (!activeItem?.rawSvg || isRecording) return;
     setIsRecording(true);
     setRecordingProgress(0);
     setRenderError(null);
-    setCompletedVideoPath(null);
 
     try {
       const backendBackdrop = bgMode === 'chroma' ? 'chroma_green' : bgMode;
       const backendPreset = preset.replace('-', '_');
       const w = resolution === '4k' ? 3840 : 1920;
       const h = resolution === '4k' ? 2160 : 1080;
+      const exportFormat = bgMode === 'alpha' ? 'webm' : 'mp4';
 
       // 1. Compile PyCairo animation script
       const pkg = await studioApi.generate_icon_factory_script({
@@ -525,6 +669,7 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
         height: h,
         fps: 30,
         name_hint: activeItem.name,
+        speed,
       });
 
       if (!pkg.success || !pkg.script_path) {
@@ -538,7 +683,8 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
         width: w,
         height: h,
         fps: 30,
-        format: 'mp4',
+        format: exportFormat,
+        transparent: bgMode === 'alpha',
         preset: 'fast',
         force: true,
       });
@@ -563,6 +709,7 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
             } else {
               const outPath = status.result?.output_path || renderRes.output_path;
               setCompletedVideoPath(outPath);
+              setShowVideoOnStage(true);
               showToast(`Exported ${resolution.toUpperCase()} Stock Video!`);
             }
           }
@@ -600,7 +747,7 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
   };
 
   return (
-    <div className="bg-slate-50 text-slate-900 rounded-2xl shadow-xl overflow-hidden border border-slate-200">
+    <div className="bg-slate-50 text-slate-900 rounded-2xl shadow-xl overflow-hidden border border-slate-200 select-text">
       <style>{`
         .checkerboard-pattern {
           background-color: #f8fafc;
@@ -614,8 +761,8 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
         }
       `}</style>
 
-      {/* Top Navigation Header matching HTML */}
-      <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30">
+      {/* Top Navigation Header (Exact match to HTML) */}
+      <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-teal-600 text-white flex items-center justify-center shadow-sm shrink-0">
             <Play className="w-5 h-5 fill-current" />
@@ -636,18 +783,16 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* AI Magic Animate Button */}
           <button
             type="button"
             disabled={isAiGenerating}
-            onClick={() => runAiDirector(activeIndex, stylePrompt)}
+            onClick={() => activeItem && runAiDirectorForItem(activeItem, stylePrompt.trim())}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white bg-gradient-to-r from-indigo-600 via-purple-600 to-teal-600 rounded-xl hover:opacity-95 active:scale-[0.99] transition shadow-sm disabled:opacity-50"
           >
             <Sparkles className="w-4 h-4" />
             <span>{isAiGenerating ? 'AI Animating...' : 'AI Magic Animate'}</span>
           </button>
 
-          {/* Upload SVGs */}
           <label className="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-semibold text-teal-700 bg-teal-50 border border-teal-200 rounded-xl hover:bg-teal-100 cursor-pointer transition">
             <Upload className="w-4 h-4" />
             <span>Upload SVGs</span>
@@ -664,7 +809,6 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
             />
           </label>
 
-          {/* Paste SVG Modal Button */}
           <button
             type="button"
             onClick={() => setShowPasteModal(true)}
@@ -674,22 +818,23 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
             <span>Paste SVG</span>
           </button>
 
-          {/* Export Stock Video Button */}
           <button
             type="button"
             disabled={isRecording}
             onClick={exportStockVideo}
             className="inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800 active:scale-[0.99] transition shadow-sm disabled:opacity-50"
           >
-            <span className="w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0 animate-pulse" />
-            <span>Export Stock Video</span>
+            <svg className="w-4 h-4 text-rose-400" fill="currentColor" viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="6" />
+            </svg>
+            <span>{isRecording ? 'Rendering Video...' : 'Export Stock Video'}</span>
           </button>
         </div>
       </header>
 
-      {/* Main Workspace (3 columns: 3-5-4) */}
+      {/* Main Workspace (Exact 3-5-4 Grid) */}
       <main className="max-w-7xl w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* ── LEFT SIDEBAR: Batch Queue & AI Director (3 cols) ── */}
+        {/* Left Sidebar: Batch Queue & AI Director (3 cols) */}
         <section className="lg:col-span-3 flex flex-col gap-5">
           {/* Dropzone & Queue */}
           <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
@@ -708,12 +853,21 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
 
             <div
               onClick={() => fileInputRef.current?.click()}
-              onDragOver={(e) => e.preventDefault()}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDragOver(true);
+              }}
+              onDragLeave={() => setIsDragOver(false)}
               onDrop={(e) => {
                 e.preventDefault();
+                setIsDragOver(false);
                 handleFileList(e.dataTransfer.files);
               }}
-              className="border-2 border-dashed border-slate-200 hover:border-teal-500 rounded-xl p-3 text-center transition cursor-pointer mb-3 bg-slate-50/50"
+              className={`border-2 border-dashed rounded-xl p-3 text-center transition cursor-pointer mb-3 ${
+                isDragOver
+                  ? 'border-teal-500 bg-teal-50/40'
+                  : 'border-slate-200 hover:border-teal-500 bg-slate-50/50'
+              }`}
             >
               <p className="text-xs font-medium text-slate-600">
                 Drag &amp; drop <span className="text-teal-600 font-semibold">.svg</span> files here
@@ -721,14 +875,13 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
               <p className="text-[11px] text-slate-400 mt-0.5">Auto-rigs layers &amp; triggers AI motion</p>
             </div>
 
-            {/* Queue Items */}
             <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
               {queue.map((item, idx) => {
                 const isActive = idx === activeIndex;
                 return (
                   <div
                     key={item.id}
-                    onClick={() => setActiveIndex(idx)}
+                    onClick={() => handleSelectQueueItem(idx)}
                     className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border text-left cursor-pointer transition ${
                       isActive ? 'border-teal-600 bg-teal-50/70' : 'border-slate-200 hover:border-slate-300 bg-white'
                     }`}
@@ -738,9 +891,9 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
                         <div
                           className="w-full h-full flex items-center justify-center"
                           dangerouslySetInnerHTML={{
-                            __html: `<svg viewBox="${item.rigged.viewBox}" class="w-full h-full">${item.rigged.layers
+                            __html: `<svg viewBox="${item.rigged.viewBox}" class="w-full h-full"><style>.q_${item.id} [data-role="primary"]{fill:${item.primaryColor};}.q_${item.id} [data-role="cutout"]{fill:${item.secondaryColor};}</style><g class="q_${item.id}">${item.rigged.layers
                               .map((l) => l.outerHTML)
-                              .join('')}</svg>`,
+                              .join('')}</g></svg>`,
                           }}
                         />
                       </div>
@@ -756,9 +909,13 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          setQueue((prev) => prev.filter((_, i) => i !== idx));
-                          if (activeIndex >= queue.length - 1) {
-                            setActiveIndex(Math.max(0, queue.length - 2));
+                          const filtered = queue.filter((_, i) => i !== idx);
+                          queueRef.current = filtered;
+                          setQueue(filtered);
+                          if (activeIndex >= filtered.length) {
+                            const nextIdx = Math.max(0, filtered.length - 1);
+                            setActiveIndex(nextIdx);
+                            activeItemIdRef.current = filtered[nextIdx]?.id || null;
                           }
                         }}
                         className="text-slate-400 hover:text-rose-600 p-1"
@@ -773,14 +930,16 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
             </div>
           </div>
 
-          {/* AI Motion Director Prompt Card */}
+          {/* AI Motion Director Prompt */}
           <div className="bg-white rounded-2xl border border-indigo-200 p-4 shadow-sm bg-gradient-to-b from-indigo-50/40 to-white">
             <div className="flex items-center gap-1.5 mb-2">
               <span className="w-2 h-2 rounded-full bg-indigo-600"></span>
               <h2 className="text-xs font-bold uppercase tracking-wider text-indigo-900">AI Motion Director</h2>
             </div>
             <p className="text-xs text-slate-600 mb-3 leading-relaxed">
-              {activeItem?.aiConcept || 'Analyzing icon geometry to engineer commercial motion...'}
+              {activeItem?.aiCustomCss
+                ? `AI Choreography: ${activeItem.aiConcept}`
+                : activeItem?.aiConcept || 'Analyzing icon geometry to engineer commercial motion...'}
             </p>
             <div className="space-y-2">
               <input
@@ -793,7 +952,7 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
               <button
                 type="button"
                 disabled={isAiGenerating}
-                onClick={() => runAiDirector(activeIndex, stylePrompt)}
+                onClick={() => activeItem && runAiDirectorForItem(activeItem, stylePrompt.trim())}
                 className="w-full py-2 px-3 text-xs font-semibold text-indigo-700 bg-indigo-100 hover:bg-indigo-200 rounded-xl transition disabled:opacity-50"
               >
                 {isAiGenerating ? 'Synthesizing...' : 'Re-Generate AI Motion'}
@@ -811,7 +970,14 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
                   <input
                     type="color"
                     value={primaryColor}
-                    onChange={(e) => setPrimaryColor(e.target.value.toUpperCase())}
+                    onChange={(e) => {
+                      const val = e.target.value.toUpperCase();
+                      setPrimaryColor(val);
+                      setShowVideoOnStage(false);
+                      setQueue((prev) =>
+                        prev.map((it, i) => (i === activeIndex ? { ...it, primaryColor: val } : it))
+                      );
+                    }}
                     className="w-7 h-7 rounded-lg cursor-pointer border-0 bg-transparent"
                   />
                   <span className="text-xs font-mono text-slate-700">{primaryColor}</span>
@@ -823,7 +989,14 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
                   <input
                     type="color"
                     value={secondaryColor}
-                    onChange={(e) => setSecondaryColor(e.target.value.toUpperCase())}
+                    onChange={(e) => {
+                      const val = e.target.value.toUpperCase();
+                      setSecondaryColor(val);
+                      setShowVideoOnStage(false);
+                      setQueue((prev) =>
+                        prev.map((it, i) => (i === activeIndex ? { ...it, secondaryColor: val } : it))
+                      );
+                    }}
                     className="w-7 h-7 rounded-lg cursor-pointer border-0 bg-transparent"
                   />
                   <span className="text-xs font-mono text-slate-700">{secondaryColor}</span>
@@ -836,7 +1009,10 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
               <div className="grid grid-cols-4 gap-1.5">
                 <button
                   type="button"
-                  onClick={() => setBgMode('white')}
+                  onClick={() => {
+                    setBgMode('white');
+                    setShowVideoOnStage(false);
+                  }}
                   className={`py-1.5 text-xs font-medium rounded-lg ${
                     bgMode === 'white'
                       ? 'border-2 border-teal-600 bg-white text-slate-800'
@@ -847,7 +1023,10 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setBgMode('dark')}
+                  onClick={() => {
+                    setBgMode('dark');
+                    setShowVideoOnStage(false);
+                  }}
                   className={`py-1.5 text-xs font-medium rounded-lg ${
                     bgMode === 'dark'
                       ? 'border-2 border-teal-600 bg-slate-900 text-white'
@@ -858,7 +1037,10 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setBgMode('chroma')}
+                  onClick={() => {
+                    setBgMode('chroma');
+                    setShowVideoOnStage(false);
+                  }}
                   className={`py-1.5 text-xs font-medium rounded-lg ${
                     bgMode === 'chroma'
                       ? 'border-2 border-teal-600 bg-[#00b140] text-white'
@@ -869,7 +1051,10 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setBgMode('alpha')}
+                  onClick={() => {
+                    setBgMode('alpha');
+                    setShowVideoOnStage(false);
+                  }}
                   className={`py-1.5 text-xs font-medium rounded-lg checkerboard-pattern text-slate-800 ${
                     bgMode === 'alpha' ? 'border-2 border-teal-600' : 'border border-slate-200'
                   }`}
@@ -881,7 +1066,7 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
           </div>
         </section>
 
-        {/* ── CENTER STAGE: Live 16:9 Stock Preview & Presets (5 cols) ── */}
+        {/* Center Stage: Live 16:9 Stock Preview & Presets (5 cols) */}
         <section className="lg:col-span-5 flex flex-col gap-5">
           {/* 16:9 Stage Card */}
           <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col">
@@ -895,7 +1080,7 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
               <div className="flex items-center gap-2">
                 <select
                   value={resolution}
-                  onChange={(e) => setResolution(e.target.value as any)}
+                  onChange={(e) => setResolution(e.target.value as '1080p' | '4k')}
                   className="text-xs font-medium bg-slate-100 border border-slate-200 rounded-lg px-2 py-1 text-slate-700 focus:outline-none"
                 >
                   <option value="1080p">1920&times;1080 (Full HD)</option>
@@ -923,13 +1108,14 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
                   : 'checkerboard-pattern'
               }`}
             >
-              {/* Completed Video Player or Live Animated SVG Preview */}
-              {completedVideoPath ? (
+              {showVideoOnStage && completedVideoPath ? (
                 <video
+                  key={completedVideoPath}
                   src={studioApi.getRenderedVideoUrl(completedVideoPath, false)}
                   autoPlay
                   loop
                   controls
+                  playsInline
                   className="w-full h-full object-contain"
                 />
               ) : (
@@ -941,19 +1127,23 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
 
               {/* AI Generating Overlay */}
               {isAiGenerating && (
-                <div className="absolute inset-0 bg-slate-900/75 backdrop-blur-sm flex flex-col items-center justify-center text-white p-4 text-center z-10 animate-fadeIn">
+                <div className="absolute inset-0 bg-slate-900/75 backdrop-blur-sm flex flex-col items-center justify-center text-white p-4 text-center z-10">
                   <div className="w-9 h-9 border-4 border-indigo-400 border-t-transparent rounded-full animate-spin mb-2.5"></div>
                   <p className="text-sm font-semibold">Gemini AI Choreography in Progress...</p>
-                  <p className="text-xs text-slate-300 mt-0.5">Inspecting paths &amp; engineering seamless keyframes</p>
+                  <p className="text-xs text-slate-300 mt-0.5">
+                    Inspecting paths &amp; engineering seamless keyframes
+                  </p>
                 </div>
               )}
 
               {/* Video Recording / Rendering Overlay */}
               {isRecording && (
-                <div className="absolute inset-0 bg-slate-900/80 backdrop-blur-sm flex flex-col items-center justify-center text-white p-4 text-center z-20 animate-fadeIn">
+                <div className="absolute inset-0 bg-slate-900/80 backdrop-blur-sm flex flex-col items-center justify-center text-white p-4 text-center z-20">
                   <div className="w-9 h-9 border-4 border-rose-500 border-t-transparent rounded-full animate-spin mb-2.5"></div>
                   <p className="text-sm font-semibold">Rendering Seamless Stock Loop...</p>
-                  <p className="text-xs text-slate-300 mt-1">Encoding 5-second master clip ({recordingProgress}%)</p>
+                  <p className="text-xs text-slate-300 mt-1">
+                    Encoding 5-second master clip ({recordingProgress}%)
+                  </p>
                 </div>
               )}
             </div>
@@ -968,10 +1158,15 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
                   max="2.5"
                   step="0.1"
                   value={speed}
-                  onChange={(e) => setSpeed(parseFloat(e.target.value))}
+                  onChange={(e) => {
+                    setSpeed(parseFloat(e.target.value));
+                    setShowVideoOnStage(false);
+                  }}
                   className="flex-1 accent-teal-600 cursor-pointer"
                 />
-                <span className="text-xs font-mono font-semibold text-slate-700 w-9 text-right">{speed.toFixed(1)}x</span>
+                <span className="text-xs font-mono font-semibold text-slate-700 w-9 text-right">
+                  {speed.toFixed(1)}x
+                </span>
               </div>
 
               <div className="flex items-center gap-2">
@@ -985,6 +1180,7 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
                 <button
                   type="button"
                   onClick={() => {
+                    if (!activeItem) return;
                     const svgCode = buildStandaloneSVG(false);
                     const blob = new Blob([svgCode], { type: 'image/svg+xml;charset=utf-8' });
                     const url = URL.createObjectURL(blob);
@@ -1005,21 +1201,28 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
               </div>
             </div>
 
-            {/* Video Render Result Actions */}
+            {/* Rendered Video Download & Playback Bar */}
             {completedVideoPath && (
-              <div className="mt-3 p-3 rounded-xl border border-emerald-500/30 bg-emerald-50 flex items-center justify-between">
+              <div className="mt-3 p-3 rounded-xl border border-emerald-500/30 bg-emerald-50 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs text-emerald-800 font-semibold">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  <span>Stock Video Ready!</span>
+                  <span>Stock Video Ready ({bgMode === 'alpha' ? 'WebM Alpha' : 'MP4'})</span>
                 </div>
                 <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowVideoOnStage(!showVideoOnStage)}
+                    className="px-2.5 py-1 text-xs font-medium text-teal-700 bg-white border border-teal-200 hover:bg-teal-50 rounded-lg"
+                  >
+                    {showVideoOnStage ? 'Live SVG' : 'Play Video'}
+                  </button>
                   <a
                     href={studioApi.getRenderedVideoUrl(completedVideoPath, true)}
-                    download={`${activeItem.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${resolution}-loop.mp4`}
+                    download={`${(activeItem?.name || 'icon').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${resolution}-loop.${bgMode === 'alpha' ? 'webm' : 'mp4'}`}
                     className="inline-flex items-center gap-1 px-3 py-1 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-sm"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>Download MP4</span>
+                    <span>Download {bgMode === 'alpha' ? 'WebM' : 'MP4'}</span>
                   </a>
                   <button
                     type="button"
@@ -1048,13 +1251,13 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
               Motion Choreography Presets
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {/* Preset 1: AI Bespoke Motion */}
               <button
                 type="button"
                 onClick={() => {
                   setPreset('ai-custom');
-                  if (!activeItem.aiCustomCss) {
-                    runAiDirector(activeIndex, stylePrompt);
+                  setShowVideoOnStage(false);
+                  if (activeItem && !activeItem.aiCustomCss) {
+                    runAiDirectorForItem(activeItem, stylePrompt.trim());
                   }
                 }}
                 className={`text-left p-3 rounded-xl transition ${
@@ -1068,14 +1271,18 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
                   <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-600 text-white">AI</span>
                 </div>
                 <p className="text-[11px] text-slate-600 mt-1 line-clamp-2">
-                  {activeItem.aiConcept || 'Tailored per-layer motion engineered by Gemini AI for this specific icon.'}
+                  {activeItem?.aiCustomCss
+                    ? activeItem.aiConcept
+                    : 'Tailored per-layer motion engineered by Gemini AI for this specific icon.'}
                 </p>
               </button>
 
-              {/* Preset 2: Sequential Layer Pop */}
               <button
                 type="button"
-                onClick={() => setPreset('stagger-pop')}
+                onClick={() => {
+                  setPreset('stagger-pop');
+                  setShowVideoOnStage(false);
+                }}
                 className={`text-left p-3 rounded-xl transition ${
                   preset === 'stagger-pop'
                     ? 'border-2 border-teal-600 bg-teal-50/50'
@@ -1083,13 +1290,17 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
                 }`}
               >
                 <div className="text-xs font-bold text-slate-800">Sequential Layer Pop</div>
-                <p className="text-[11px] text-slate-500 mt-1">Primary shape lands first, inner elements pop in sequentially.</p>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Primary shape lands first, inner elements pop in sequentially.
+                </p>
               </button>
 
-              {/* Preset 3: Heartbeat & Glow Pulse */}
               <button
                 type="button"
-                onClick={() => setPreset('heartbeat')}
+                onClick={() => {
+                  setPreset('heartbeat');
+                  setShowVideoOnStage(false);
+                }}
                 className={`text-left p-3 rounded-xl transition ${
                   preset === 'heartbeat'
                     ? 'border-2 border-teal-600 bg-teal-50/50'
@@ -1097,13 +1308,17 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
                 }`}
               >
                 <div className="text-xs font-bold text-slate-800">Heartbeat &amp; Glow Pulse</div>
-                <p className="text-[11px] text-slate-500 mt-1">Double-beat rhythmic pulse ideal for health, medical &amp; UI loaders.</p>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Double-beat rhythmic pulse ideal for health, medical &amp; UI loaders.
+                </p>
               </button>
 
-              {/* Preset 4: Playful Float & Tilt */}
               <button
                 type="button"
-                onClick={() => setPreset('float-tilt')}
+                onClick={() => {
+                  setPreset('float-tilt');
+                  setShowVideoOnStage(false);
+                }}
                 className={`text-left p-3 rounded-xl transition ${
                   preset === 'float-tilt'
                     ? 'border-2 border-teal-600 bg-teal-50/50'
@@ -1111,13 +1326,17 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
                 }`}
               >
                 <div className="text-xs font-bold text-slate-800">Playful Float &amp; Tilt</div>
-                <p className="text-[11px] text-slate-500 mt-1">Gentle levitation with subtle character rock and inner bounce.</p>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Gentle levitation with subtle character rock and inner bounce.
+                </p>
               </button>
 
-              {/* Preset 5: Vector Stroke Reveal */}
               <button
                 type="button"
-                onClick={() => setPreset('stroke-draw')}
+                onClick={() => {
+                  setPreset('stroke-draw');
+                  setShowVideoOnStage(false);
+                }}
                 className={`text-left p-3 rounded-xl transition sm:col-span-2 ${
                   preset === 'stroke-draw'
                     ? 'border-2 border-teal-600 bg-teal-50/50'
@@ -1125,13 +1344,15 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
                 }`}
               >
                 <div className="text-xs font-bold text-slate-800">Vector Stroke Reveal</div>
-                <p className="text-[11px] text-slate-500 mt-1">Self-drawing outline reveal that fills into solid vector shapes.</p>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Self-drawing outline reveal that fills into solid vector shapes.
+                </p>
               </button>
             </div>
           </div>
         </section>
 
-        {/* ── RIGHT COLUMN: Shutterstock SEO & Export Guide (4 cols) ── */}
+        {/* Right Column: Shutterstock SEO & Export Guide (4 cols) */}
         <section className="lg:col-span-4 flex flex-col gap-5">
           <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-4">
             <div className="flex items-center justify-between">
@@ -1182,7 +1403,7 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
             </div>
           </div>
 
-          {/* Microstock Workflow Checklist Card matching HTML */}
+          {/* Microstock Workflow Checklist */}
           <div className="bg-slate-900 text-slate-200 rounded-2xl p-4 shadow-sm space-y-2.5">
             <h3 className="text-xs font-bold uppercase tracking-wider text-teal-400">
               Microstock Cashcow Pipeline
@@ -1205,8 +1426,7 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
                 <span className="text-teal-400 font-bold">3.</span>
                 <span>
                   Upload video clips to <strong>Shutterstock Footage</strong> &amp; <strong>Adobe Stock</strong>, and{' '}
-                  <code className="text-teal-300">.svg</code> files to <strong>IconScout</strong> &amp;{' '}
-                  <strong>Envato</strong>.
+                  <code>.svg</code> files to <strong>IconScout</strong> &amp; <strong>Envato</strong>.
                 </span>
               </li>
             </ul>
@@ -1214,9 +1434,9 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
         </section>
       </main>
 
-      {/* Paste SVG Modal matching HTML */}
+      {/* Paste SVG Modal */}
       {showPasteModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fadeIn">
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-2xl max-w-lg w-full p-5 shadow-xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-900">Paste Raw SVG Code</h3>
@@ -1254,7 +1474,7 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
 
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">
-                SVG Markup (<code className="text-slate-700">&lt;svg&gt;...&lt;/svg&gt;</code>)
+                SVG Markup (`&lt;svg&gt;...&lt;/svg&gt;`)
               </label>
               <textarea
                 rows={7}
@@ -1276,16 +1496,17 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
               <button
                 type="button"
                 onClick={() => {
-                  if (!pasteModalSvg.trim()) return;
+                  const raw = pasteModalSvg.trim();
+                  if (!raw) return;
                   const name = pasteModalName.trim() || `Uploaded Icon ${queue.length + 1}`;
                   const niche = pasteModalNiche.trim() || 'Business & Tech';
-                  addSvgToQueue(name, niche, pasteModalSvg.trim(), true, true);
                   setPasteModalSvg('');
                   setPasteModalName('');
                   setPasteModalNiche('');
                   setShowPasteModal(false);
+                  addSvgToQueue(name, niche, raw, true, true);
                 }}
-                className="px-4 py-2 text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 rounded-xl shadow-sm"
+                className="px-4 py-2 text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 rounded-xl"
               >
                 Import &amp; AI Animate
               </button>
@@ -1294,13 +1515,14 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
         </div>
       )}
 
-      {/* Floating Toast Banner */}
+      {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed bottom-5 right-5 bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-xl shadow-lg transition-opacity duration-200 z-50 animate-fadeIn">
+        <div className="fixed bottom-5 right-5 bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-xl shadow-lg transition-opacity duration-200 z-50">
           {toastMessage}
         </div>
       )}
     </div>
   );
 };
+
 export default IconAnimatorStudio;
