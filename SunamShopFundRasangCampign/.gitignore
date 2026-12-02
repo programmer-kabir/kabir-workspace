@@ -1,0 +1,32 @@
+# Environment & Secrets
+/server/.env
+.env
+/server/database/*_live.sql
+
+# Composer & Node Dependencies
+/server/vendor/
+/user/node_modules/
+/user/dist/
+/admin_frontend/node_modules/
+/admin_frontend/dist/
+
+# Built SPA Bundles inside server/public
+/server/public/assets/user/
+/server/public/admin/assets/
+/server/public/index.html
+/server/public/admin/index.html
+
+# Private User Data & Runtime Files
+/server/private_storage/kyc_docs/*
+!/server/private_storage/kyc_docs/.gitkeep
+/server/private_storage/signatures/*
+!/server/private_storage/signatures/.gitkeep
+/server/private_storage/mpdf_tmp/*
+!/server/private_storage/mpdf_tmp/.gitkeep
+
+# OS & Editor Files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log

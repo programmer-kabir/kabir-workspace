@@ -1,0 +1,163 @@
+<?php
+declare(strict_types=1);
+
+require_once dirname(__DIR__, 3) . '/includes/db.php';
+require_once dirname(__DIR__, 3) . '/includes/slot_engine.php';
+
+send_cors_headers();
+require_method('POST');
+verify_csrf_token();
+
+$pdo = null;
+$storedFiles = [];
+
+function cleanup_resubmit_files(array $paths): void
+{
+    foreach ($paths as $path) {
+        if (is_string($path) && is_file($path)) {
+            @unlink($path);
+        }
+    }
+}
+
+try {
+    $investorId = require_investor_auth();
+    $pdo = get_db();
+    enforce_rate_limit($pdo, 'investor_resubmit', 6, 600);
+
+    $paymentMethod = trim((string) ($_POST['payment_method'] ?? ''));
+    $transactionId = trim((string) ($_POST['transaction_id'] ?? ''));
+
+    $allowedMethods = ['bank_transfer', 'bank_deposit', 'bkash', 'nagad'];
+    if (!in_array($paymentMethod, $allowedMethods, true)) {
+        json_error('সঠিক পেমেন্ট মেথড নির্বাচন করুন।', 422);
+    }
+    if (mb_strlen($transactionId) < 4 || mb_strlen($transactionId) > 100 || preg_match('/^[A-Za-z0-9\-_.\s]+$/', $transactionId) !== 1) {
+        json_error('সঠিক ট্রানজেকশন আইডি বা ব্যাংক রেফারেন্স লিখুন।', 422);
+    }
+    if (empty($_FILES['payment_slip']) || ($_FILES['payment_slip']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+        json_error('নতুন পেমেন্ট স্লিপ বা স্ক্রিনশট আপলোড করা আবশ্যক।', 422);
+    }
+
+    $pdo->beginTransaction();
+
+    $state = lock_and_sync_slot_state($pdo);
+    $settings = $state['settings'];
+
+    $invStmt = $pdo->prepare(
+        'SELECT id, status, nid_front, nid_back FROM investors WHERE id = :id FOR UPDATE'
+    );
+    $invStmt->execute([':id' => $investorId]);
+    $investor = $invStmt->fetch();
+
+    if (!$investor) {
+        $pdo->rollBack();
+        json_error('ইনভেস্টর প্রোফাইল পাওয়া যায়নি।', 404);
+    }
+
+    if (!in_array($investor['status'], ['rejected', 'expired'], true)) {
+        $pdo->rollBack();
+        json_error('শুধুমাত্র বাতিল (Rejected) অথবা মেয়াদোত্তীর্ণ (Expired) আবেদনই পুনরায় সাবমিট করা যাবে।', 409);
+    }
+
+    if ($settings['registration_status'] !== 'open') {
+        $pdo->rollBack();
+        json_error('রেজিস্ট্রেশন বর্তমানে বন্ধ রয়েছে।', 403);
+    }
+
+    if ($state['available_slots'] <= 0) {
+        $pdo->rollBack();
+        json_error('দুঃখিত, এই মুহূর্তে কোনো স্লট খালি নেই।', 409);
+    }
+
+    $txStmt = $pdo->prepare('SELECT id FROM payments WHERE active_tx_id = UPPER(TRIM(:tx)) LIMIT 1');
+    $txStmt->execute([':tx' => $transactionId]);
+    if ($txStmt->fetch()) {
+        $pdo->rollBack();
+        json_error('এই ট্রানজেকশন আইডি ইতিমধ্যে অন্য একটি সক্রিয় বা ভেরিফায়েড পেমেন্টে ব্যবহৃত হয়েছে।', 409);
+    }
+
+    try {
+        $slipFile = sanitize_and_store_image($_FILES['payment_slip'], KYC_DOCS_PATH);
+        $storedFiles[] = KYC_DOCS_PATH . DIRECTORY_SEPARATOR . $slipFile;
+
+        $nidFrontFile = $investor['nid_front'];
+        if (!empty($_FILES['nid_front']) && ($_FILES['nid_front']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            $nidFrontFile = sanitize_and_store_image($_FILES['nid_front'], KYC_DOCS_PATH);
+            $storedFiles[] = KYC_DOCS_PATH . DIRECTORY_SEPARATOR . $nidFrontFile;
+        }
+
+        $nidBackFile = $investor['nid_back'];
+        if (!empty($_FILES['nid_back']) && ($_FILES['nid_back']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            $nidBackFile = sanitize_and_store_image($_FILES['nid_back'], KYC_DOCS_PATH);
+            $storedFiles[] = KYC_DOCS_PATH . DIRECTORY_SEPARATOR . $nidBackFile;
+        }
+    } catch (RuntimeException $fileErr) {
+        $pdo->rollBack();
+        cleanup_resubmit_files($storedFiles);
+        json_error($fileErr->getMessage(), 422);
+    }
+
+    $perSlotAmount = (float) $settings['per_slot_amount'];
+
+    $insertPayment = $pdo->prepare(
+        "INSERT INTO payments (
+            investor_id, amount, payment_method, transaction_id, slip_file, payment_status
+        ) VALUES (
+            :investor_id, :amount, :payment_method, :transaction_id, :slip_file, 'pending_verification'
+        )"
+    );
+    $insertPayment->execute([
+        ':investor_id'    => $investorId,
+        ':amount'         => $perSlotAmount,
+        ':payment_method' => $paymentMethod,
+        ':transaction_id' => $transactionId,
+        ':slip_file'      => $slipFile,
+    ]);
+
+    $updateInvestor = $pdo->prepare(
+        "UPDATE investors
+         SET status = 'pending',
+             nid_front = :nid_front,
+             nid_back = :nid_back,
+             reject_reason = NULL,
+             rejected_at = NULL,
+             expires_at = DATE_ADD(NOW(), INTERVAL 24 HOUR),
+             updated_at = NOW()
+         WHERE id = :id"
+    );
+    $updateInvestor->execute([
+        ':nid_front' => $nidFrontFile,
+        ':nid_back'  => $nidBackFile,
+        ':id'        => $investorId,
+    ]);
+
+    write_audit_log($pdo, null, 'investor_resubmitted', $investorId, [
+        'payment_method' => $paymentMethod,
+        'transaction_id' => strtoupper(trim($transactionId)),
+    ]);
+
+    $pdo->commit();
+
+    json_response([
+        'ok'      => true,
+        'message' => 'আপনার নতুন পেমেন্ট স্লিপ সফলভাবে জমা হয়েছে! স্লটটি ২৪ ঘণ্টার জন্য সংরক্ষিত করা হয়েছে।',
+    ]);
+} catch (PDOException $e) {
+    if ($pdo instanceof PDO && $pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    cleanup_resubmit_files($storedFiles);
+    if ((string) $e->getCode() === '23000') {
+        json_error('দুঃখিত, আপনার এনআইডি/মোবাইল বা ট্রানজেকশন আইডি ইতিমধ্যে অন্য সক্রিয় স্লটে ব্যবহৃত হয়েছে।', 409);
+    }
+    error_log('Investor resubmit PDO error: ' . $e->getMessage());
+    json_error('রি-সাবমিশন সম্পন্ন করা যায়নি।', 500);
+} catch (Throwable $e) {
+    if ($pdo instanceof PDO && $pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    cleanup_resubmit_files($storedFiles);
+    error_log('Investor resubmit error: ' . $e->getMessage());
+    json_error('রি-সাবমিশন প্রক্রিয়াকরণে সমস্যা হয়েছে।', 500);
+}
