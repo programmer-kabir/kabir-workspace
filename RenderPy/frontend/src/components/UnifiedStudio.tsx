@@ -93,45 +93,6 @@ const DEFAULT_AI_MODELS: AIModelOption[] = [
   { id: 'gemini-3.1-flash-lite', name: 'Gemini 3.1 Flash Lite', tag: 'Creative Lite', desc: 'Smooth vector math curves' },
 ];
 
-interface SvgMotionPreset {
-  id: string;
-  name: string;
-  tag: string;
-  description: string;
-  icon: string;
-}
-
-const SVG_MOTION_PRESETS: SvgMotionPreset[] = [
-  {
-    id: 'outline_draw',
-    name: 'Stroke Draw & Reveal',
-    tag: 'Classic Calligraphy',
-    description: 'Laser tracing progressive stroke revelation followed by smooth fill fade-in and ambient floating.',
-    icon: '🖋️',
-  },
-  {
-    id: 'cyber_neon',
-    name: 'Cyber Neon Pulse',
-    tag: 'Cyberpunk Glow',
-    description: 'Multi-pass additive neon bloom with high-frequency pulse modulation and subtle futuristic tech grid.',
-    icon: '⚡',
-  },
-  {
-    id: 'float_3d',
-    name: '3D Floating & Tilt',
-    tag: 'Cinematic Perspective',
-    description: 'Affine perspective 3D pitch/yaw tilt, smooth harmonic levitation, and dynamic ground drop shadow.',
-    icon: '🌌',
-  },
-  {
-    id: 'elastic_bounce',
-    name: 'Elastic Pop & Bounce',
-    tag: 'High Energy Entrance',
-    description: 'Spring overshoot entrance with landing shockwave ring and rhythmic liquid heartbeat bounce.',
-    icon: '💥',
-  },
-];
-
 const SAMPLE_SVGS = [
   {
     name: 'RenderPy Rocket',
@@ -219,8 +180,14 @@ export default function UnifiedStudio({ systemInfo, isReady }: UnifiedStudioProp
   // SVG Vector Motion State
   const [svgContent, setSvgContent] = useState<string>('');
   const [svgFileName, setSvgFileName] = useState<string>('');
-  const [svgPreset, setSvgPreset] = useState<string>('outline_draw');
   const [svgCustomPrompt, setSvgCustomPrompt] = useState<string>('');
+  const [svgChoreographySummary, setSvgChoreographySummary] = useState<string | null>(null);
+  const [svgQaReport, setSvgQaReport] = useState<{
+    passed: boolean;
+    healed: boolean;
+    motion_score: number;
+    issues: string[];
+  } | null>(null);
   const [svgMetadata, setSvgMetadata] = useState<{
     elements_count?: number;
     viewBox?: number[];
@@ -233,6 +200,8 @@ export default function UnifiedStudio({ systemInfo, isReady }: UnifiedStudioProp
   const handleLoadSampleSvg = async (svgStr: string, name: string) => {
     setSvgContent(svgStr);
     setSvgFileName(name);
+    setSvgChoreographySummary(null);
+    setSvgQaReport(null);
     setIsParsingSvg(true);
     try {
       const res = await studioApi.parse_svg(svgStr);
@@ -262,6 +231,8 @@ export default function UnifiedStudio({ systemInfo, isReady }: UnifiedStudioProp
       if (content) {
         setSvgContent(content);
         setSvgFileName(file.name);
+        setSvgChoreographySummary(null);
+        setSvgQaReport(null);
         setIsParsingSvg(true);
         try {
           const res = await studioApi.parse_svg(content);
@@ -485,14 +456,21 @@ export default function UnifiedStudio({ systemInfo, isReady }: UnifiedStudioProp
         return;
       }
 
+      const customConcept = svgCustomPrompt.trim();
       setIsGeneratingScript(true);
-      setAiStepText(`Compiling vector geometry and ${svgPreset.replace('_', ' ')} motion curves...`);
+      setSvgChoreographySummary(null);
+      setSvgQaReport(null);
+      setAiStepText(
+        customConcept
+          ? 'Inspecting #ID SVG Sight Map, choreographing & self-checking frames...'
+          : 'Thinking like a choreographer & self-verifying preview frames...'
+      );
 
       try {
         const svgRes = await studioApi.generate_svg_animation({
           svg_content: svgContent.trim(),
-          preset: svgPreset,
-          prompt: svgCustomPrompt.trim(),
+          preset: customConcept ? 'custom_ai' : 'auto',
+          prompt: customConcept,
           duration,
           width,
           height,
@@ -507,8 +485,17 @@ export default function UnifiedStudio({ systemInfo, isReady }: UnifiedStudioProp
         if (svgRes.metadata) {
           setScriptMeta(svgRes.metadata);
         }
+        if (svgRes.choreography_summary) {
+          setSvgChoreographySummary(svgRes.choreography_summary);
+        }
+        if (svgRes.qa_report) {
+          setSvgQaReport(svgRes.qa_report);
+        }
+        if (svgRes.model_used) {
+          setLastUsedModel(svgRes.model_used);
+        }
 
-        setAiStepText('Vector motion script verified! Starting multi-core turbo render...');
+        setAiStepText('Frames verified! Starting multi-core turbo render...');
         setIsGeneratingScript(false);
 
         // Immediately start multi-core render
@@ -816,7 +803,7 @@ export default function UnifiedStudio({ systemInfo, isReady }: UnifiedStudioProp
                     <div className="flex items-center justify-between border-b border-white/[0.06] pb-2">
                       <span className="text-slate-400">Geometry Summary</span>
                       <span className="font-mono text-sky-300 font-bold">
-                        {svgMetadata?.elements_count ?? 0} Elements ({svgPreset.replace('_', ' ')})
+                        {svgMetadata?.elements_count ?? 0} Elements
                       </span>
                     </div>
 
@@ -892,56 +879,6 @@ export default function UnifiedStudio({ systemInfo, isReady }: UnifiedStudioProp
               </div>
             )}
 
-            {/* Motion Presets Grid */}
-            <div className="space-y-2 pt-2">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
-                  <span>Choose Vector Motion Preset</span>
-                </label>
-                <span className="text-[11px] font-mono text-sky-400 font-medium">
-                  Pure PyCairo Native Vectors
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                {SVG_MOTION_PRESETS.map((presetItem) => {
-                  const isSelected = svgPreset === presetItem.id;
-                  return (
-                    <button
-                      key={presetItem.id}
-                      type="button"
-                      onClick={() => setSvgPreset(presetItem.id)}
-                      disabled={isGeneratingScript || isRendering}
-                      className={`rounded-2xl p-4 text-left border transition-all duration-300 relative overflow-hidden group ${
-                        isSelected
-                          ? 'border-sky-400/80 bg-sky-950/40 shadow-lg shadow-sky-500/15 ring-2 ring-sky-400/20'
-                          : 'border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.05] hover:border-white/20'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between mb-2">
-                        <span className="text-2xl">{presetItem.icon}</span>
-                        <span
-                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
-                            isSelected
-                              ? 'border-sky-400/40 bg-sky-400/20 text-sky-200'
-                              : 'border-white/10 bg-white/[0.03] text-slate-400'
-                          }`}
-                        >
-                          {presetItem.tag}
-                        </span>
-                      </div>
-                      <h5 className="text-xs font-bold text-white group-hover:text-sky-300 transition">
-                        {presetItem.name}
-                      </h5>
-                      <p className="text-[11px] text-slate-400 mt-1 leading-relaxed line-clamp-2">
-                        {presetItem.description}
-                      </p>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
             {/* Optional Custom AI Vector Motion Prompt */}
             <div className="rounded-2xl border border-white/[0.08] bg-white/[0.02] p-3.5 space-y-2">
               <div className="flex items-center justify-between">
@@ -950,17 +887,35 @@ export default function UnifiedStudio({ systemInfo, isReady }: UnifiedStudioProp
                   <span>Custom Motion Concept (Optional)</span>
                 </label>
                 <span className="text-[11px] text-slate-400 font-mono">
-                  Leave blank to use chosen preset
+                  Inspects SVG visuals first for automatic choreography
                 </span>
               </div>
               <input
                 type="text"
                 value={svgCustomPrompt}
                 onChange={(e) => setSvgCustomPrompt(e.target.value)}
-                placeholder="e.g. Explode into spinning neon particles, pause mid-air, then violently reassemble with an electric flash..."
+                placeholder="e.g. Pop cards left-to-right, bounce the floating upload arrow, glow softly..."
                 disabled={isGeneratingScript || isRendering}
                 className="w-full rounded-xl border border-white/10 bg-slate-900/80 py-2.5 px-3.5 text-xs text-white placeholder-slate-500 transition focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
               />
+              {svgChoreographySummary && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] font-mono">
+                  <span className="text-sky-300/90">
+                    Director ({lastUsedModel || 'auto'}): {svgChoreographySummary}
+                  </span>
+                  {svgQaReport && (
+                    <span
+                      className={`px-2 py-0.5 rounded-full border ${
+                        svgQaReport.passed
+                          ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
+                          : 'border-amber-500/30 bg-amber-500/15 text-amber-300'
+                      }`}
+                    >
+                      {svgQaReport.healed ? 'Auto-Healed QA ✓' : svgQaReport.passed ? 'Self-QA Passed ✓' : 'QA Adjusted'} ({Math.round(svgQaReport.motion_score * 100)}%)
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         ) : (
