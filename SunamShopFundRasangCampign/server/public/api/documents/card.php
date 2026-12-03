@@ -13,8 +13,19 @@ try {
     $pdo = get_db();
     $investor = fetch_approved_investor_for_document($pdo, $investorId);
 
-    $format = ($_GET['format'] ?? 'png') === 'pdf' ? 'pdf' : 'png';
+    $rawFormat = (string) ($_GET['format'] ?? 'png');
+    $format = in_array($rawFormat, ['pdf', 'qr', 'png'], true) ? $rawFormat : 'png';
     $verifyUrl = build_verify_url((string) $investor['slot_code'], (string) $investor['verification_hash']);
+
+    if ($format === 'qr') {
+        $qrBytes = generate_qr_png_binary($verifyUrl, 10);
+        header('Content-Type: image/png');
+        header('Content-Length: ' . strlen($qrBytes));
+        header('X-Content-Type-Options: nosniff');
+        header('Cache-Control: private, no-store');
+        echo $qrBytes;
+        exit;
+    }
 
     if ($format === 'png') {
         $pngBytes = render_membership_card_png($investor, $verifyUrl);
@@ -22,19 +33,26 @@ try {
 
         header('Content-Type: image/png');
         header('Content-Disposition: attachment; filename="' . $filename . '"');
+        header('Content-Length: ' . strlen($pngBytes));
         header('X-Content-Type-Options: nosniff');
         header('Cache-Control: private, no-store');
         echo $pngBytes;
         exit;
     }
 
-    $qrDataUri = generate_qr_data_uri($verifyUrl, 6);
+    $qrDataUri = generate_qr_data_uri($verifyUrl, 8);
     ob_start();
     include TEMPLATES_PATH . DIRECTORY_SEPARATOR . 'card_pdf.php';
     $html = (string) ob_get_clean();
 
     $mpdf = create_mpdf_instance([
-        'format' => [145, 92],
+        'format'        => [145, 87],
+        'margin_left'   => 0,
+        'margin_right'  => 0,
+        'margin_top'    => 0,
+        'margin_bottom' => 0,
+        'margin_header' => 0,
+        'margin_footer' => 0,
     ]);
     $mpdf->SetTitle("Sunamshop Membership Card - {$investor['slot_code']}");
     $mpdf->WriteHTML($html);
@@ -42,11 +60,7 @@ try {
     $filename = sprintf('Sunamshop-Card-%s.pdf', $investor['slot_code']);
     $pdfBytes = $mpdf->Output($filename, \Mpdf\Output\Destination::STRING_RETURN);
 
-    header('Content-Type: application/pdf');
-    header('Content-Disposition: inline; filename="' . $filename . '"');
-    header('X-Content-Type-Options: nosniff');
-    header('Cache-Control: private, no-store');
-    echo $pdfBytes;
+    stream_generated_pdf($pdfBytes, $filename);
 } catch (Throwable $e) {
     error_log('Membership card error: ' . $e->getMessage());
     json_error('মেম্বারশিপ কার্ড তৈরি করতে সমস্যা হয়েছে।', 500);

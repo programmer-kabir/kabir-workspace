@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
+import MobileBottomNav from '../components/MobileBottomNav';
 import { apiFetch } from '../utils/api';
 
 export default function LoginPage() {
@@ -72,9 +73,9 @@ export default function LoginPage() {
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(201,154,59,0.09),transparent_42%),radial-gradient(circle_at_bottom_left,rgba(14,165,233,0.06),transparent_42%)]" />
 
         <div className="relative mx-auto w-full max-w-6xl">
-          <div className="grid grid-cols-1 overflow-hidden rounded-[2rem] border border-slate-200 bg-white shadow-[0_24px_60px_-15px_rgba(15,23,42,0.12)] lg:grid-cols-12">
-            {/* Left Clean Light Info Panel */}
-            <div className="flex flex-col justify-between border-b border-slate-200 bg-slate-50 p-7 text-slate-900 sm:p-10 lg:col-span-5 lg:border-b-0 lg:border-r">
+          <div className="grid grid-cols-1 overflow-hidden rounded-[1.5rem] sm:rounded-[2rem] border border-slate-200 bg-white shadow-[0_24px_60px_-15px_rgba(15,23,42,0.12)] lg:grid-cols-12">
+            {/* Left on Desktop / Below on Mobile */}
+            <div className="order-2 lg:order-1 flex flex-col justify-between border-t border-slate-200 bg-slate-50 p-6 text-slate-900 sm:p-10 lg:col-span-5 lg:border-t-0 lg:border-r">
               <div>
                 <div className="inline-flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3.5 py-1 text-[11px] font-semibold text-amber-900">
                   <ShieldCheck className="h-3.5 w-3.5 text-amber-700" />
@@ -123,8 +124,8 @@ export default function LoginPage() {
               </div>
             </div>
 
-            {/* Right White Login Form Panel */}
-            <div className="bg-white p-7 sm:p-10 lg:col-span-7 flex flex-col justify-center">
+            {/* Right White Login Form Panel (First on Mobile) */}
+            <div className="order-1 lg:order-2 bg-white p-6 sm:p-10 lg:col-span-7 flex flex-col justify-center">
               <div className="mb-6">
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-100 px-3 py-1 text-[11px] font-semibold text-slate-700">
                   <Lock className="h-3 w-3" />
@@ -154,11 +155,13 @@ export default function LoginPage() {
                     <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                     <input
                       type="tel"
+                      inputMode="tel"
+                      autoComplete="tel"
                       required
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
                       placeholder="017XXXXXXXX"
-                      className="w-full min-h-[48px] rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-4 py-2.5 font-mono text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-slate-900 focus:bg-white"
+                      className="w-full min-h-[48px] rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-4 py-2.5 font-mono text-base sm:text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-slate-900 focus:bg-white"
                     />
                   </div>
                 </div>
@@ -171,11 +174,12 @@ export default function LoginPage() {
                     <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                     <input
                       type={showPassword ? 'text' : 'password'}
+                      autoComplete="current-password"
                       required
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="আপনার পাসওয়ার্ড"
-                      className="w-full min-h-[48px] rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-11 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-slate-900 focus:bg-white"
+                      className="w-full min-h-[48px] rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-11 py-2.5 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-slate-900 focus:bg-white"
                     />
                     <button
                       type="button"
@@ -216,7 +220,8 @@ export default function LoginPage() {
         </div>
       </main>
 
-      <Footer />
+      <Footer withBottomNav />
+      <MobileBottomNav mode="public" />
     </div>
   );
 }

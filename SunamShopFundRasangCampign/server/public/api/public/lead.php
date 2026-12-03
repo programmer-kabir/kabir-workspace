@@ -19,7 +19,7 @@ try {
     }
 
     $fullName = trim((string) ($body['full_name'] ?? ''));
-    $phone = preg_replace('/\s+/', '', trim((string) ($body['phone'] ?? '')));
+    $phone = normalize_bd_phone((string) ($body['phone'] ?? ''));
     $address = trim((string) ($body['address'] ?? ''));
     $leadNote = trim((string) ($body['lead_note'] ?? ''));
 
@@ -41,17 +41,7 @@ try {
         json_error('আবেদন গ্রহণ বর্তমানে সাময়িকভাবে বন্ধ রয়েছে।', 403);
     }
 
-    $dupStmt = $pdo->prepare(
-        "SELECT id, status FROM investors WHERE phone = :phone AND status IN ('lead', 'pending', 'approved') LIMIT 1"
-    );
-    $dupStmt->execute([':phone' => $phone]);
-    $existing = $dupStmt->fetch();
-    if ($existing) {
-        $msg = $existing['status'] === 'approved'
-            ? 'এই মোবাইল নম্বরটি ইতিমধ্যে অনুমোদিত ফাউন্ডার ইনভেস্টর হিসেবে নিবন্ধিত আছে।'
-            : 'এই মোবাইল নম্বর দিয়ে ইতিমধ্যে তথ্য জমা দেওয়া হয়েছে। আমাদের প্রতিনিধি শীঘ্রই যোগাযোগ করবেন।';
-        json_error($msg, 409);
-    }
+    assert_unique_investor_identity($pdo, $phone);
 
     $ins = $pdo->prepare(
         "INSERT INTO investors (

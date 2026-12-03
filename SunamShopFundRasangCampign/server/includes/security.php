@@ -353,6 +353,89 @@ function sanitize_csv_cell(mixed $value): string
 }
 
 /**
+ * Converts Bengali numerals to ASCII digits for consistent phone/NID normalization.
+ */
+function normalize_bd_digits(string $value): string
+{
+    return strtr($value, [
+        '০' => '0', '১' => '1', '২' => '2', '৩' => '3', '৪' => '4',
+        '৫' => '5', '৬' => '6', '৭' => '7', '৮' => '8', '৯' => '9',
+    ]);
+}
+
+/**
+ * Normalizes a Bangladeshi mobile number (e.g. +88017... or 01712-345678 -> 01712345678).
+ */
+function normalize_bd_phone(string $phone): string
+{
+    $clean = preg_replace('/[\s\-]+/', '', normalize_bd_digits(trim($phone))) ?? '';
+    if (str_starts_with($clean, '+8801')) {
+        $clean = substr($clean, 3);
+    } elseif (str_starts_with($clean, '8801') && strlen($clean) === 13) {
+        $clean = substr($clean, 2);
+    }
+    return $clean;
+}
+
+/**
+ * Normalizes an NID number (converts Bengali digits and strips spaces/hyphens).
+ */
+function normalize_nid_number(string $nid): string
+{
+    return preg_replace('/[\s\-]+/', '', normalize_bd_digits(trim($nid))) ?? '';
+}
+
+/**
+ * Enforces strict uniqueness of phone and non-empty NID across ALL records in investors.
+ * Rolls back an active transaction and sends a 409 JSON error if a duplicate exists.
+ */
+function assert_unique_investor_identity(PDO $pdo, string $phone, string $nidNumber = '', int $excludeInvestorId = 0): void
+{
+    if ($nidNumber !== '') {
+        $stmt = $pdo->prepare(
+            "SELECT id, full_name, status, phone, nid_number
+             FROM investors
+             WHERE id != :exclude_id
+               AND (phone = :phone OR nid_number = :nid_val)
+             LIMIT 1"
+        );
+        $stmt->execute([
+            ':exclude_id' => $excludeInvestorId,
+            ':phone'      => $phone,
+            ':nid_val'    => $nidNumber,
+        ]);
+    } else {
+        $stmt = $pdo->prepare(
+            "SELECT id, full_name, status, phone, nid_number
+             FROM investors
+             WHERE id != :exclude_id
+               AND phone = :phone
+             LIMIT 1"
+        );
+        $stmt->execute([
+            ':exclude_id' => $excludeInvestorId,
+            ':phone'      => $phone,
+        ]);
+    }
+    $dup = $stmt->fetch();
+    if (!$dup) {
+        return;
+    }
+
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+
+    if ($dup['phone'] === $phone && $nidNumber !== '' && $dup['nid_number'] === $nidNumber) {
+        json_error("এই মোবাইল নম্বর ও এনআইডি নম্বরটি ইতিমধ্যে অন্য একটি রেকর্ডে ({$dup['full_name']}) ব্যবহৃত হয়েছে।", 409);
+    }
+    if ($dup['phone'] === $phone) {
+        json_error("এই মোবাইল নম্বরটি ইতিমধ্যে অন্য একটি রেকর্ডে ({$dup['full_name']}) ব্যবহৃত হয়েছে।", 409);
+    }
+    json_error("এই এনআইডি নম্বরটি ইতিমধ্যে অন্য একটি রেকর্ডে ({$dup['full_name']}) ব্যবহৃত হয়েছে।", 409);
+}
+
+/**
  * Records an action into audit_logs.
  */
 function write_audit_log(PDO $pdo, ?int $adminId, string $action, ?int $targetInvestorId, array $details = []): void

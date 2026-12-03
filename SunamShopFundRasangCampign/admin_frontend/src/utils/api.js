@@ -20,10 +20,11 @@ export async function ensureCsrfToken() {
     method: 'GET',
     credentials: 'include',
   });
-  const data = await res.json();
-  if (data?.csrf_token) {
-    cachedCsrfToken = data.csrf_token;
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.csrf_token) {
+    throw new Error(data?.error || 'সার্ভারের সাথে সংযোগ করা যায়নি। কিছুক্ষণ পর আবার চেষ্টা করুন।');
   }
+  cachedCsrfToken = data.csrf_token;
   return cachedCsrfToken;
 }
 

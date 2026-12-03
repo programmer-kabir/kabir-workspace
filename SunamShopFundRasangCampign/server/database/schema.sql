@@ -1,15 +1,10 @@
 -- Sunamshop.com Investor & Fundraising Portal
--- Database Schema v4.0 (Lead-to-Confirm + Normal/Super Admin Tracking)
--- Enforce UTC+06:00 (Asia/Dhaka) at connection level
+-- Complete Full Database Schema + Initial Seed Data (v7.0)
+-- Select your target database (e.g. sunamshop_fundraising or cPanel DB) in phpMyAdmin before importing.
 
 SET NAMES utf8mb4;
 SET time_zone = '+06:00';
-
-CREATE DATABASE IF NOT EXISTS `sunamshop_db`
-  CHARACTER SET utf8mb4
-  COLLATE utf8mb4_unicode_ci;
-
-USE `sunamshop_db`;
+SET FOREIGN_KEY_CHECKS = 0;
 
 -- 1. Admins (Super Admin: Chairman & MD | Normal Admin: Field/Team Staff)
 CREATE TABLE IF NOT EXISTS `admins` (
@@ -49,6 +44,7 @@ CREATE TABLE IF NOT EXISTS `investors` (
   `nid_number` VARCHAR(20) NOT NULL DEFAULT '',
   `nid_front` VARCHAR(255) NOT NULL DEFAULT '',
   `nid_back` VARCHAR(255) NOT NULL DEFAULT '',
+  `investor_photo` VARCHAR(255) NOT NULL DEFAULT '',
   `nominee_name` VARCHAR(150) NOT NULL DEFAULT '',
   `nominee_relation` VARCHAR(80) NOT NULL DEFAULT '',
   `nominee_nid_phone` VARCHAR(40) NOT NULL DEFAULT '',
@@ -62,10 +58,10 @@ CREATE TABLE IF NOT EXISTS `investors` (
   `locked_until` DATETIME NULL DEFAULT NULL,
   `status` ENUM('lead', 'pending', 'approved', 'rejected', 'expired') NOT NULL DEFAULT 'lead',
   `active_nid` VARCHAR(20) GENERATED ALWAYS AS (
-    CASE WHEN `status` IN ('pending', 'approved') AND `nid_number` <> '' THEN `nid_number` ELSE NULL END
+    CASE WHEN `nid_number` <> '' THEN `nid_number` ELSE NULL END
   ) STORED,
   `active_phone` VARCHAR(15) GENERATED ALWAYS AS (
-    CASE WHEN `status` IN ('lead', 'pending', 'approved') THEN `phone` ELSE NULL END
+    CASE WHEN `phone` <> '' THEN `phone` ELSE NULL END
   ) STORED,
   `reject_reason` TEXT NULL DEFAULT NULL,
   `approved_by` INT UNSIGNED NULL DEFAULT NULL,
@@ -181,3 +177,55 @@ CREATE TABLE IF NOT EXISTS `investor_notes` (
   CONSTRAINT `fk_notes_investor` FOREIGN KEY (`investor_id`) REFERENCES `investors` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT `fk_notes_admin` FOREIGN KEY (`admin_id`) REFERENCES `admins` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+SET FOREIGN_KEY_CHECKS = 1;
+
+-- ============================================================================
+-- Initial Seed Data (Safe on re-import: keeps existing rows unchanged)
+-- ============================================================================
+
+INSERT INTO `settings` (
+  `id`,
+  `target_amount`,
+  `total_slots`,
+  `per_slot_amount`,
+  `daily_lead_target`,
+  `bank_info`,
+  `bkash_info`,
+  `gemini_api_key`,
+  `gemini_model`,
+  `registration_status`
+) VALUES (
+  1,
+  2000000.00,
+  100,
+  20000.00,
+  10,
+  '{"bank_name":"Update Bank Name","branch":"Sunamganj Branch","account_name":"Supplylink Bangladesh Ltd.","account_number":"0000-0000000000","routing_number":"000000000"}',
+  '{"bkash_merchant":"01XXXXXXXXX","nagad_merchant":"01XXXXXXXXX","reference_note":"Use your NID last 4 digits as reference"}',
+  '',
+  'gemini-3.5-flash-lite',
+  'open'
+)
+ON DUPLICATE KEY UPDATE `id` = `id`;
+
+-- Default Super Admin login: sunamshop@gmail.com / 123456 (change password after first login)
+INSERT IGNORE INTO `admins` (
+  `id`,
+  `name`,
+  `designation`,
+  `email`,
+  `role`,
+  `is_active`,
+  `daily_target`,
+  `password_hash`
+) VALUES (
+  1,
+  'Sunamshop Super Admin',
+  'Chairman & Managing Director',
+  'sunamshop@gmail.com',
+  'super_admin',
+  1,
+  NULL,
+  '$2y$12$fsPQZ66aCLI0wLhBnShewOWLJsdckKw531VcDe8kIrvDZ688xNftO'
+);

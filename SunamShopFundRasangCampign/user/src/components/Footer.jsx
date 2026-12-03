@@ -1,8 +1,12 @@
 import { Link } from 'react-router-dom';
 
-export default function Footer() {
+export default function Footer({ withBottomNav = false }) {
   return (
-    <footer className="border-t border-slate-200 bg-slate-50 text-slate-900">
+    <footer
+      className={`border-t border-slate-200 bg-slate-50 text-slate-900 ${
+        withBottomNav ? 'pb-20 md:pb-0' : ''
+      }`}
+    >
       <div className="w-full flex flex-col items-center justify-between gap-6 px-4 py-10 text-center sm:flex-row sm:px-8 sm:text-left lg:px-14">
         <div>
           <div className="flex flex-wrap items-center justify-center gap-2.5 sm:justify-start">
@@ -32,7 +36,7 @@ export default function Footer() {
         </div>
       </div>
 
-      <div className="border-t border-slate-200 py-4 text-center text-[11px] text-slate-500">
+      <div className="border-t border-slate-200 px-4 py-4 text-center text-xs leading-relaxed text-slate-500">
         © {new Date().getFullYear()} Sunamshop.com • Powered by Supplylink Bangladesh Ltd. — সর্বস্বত্ব সংরক্ষিত
       </div>
     </footer>

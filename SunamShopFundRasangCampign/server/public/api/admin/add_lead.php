@@ -19,7 +19,7 @@ try {
     }
 
     $fullName = trim((string) ($body['full_name'] ?? ''));
-    $phone = preg_replace('/\s+/', '', trim((string) ($body['phone'] ?? '')));
+    $phone = normalize_bd_phone((string) ($body['phone'] ?? ''));
     $address = trim((string) ($body['address'] ?? ''));
     $leadNote = trim((string) ($body['lead_note'] ?? ''));
 
@@ -33,13 +33,7 @@ try {
         json_error('ঠিকানা লিখুন।', 422);
     }
 
-    $dupStmt = $pdo->prepare(
-        "SELECT id FROM investors WHERE phone = :phone AND status IN ('lead', 'pending', 'approved') LIMIT 1"
-    );
-    $dupStmt->execute([':phone' => $phone]);
-    if ($dupStmt->fetch()) {
-        json_error('এই মোবাইল নম্বরটি ইতিমধ্যে তালিকায় রয়েছে।', 409);
-    }
+    assert_unique_investor_identity($pdo, $phone);
 
     $ins = $pdo->prepare(
         "INSERT INTO investors (

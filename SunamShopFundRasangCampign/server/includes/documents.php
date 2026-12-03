@@ -77,8 +77,15 @@ function resolve_bengali_font_files(): array
  */
 function create_mpdf_instance(array $overrides = []): Mpdf
 {
-    if (!is_dir(MPDF_TMP_PATH) && !mkdir(MPDF_TMP_PATH, 0750, true) && !is_dir(MPDF_TMP_PATH)) {
-        throw new RuntimeException('Unable to initialize mPDF temporary directory.');
+    $tmpDir = MPDF_TMP_PATH;
+    if (!is_dir($tmpDir)) {
+        @mkdir($tmpDir, 0775, true);
+    }
+    if (!is_dir($tmpDir) || !is_writable($tmpDir)) {
+        $tmpDir = rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'sunamshop_mpdf_tmp';
+        if (!is_dir($tmpDir) && !@mkdir($tmpDir, 0775, true) && !is_dir($tmpDir)) {
+            throw new RuntimeException('Unable to initialize mPDF temporary directory.');
+        }
     }
 
     $fonts = resolve_bengali_font_files();
@@ -88,7 +95,7 @@ function create_mpdf_instance(array $overrides = []): Mpdf
     $config = array_merge([
         'mode'             => 'utf-8',
         'format'           => 'A4',
-        'tempDir'          => MPDF_TMP_PATH,
+        'tempDir'          => $tmpDir,
         'fontDir'          => array_merge($defaultConfig['fontDir'], [FONTS_PATH]),
         'fontdata'         => $defaultFontConfig['fontdata'] + [
             'bengali' => [
@@ -153,6 +160,17 @@ function load_signature_data_uri(string $signatureFile): string
 }
 
 /**
+ * Lightweight visual-order reorderer for Bengali pre-base vowel signs when rendered via PHP GD (no HarfBuzz).
+ */
+function gd_reorder_bengali_text(string $text): string
+{
+    $expanded = str_replace(["\u{09CB}", "\u{09CC}"], ["\u{09C7}\u{09BE}", "\u{09C7}\u{09D7}"], $text);
+    // Move pre-base vowel signs (ি 09BF, ে 09C7, ৈ 09C8) before base consonant/conjunct cluster
+    $cluster = '(?:[\x{0995}-\x{09B9}\x{09DC}-\x{09DF}](?:\x{09CD}[\x{0995}-\x{09B9}\x{09DC}-\x{09DF}\x{200C}\x{200D}]*)*)';
+    return (string) preg_replace('/(' . $cluster . ')([\x{09BF}\x{09C7}\x{09C8}])/u', '$2$1', $expanded);
+}
+
+/**
  * Renders a 1000x600 digital Membership Card PNG via PHP GD with embedded QR code.
  */
 function render_membership_card_png(array $investor, string $verifyUrl): string
@@ -190,7 +208,7 @@ function render_membership_card_png(array $investor, string $verifyUrl): string
 
     imagettftext($card, 14, 0, 48, 290, $muted, $fontRegular, 'INVESTOR NAME');
     $displayName = mb_strimwidth((string) $investor['full_name'], 0, 32, '...');
-    imagettftext($card, 22, 0, 48, 328, $white, $fontBold, $displayName);
+    imagettftext($card, 22, 0, 48, 328, $white, $fontBold, gd_reorder_bengali_text($displayName));
 
     imagettftext($card, 14, 0, 48, 382, $muted, $fontRegular, 'INVESTMENT & SHARE');
     imagettftext($card, 18, 0, 48, 418, $white, $fontBold, 'BDT 20,000  •  0.6% Net Profit Share');
@@ -276,4 +294,19 @@ function verify_membership_token(PDO $pdo, string $code, string $hash): ?array
         'status_label' => 'VERIFIED & ACTIVE',
         'approved_at'  => (string) ($row['approved_at'] ?? ''),
     ];
+}
+
+/**
+ * Streams a generated PDF binary with inline preview or direct file download (?download=1).
+ */
+function stream_generated_pdf(string $pdfBytes, string $filename): never
+{
+    $disposition = (($_GET['download'] ?? '') === '1') ? 'attachment' : 'inline';
+    header('Content-Type: application/pdf');
+    header('Content-Disposition: ' . $disposition . '; filename="' . $filename . '"');
+    header('Content-Length: ' . strlen($pdfBytes));
+    header('X-Content-Type-Options: nosniff');
+    header('Cache-Control: private, no-store');
+    echo $pdfBytes;
+    exit;
 }

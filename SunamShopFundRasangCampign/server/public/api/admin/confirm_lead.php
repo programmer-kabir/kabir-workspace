@@ -41,8 +41,8 @@ try {
     $investorId = (int) ($body['investor_id'] ?? 0);
     $fullName = trim((string) ($body['full_name'] ?? ''));
     $guardianName = trim((string) ($body['guardian_name'] ?? ''));
-    $phone = preg_replace('/\s+/', '', trim((string) ($body['phone'] ?? '')));
-    $nidNumber = preg_replace('/\s+/', '', trim((string) ($body['nid_number'] ?? '')));
+    $phone = normalize_bd_phone((string) ($body['phone'] ?? ''));
+    $nidNumber = normalize_nid_number((string) ($body['nid_number'] ?? ''));
     $emailRaw = trim((string) ($body['email'] ?? ''));
     $email = $emailRaw === '' ? null : $emailRaw;
     $passwordInput = (string) ($body['password'] ?? '');
@@ -126,18 +126,8 @@ try {
         json_error('সকল ১০০টি স্লট ইতিমধ্যে পূর্ণ হয়ে গেছে।', 409);
     }
 
-    // Check duplicate active NID or phone across other records
-    $dupCheck = $pdo->prepare(
-        "SELECT id FROM investors
-         WHERE id != :id AND status IN ('lead', 'pending', 'approved')
-           AND (phone = :phone OR (status IN ('pending', 'approved') AND nid_number = :nid))
-         LIMIT 1"
-    );
-    $dupCheck->execute([':id' => $investorId, ':phone' => $phone, ':nid' => $nidNumber]);
-    if ($dupCheck->fetch()) {
-        $pdo->rollBack();
-        json_error('এই মোবাইল নম্বর বা এনআইডি দিয়ে ইতিমধ্যে অন্য একটি সক্রিয়/অনুমোদিত স্লট রয়েছে।', 409);
-    }
+    // Strict uniqueness: phone and NID must never belong to any other record across all statuses
+    assert_unique_investor_identity($pdo, $phone, $nidNumber, $investorId);
 
     $txCheck = $pdo->prepare('SELECT id FROM payments WHERE active_tx_id = UPPER(TRIM(:tx)) LIMIT 1');
     $txCheck->execute([':tx' => $transactionId]);
@@ -158,6 +148,12 @@ try {
         if (!empty($_FILES['nid_back']) && ($_FILES['nid_back']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
             $nidBackFile = sanitize_and_store_image($_FILES['nid_back'], KYC_DOCS_PATH);
             $storedFiles[] = KYC_DOCS_PATH . DIRECTORY_SEPARATOR . $nidBackFile;
+        }
+
+        $investorPhotoFile = (string) ($investor['investor_photo'] ?? '');
+        if (!empty($_FILES['investor_photo']) && ($_FILES['investor_photo']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            $investorPhotoFile = sanitize_and_store_image($_FILES['investor_photo'], KYC_DOCS_PATH);
+            $storedFiles[] = KYC_DOCS_PATH . DIRECTORY_SEPARATOR . $investorPhotoFile;
         }
 
         $slipFile = null;
@@ -182,7 +178,7 @@ try {
         $issuedPin = $passwordInput;
         $passwordHash = password_hash($passwordInput, PASSWORD_DEFAULT);
     } elseif ($passwordHash === '') {
-        $issuedPin = (string) random_int(100000, 999999);
+        $issuedPin = '123456';
         $passwordHash = password_hash($issuedPin, PASSWORD_DEFAULT);
     }
 
@@ -200,6 +196,7 @@ try {
              nid_number = :nid_number,
              nid_front = :nid_front,
              nid_back = :nid_back,
+             investor_photo = :investor_photo,
              nominee_name = :nominee_name,
              nominee_relation = :nominee_relation,
              nominee_nid_phone = :nominee_nid_phone,
@@ -224,6 +221,7 @@ try {
         ':nid_number'        => $nidNumber,
         ':nid_front'         => $nidFrontFile,
         ':nid_back'          => $nidBackFile,
+        ':investor_photo'    => $investorPhotoFile,
         ':nominee_name'      => $nomineeName,
         ':nominee_relation'  => $nomineeRelation,
         ':nominee_nid_phone' => $nomineeNidPhone,
@@ -277,6 +275,16 @@ try {
         'investor_phone' => $phone,
         'message'        => "ইনভেস্টর কনফার্ম হয়েছে! স্লট আইডি: {$slotCode} এবং QR কোড এখন ওয়েবসাইটে সক্রিয়।",
     ]);
+} catch (PDOException $e) {
+    if ($pdo instanceof PDO && $pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    cleanup_confirm_files($storedFiles);
+    if ((string) $e->getCode() === '23000') {
+        json_error('এই মোবাইল নম্বর, এনআইডি অথবা ট্রানজেকশন আইডি ইতিমধ্যে ব্যবহৃত হয়েছে।', 409);
+    }
+    error_log('Admin confirm_lead PDO error: ' . $e->getMessage());
+    json_error('কনফার্ম করতে সমস্যা হয়েছে।', 500);
 } catch (Throwable $e) {
     if ($pdo instanceof PDO && $pdo->inTransaction()) {
         $pdo->rollBack();
