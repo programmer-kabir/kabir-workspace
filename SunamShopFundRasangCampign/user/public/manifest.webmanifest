@@ -1,0 +1,50 @@
+{
+  "id": "/",
+  "name": "Sunamshop — ফাউন্ডার ইনভেস্টমেন্ট পোর্টাল",
+  "short_name": "Sunamshop",
+  "description": "সুনামগঞ্জের ১০০ পরিবারের নিজস্ব সুপার শপ অংশীদারিত্ব — Powered by Supplylink Bangladesh Ltd.",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait-primary",
+  "theme_color": "#ffffff",
+  "background_color": "#ffffff",
+  "lang": "bn",
+  "dir": "ltr",
+  "categories": ["business", "finance"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "ফর্ম পূরণ করুন",
+      "short_name": "আবেদন",
+      "url": "/#interest-form",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "ইনভেস্টর লগইন",
+      "short_name": "লগইন",
+      "url": "/login",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}

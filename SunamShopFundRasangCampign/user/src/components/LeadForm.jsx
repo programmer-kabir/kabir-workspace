@@ -66,10 +66,10 @@ export default function LeadForm({ summary, onSubmitted }) {
   };
 
   return (
-    <section id="interest-form" className="relative w-full px-4 py-14 sm:px-8 sm:py-20 lg:px-14">
-      <div className="grid grid-cols-1 overflow-hidden rounded-[2rem] border border-slate-200 bg-white shadow-[0_24px_60px_-15px_rgba(15,23,42,0.10)] lg:grid-cols-12">
-        {/* Left: Clean Light Trust & Reassurance Panel */}
-        <div className="flex flex-col justify-between border-b border-slate-200 bg-slate-50 p-7 text-slate-900 sm:p-10 lg:col-span-5 lg:border-b-0 lg:border-r">
+    <section id="interest-form" className="scroll-mt-20 relative w-full px-4 py-8 sm:px-8 sm:py-16 lg:px-14 lg:py-20">
+      <div className="grid grid-cols-1 overflow-hidden rounded-[1.5rem] sm:rounded-[2rem] border border-slate-200 bg-white shadow-[0_24px_60px_-15px_rgba(15,23,42,0.10)] lg:grid-cols-12">
+        {/* Left on Desktop / Below Form on Mobile */}
+        <div className="order-2 lg:order-1 flex flex-col justify-between border-t border-slate-200 bg-slate-50 p-6 text-slate-900 sm:p-10 lg:col-span-5 lg:border-t-0 lg:border-r">
           <div>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-[11px] font-semibold text-amber-900">
               <ShieldCheck className="h-3.5 w-3.5 text-amber-700" />
@@ -128,8 +128,8 @@ export default function LeadForm({ summary, onSubmitted }) {
           </div>
         </div>
 
-        {/* Right: Pure White Form */}
-        <div className="bg-white p-6 sm:p-10 lg:col-span-7 flex flex-col justify-center">
+        {/* Right on Desktop / First on Mobile */}
+        <div className="order-1 lg:order-2 bg-white p-5 sm:p-10 lg:col-span-7 flex flex-col justify-center">
           {isClosed ? (
             <div className="rounded-2xl border border-rose-200 bg-rose-50 p-8 text-center">
               <Lock className="mx-auto h-10 w-10 text-rose-600" />
@@ -162,11 +162,15 @@ export default function LeadForm({ summary, onSubmitted }) {
           ) : (
             <form onSubmit={handleSubmit} className="space-y-5">
               <div>
-                <h3 className="font-serif text-xl font-bold text-slate-900 sm:text-2xl">
+                <div className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 lg:hidden">
+                  <ShieldCheck className="h-3.5 w-3.5 text-emerald-700" />
+                  <span>এখন কোনো টাকা বা ডকুমেন্ট লাগবে না</span>
+                </div>
+                <h3 className="font-serif text-xl font-bold text-[#06241D] sm:text-2xl">
                   আপনার প্রাথমিক তথ্য দিন
                 </h3>
-                <p className="mt-1 text-xs text-slate-500">
-                  তারকা (*) চিহ্নিত ঘরগুলো পূরণ করা আবশ্যক
+                <p className="mt-1 text-xs text-slate-600">
+                  তারকা (*) চিহ্নিত ঘরগুলো পূরণ করা আবশ্যক — দল সরাসরি কথা বলবে
                 </p>
               </div>
 
@@ -185,10 +189,11 @@ export default function LeadForm({ summary, onSubmitted }) {
                   <input
                     type="text"
                     required
+                    autoComplete="name"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="যেমন: মো: আব্দুর রহমান"
-                    className="w-full min-h-[48px] rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-slate-900 focus:bg-white"
+                    className="w-full min-h-[48px] rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-[#06241D] focus:bg-white"
                   />
                 </div>
 
@@ -198,11 +203,13 @@ export default function LeadForm({ summary, onSubmitted }) {
                   </label>
                   <input
                     type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
                     required
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="017XXXXXXXX"
-                    className="w-full min-h-[48px] rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 font-mono text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-slate-900 focus:bg-white"
+                    className="w-full min-h-[48px] rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 font-mono text-base sm:text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-[#06241D] focus:bg-white"
                   />
                 </div>
               </div>
@@ -214,10 +221,11 @@ export default function LeadForm({ summary, onSubmitted }) {
                 <input
                   type="text"
                   required
+                  autoComplete="street-address"
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
                   placeholder="গ্রাম/বাসা, এলাকা, থানা, জেলা"
-                  className="w-full min-h-[48px] rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-slate-900 focus:bg-white"
+                  className="w-full min-h-[48px] rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-[#06241D] focus:bg-white"
                 />
               </div>
 
@@ -230,12 +238,12 @@ export default function LeadForm({ summary, onSubmitted }) {
                   value={leadNote}
                   onChange={(e) => setLeadNote(e.target.value)}
                   placeholder="যেমন: কখন কল করলে সুবিধা হবে"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-slate-900 focus:bg-white"
+                  className="w-full resize-none rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-[#06241D] focus:bg-white"
                 />
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
-                <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
+              <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3 pt-2">
+                <span className="inline-flex items-center justify-center sm:justify-start gap-1.5 text-xs text-slate-500">
                   <PhoneCall className="h-3.5 w-3.5 text-slate-700" />
                   অ্যাডমিন টিম সরাসরি আপনার নম্বরে যোগাযোগ করবেন
                 </span>
@@ -243,7 +251,7 @@ export default function LeadForm({ summary, onSubmitted }) {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-slate-900 px-7 py-3 text-sm font-bold text-white shadow-md transition-all hover:-translate-y-0.5 hover:bg-slate-800 disabled:opacity-60"
+                  className="inline-flex min-h-[50px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-[#06241D] px-7 py-3 text-sm font-bold text-white shadow-[0_12px_28px_-10px_rgba(6,36,29,0.5)] transition-all active:scale-[0.98] hover:-translate-y-0.5 hover:bg-[#0B3329] disabled:opacity-60"
                 >
                   {submitting ? (
                     <Loader2 className="h-4 w-4 animate-spin" />

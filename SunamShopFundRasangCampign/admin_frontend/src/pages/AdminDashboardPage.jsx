@@ -42,7 +42,6 @@ import FilterSelect from '../components/FilterSelect';
 import DocViewerModal from '../components/DocViewerModal';
 import ConfirmLeadModal from '../components/ConfirmLeadModal';
 import AddLeadForm from '../components/AddLeadForm';
-import OfflineEntryForm from '../components/OfflineEntryForm';
 import TeamManagementPanel from '../components/TeamManagementPanel';
 import SettingsPanel from '../components/SettingsPanel';
 import InvestorNotesModal from '../components/InvestorNotesModal';
@@ -419,8 +418,8 @@ export default function AdminDashboardPage() {
       key: 'add',
       label: 'নতুন যোগ',
       shortLabel: 'যোগ',
-      title: 'নতুন লিড ও অফলাইন এন্ট্রি',
-      subtitle: 'ফিল্ড লিড অথবা সরাসরি অফলাইন ইনভেস্টর যুক্ত করুন',
+      title: 'নতুন আগ্রহী যুক্ত করুন',
+      subtitle: 'নতুন যোগের সময় শুধু প্রাথমিক তথ্য নিন — কনফার্ম করার সময় পূর্ণ তথ্য নেওয়া হবে',
       icon: UserPlus,
       show: true,
     },
@@ -487,7 +486,7 @@ export default function AdminDashboardPage() {
           </button>
         )}
 
-        {isSuper && (inv.has_slip || inv.has_nid_front || inv.has_nid_back || inv.has_signature) && (
+        {isSuper && (inv.has_slip || inv.has_nid_front || inv.has_nid_back || inv.has_investor_photo || inv.has_signature) && (
           <button
             type="button"
             onClick={() => setViewerInvestor(inv)}
@@ -1445,12 +1444,16 @@ export default function AdminDashboardPage() {
             </div>
           )}
 
-          {/* TAB 2: Add New Lead / Offline Entry */}
+          {/* TAB 2: Add New Lead (Basic Info Only; Full Info on Confirm) */}
           {mainTab === 'add' && (
-            <div className="space-y-6">
-              <AddLeadForm onAdded={loadAll} />
-              {isSuper && <OfflineEntryForm onSuccess={loadAll} />}
-            </div>
+            <AddLeadForm
+              isSuper={isSuper}
+              onAdded={loadAll}
+              onQuickConfirm={(lead) => {
+                setMainTab('list');
+                setConfirmTarget(lead);
+              }}
+            />
           )}
 
           {/* TAB 3: Daily Progress & Admin Report */}

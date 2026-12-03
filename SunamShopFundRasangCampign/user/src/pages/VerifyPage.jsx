@@ -69,7 +69,7 @@ export default function VerifyPage() {
 
           <div className="p-7">
             {loading ? (
-              <div className="py-10 flex flex-col items-center gap-3 text-sm text-[#4B5E58]">
+              <div className="py-10 flex flex-col items-center gap-3 text-sm text-slate-600">
                 <Loader2 className="h-6 w-6 animate-spin text-emerald-700" />
                 <span>মেম্বারশিপ যাচাই হচ্ছে...</span>
               </div>
@@ -80,37 +80,37 @@ export default function VerifyPage() {
                   {member.status_label}
                 </span>
 
-                <h1 className="mt-4 font-serif text-2xl font-bold text-[#0B1915]">
+                <h1 className="mt-4 font-serif text-2xl font-bold text-slate-900">
                   {member.full_name}
                 </h1>
-                <p className="mt-1 text-xs text-[#4B5E58]">
+                <p className="mt-1 text-xs text-slate-500">
                   Powered by Supplylink Bangladesh Ltd. — অনুমোদিত ফাউন্ডার সদস্য
                 </p>
 
-                <dl className="mt-6 divide-y divide-[#ECE9E0] text-sm">
-                  <div className="flex justify-between py-3">
-                    <dt className="text-[#4B5E58]">ফাউন্ডার স্লট আইডি</dt>
-                    <dd className="font-mono font-bold text-[#0B1915]">{member.slot_code}</dd>
+                <dl className="mt-6 divide-y divide-slate-100 text-sm">
+                  <div className="flex justify-between gap-3 py-3">
+                    <dt className="text-slate-500">ফাউন্ডার স্লট আইডি</dt>
+                    <dd className="font-mono font-bold text-slate-900">{member.slot_code}</dd>
                   </div>
-                  <div className="flex justify-between py-3">
-                    <dt className="text-[#4B5E58]">বিনিয়োগের পরিমাণ</dt>
-                    <dd className="font-mono font-bold text-[#0B1915]">{formatBdt(member.amount)}</dd>
+                  <div className="flex justify-between gap-3 py-3">
+                    <dt className="text-slate-500">বিনিয়োগের পরিমাণ</dt>
+                    <dd className="font-mono font-bold text-slate-900">{formatBdt(member.amount)}</dd>
                   </div>
-                  <div className="flex justify-between py-3">
-                    <dt className="text-[#4B5E58]">ডিসকাউন্ট সুবিধা</dt>
-                    <dd className="font-bold text-emerald-800">{member.discount}</dd>
+                  <div className="flex justify-between gap-3 py-3">
+                    <dt className="text-slate-500">ডিসকাউন্ট সুবিধা</dt>
+                    <dd className="font-bold text-emerald-800 text-right">{member.discount}</dd>
                   </div>
-                  <div className="flex justify-between py-3">
-                    <dt className="text-[#4B5E58]">অনুমোদনের সময়</dt>
-                    <dd className="font-mono text-xs font-semibold text-[#354842]">{member.approved_at}</dd>
+                  <div className="flex justify-between gap-3 py-3">
+                    <dt className="text-slate-500">অনুমোদনের সময়</dt>
+                    <dd className="font-mono text-xs font-semibold text-slate-700">{member.approved_at}</dd>
                   </div>
                 </dl>
               </div>
             ) : (
               <div className="text-center py-6">
                 <XCircle className="mx-auto h-12 w-12 text-rose-600" />
-                <h1 className="mt-3 font-serif text-xl font-bold text-[#0B1915]">{errorMsg}</h1>
-                <p className="mt-1.5 text-xs text-[#4B5E58]">
+                <h1 className="mt-3 font-serif text-xl font-bold text-slate-900">{errorMsg}</h1>
+                <p className="mt-1.5 text-xs text-slate-500">
                   এই QR কোড অথবা মেম্বারশিপ লিংকটি সঠিক নয় কিংবা বর্তমানে সক্রিয় নয়।
                 </p>
               </div>

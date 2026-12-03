@@ -34,11 +34,7 @@ try {
     $filename = sprintf('Sunamshop-Agreement-%s-%s.pdf', $investor['slot_code'], $lang);
     $pdfBytes = $mpdf->Output($filename, \Mpdf\Output\Destination::STRING_RETURN);
 
-    header('Content-Type: application/pdf');
-    header('Content-Disposition: inline; filename="' . $filename . '"');
-    header('X-Content-Type-Options: nosniff');
-    header('Cache-Control: private, no-store');
-    echo $pdfBytes;
+    stream_generated_pdf($pdfBytes, $filename);
 } catch (Throwable $e) {
     error_log('Contract PDF error: ' . $e->getMessage());
     json_error('চুক্তিপত্র তৈরি করতে সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।', 500);

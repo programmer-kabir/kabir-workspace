@@ -119,13 +119,17 @@ if ($method === 'POST') {
         ]);
     }
 
-    // Create new normal_admin
+    // Create new admin (normal_admin or super_admin)
     $name = trim((string) ($body['name'] ?? ''));
     $designation = trim((string) ($body['designation'] ?? 'Field Coordinator'));
+    $role = trim((string) ($body['role'] ?? 'normal_admin'));
     $email = trim((string) ($body['email'] ?? ''));
     $password = (string) ($body['password'] ?? '');
     $rawCreateTarget = trim((string) ($body['daily_target'] ?? ''));
     $createTarget = $rawCreateTarget !== '' ? (int) $rawCreateTarget : null;
+    if (!in_array($role, ['normal_admin', 'super_admin'], true)) {
+        json_error('সঠিক অ্যাডমিন রোল নির্বাচন করুন।', 422);
+    }
     if ($createTarget !== null && ($createTarget < 1 || $createTarget > 500)) {
         json_error('দৈনিক টার্গেট ১ থেকে ৫০০-এর মধ্যে হতে হবে।', 422);
     }
@@ -148,12 +152,13 @@ if ($method === 'POST') {
 
     $ins = $pdo->prepare(
         "INSERT INTO admins (name, designation, email, role, is_active, daily_target, password_hash)
-         VALUES (:name, :designation, :email, 'normal_admin', 1, :daily_target, :hash)"
+         VALUES (:name, :designation, :email, :role, 1, :daily_target, :hash)"
     );
     $ins->execute([
         ':name'         => $name,
         ':designation'  => $designation,
         ':email'        => $email,
+        ':role'         => $role,
         ':daily_target' => $createTarget,
         ':hash'         => password_hash($password, PASSWORD_DEFAULT),
     ]);
@@ -162,11 +167,13 @@ if ($method === 'POST') {
     write_audit_log($pdo, (int) $admin['id'], 'super_admin_create_staff', null, [
         'new_admin_id' => $newId,
         'email'        => $email,
+        'role'         => $role,
     ]);
 
+    $roleLabel = $role === 'super_admin' ? 'Super Admin' : 'Normal Admin';
     json_response([
         'ok'      => true,
-        'message' => "নরমাল অ্যাডমিন ({$name}) সফলভাবে তৈরি হয়েছে।",
+        'message' => "{$roleLabel} ({$name}) সফলভাবে তৈরি হয়েছে।",
     ], 201);
 }
 

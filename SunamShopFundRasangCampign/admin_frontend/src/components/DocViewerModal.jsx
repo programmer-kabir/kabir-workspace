@@ -3,6 +3,7 @@ import { X, ZoomIn, ZoomOut, RotateCw, RotateCcw, FileImage } from 'lucide-react
 import { apiUrl } from '../utils/api';
 
 const DOC_TABS = [
+  { key: 'investor_photo', label: 'ইনভেস্টরের ছবি', flag: 'has_investor_photo' },
   { key: 'slip', label: 'পেমেন্ট স্লিপ', flag: 'has_slip' },
   { key: 'nid_front', label: 'NID ফ্রন্ট', flag: 'has_nid_front' },
   { key: 'nid_back', label: 'NID ব্যাক', flag: 'has_nid_back' },

@@ -30,11 +30,11 @@ try {
     // 1. Collect & strictly validate all form fields before acquiring DB lock
     $fullName = trim((string) ($_POST['full_name'] ?? ''));
     $guardianName = trim((string) ($_POST['guardian_name'] ?? ''));
-    $phone = preg_replace('/\s+/', '', trim((string) ($_POST['phone'] ?? '')));
+    $phone = normalize_bd_phone((string) ($_POST['phone'] ?? ''));
     $emailRaw = trim((string) ($_POST['email'] ?? ''));
     $email = $emailRaw === '' ? null : $emailRaw;
     $address = trim((string) ($_POST['address'] ?? ''));
-    $nidNumber = preg_replace('/\s+/', '', trim((string) ($_POST['nid_number'] ?? '')));
+    $nidNumber = normalize_nid_number((string) ($_POST['nid_number'] ?? ''));
     $password = (string) ($_POST['password'] ?? '');
 
     $nomineeName = trim((string) ($_POST['nominee_name'] ?? ''));

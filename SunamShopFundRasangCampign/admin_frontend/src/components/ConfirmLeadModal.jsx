@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { X, CheckCircle2, Loader2, Copy, Check, QrCode, Sparkles } from 'lucide-react';
 import { apiFetch, compressImageFile } from '../utils/api';
+
+const NOMINEE_RELATIONS = ['স্ত্রী', 'স্বামী', 'পিতা', 'মাতা', 'পুত্র', 'কন্যা', 'ভাই', 'বোন'];
 
 export default function ConfirmLeadModal({ investor, onClose, onConfirmed }) {
   const [submitting, setSubmitting] = useState(false);
@@ -9,6 +11,9 @@ export default function ConfirmLeadModal({ investor, onClose, onConfirmed }) {
   const [aiMsg, setAiMsg] = useState('');
   const [result, setResult] = useState(null);
   const [copied, setCopied] = useState(false);
+  const [customRelation, setCustomRelation] = useState(
+    Boolean(investor?.nominee_relation && !NOMINEE_RELATIONS.includes(investor.nominee_relation))
+  );
 
   const [form, setForm] = useState({
     full_name: investor?.full_name || '',
@@ -16,7 +21,7 @@ export default function ConfirmLeadModal({ investor, onClose, onConfirmed }) {
     phone: investor?.phone || '',
     nid_number: investor?.nid_number || '',
     email: investor?.email || '',
-    password: '',
+    password: '123456',
     address: investor?.address || '',
     nominee_name: investor?.nominee_name || '',
     nominee_relation: investor?.nominee_relation || '',
@@ -29,8 +34,16 @@ export default function ConfirmLeadModal({ investor, onClose, onConfirmed }) {
   const [files, setFiles] = useState({
     nid_front: null,
     nid_back: null,
+    investor_photo: null,
     payment_slip: null,
   });
+  const [photoPreview, setPhotoPreview] = useState('');
+
+  useEffect(() => {
+    return () => {
+      if (photoPreview) URL.revokeObjectURL(photoPreview);
+    };
+  }, [photoPreview]);
 
   if (!investor) return null;
 
@@ -42,6 +55,9 @@ export default function ConfirmLeadModal({ investor, onClose, onConfirmed }) {
     try {
       const compressed = await compressImageFile(rawFile);
       setFiles((p) => ({ ...p, [key]: compressed }));
+      if (key === 'investor_photo') {
+        setPhotoPreview(URL.createObjectURL(compressed));
+      }
     } catch (error) {
       setErr(error.message || 'ছবি প্রসেস করা যায়নি।');
     }
@@ -117,6 +133,7 @@ export default function ConfirmLeadModal({ investor, onClose, onConfirmed }) {
       Object.entries(form).forEach(([k, v]) => payload.append(k, String(v)));
       if (files.nid_front) payload.append('nid_front', files.nid_front);
       if (files.nid_back) payload.append('nid_back', files.nid_back);
+      if (files.investor_photo) payload.append('investor_photo', files.investor_photo);
       if (files.payment_slip) payload.append('payment_slip', files.payment_slip);
 
       const res = await apiFetch('/api/admin/confirm_lead.php', {
@@ -260,7 +277,7 @@ export default function ConfirmLeadModal({ investor, onClose, onConfirmed }) {
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 pt-1">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 pt-1">
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">NID ফ্রন্ট (ঐচ্ছিক)</label>
                   <input
@@ -278,6 +295,24 @@ export default function ConfirmLeadModal({ investor, onClose, onConfirmed }) {
                     onChange={(e) => handleFile('nid_back', e.target.files?.[0])}
                     className="w-full rounded-xl border border-slate-200 bg-white p-2 text-xs text-slate-700"
                   />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">ইনভেস্টরের ছবি (ঐচ্ছিক)</label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => handleFile('investor_photo', e.target.files?.[0])}
+                      className="w-full min-w-0 rounded-xl border border-slate-200 bg-white p-2 text-xs text-slate-700"
+                    />
+                    {photoPreview && (
+                      <img
+                        src={photoPreview}
+                        alt="ইনভেস্টরের ছবি"
+                        className="h-9 w-9 shrink-0 rounded-lg border border-slate-200 object-cover"
+                      />
+                    )}
+                  </div>
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">রসিদ / স্লিপ (ঐচ্ছিক)</label>
@@ -344,13 +379,13 @@ export default function ConfirmLeadModal({ investor, onClose, onConfirmed }) {
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">ড্যাশবোর্ড পাসওয়ার্ড (ঐচ্ছিক)</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">ড্যাশবোর্ড পাসওয়ার্ড (ডিফল্ট: 123456)</label>
                 <input
                   type="text"
                   value={form.password}
                   onChange={(e) => update('password', e.target.value)}
-                  placeholder="খালি রাখলে অটো তৈরি হবে"
-                  className={inputCls}
+                  placeholder="খালি রাখলে 123456 সেট হবে"
+                  className={`${inputCls} font-mono`}
                 />
               </div>
 
@@ -377,14 +412,39 @@ export default function ConfirmLeadModal({ investor, onClose, onConfirmed }) {
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">নমিনির সম্পর্ক *</label>
-                <input
-                  type="text"
-                  required
-                  value={form.nominee_relation}
-                  onChange={(e) => update('nominee_relation', e.target.value)}
-                  placeholder="যেমন: স্ত্রী / পুত্র"
+                <select
+                  required={!customRelation}
+                  value={customRelation ? '__custom__' : form.nominee_relation}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === '__custom__') {
+                      setCustomRelation(true);
+                      update('nominee_relation', '');
+                    } else {
+                      setCustomRelation(false);
+                      update('nominee_relation', val);
+                    }
+                  }}
                   className={inputCls}
-                />
+                >
+                  <option value="">-- সম্পর্ক নির্বাচন করুন --</option>
+                  {NOMINEE_RELATIONS.map((rel) => (
+                    <option key={rel} value={rel}>
+                      {rel}
+                    </option>
+                  ))}
+                  <option value="__custom__">অন্যান্য (নিজে লিখুন)</option>
+                </select>
+                {customRelation && (
+                  <input
+                    type="text"
+                    required
+                    value={form.nominee_relation}
+                    onChange={(e) => update('nominee_relation', e.target.value)}
+                    placeholder="সম্পর্ক লিখুন (যেমন: চাচা / ভাগ্নে)"
+                    className={`${inputCls} mt-2`}
+                  />
+                )}
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">নমিনির NID / মোবাইল *</label>

@@ -8,116 +8,151 @@
 <meta charset="UTF-8">
 <style>
   @page {
-    margin: 6mm;
+    margin: 0mm;
+    background-color: #062e24;
   }
-  body {
-    font-family: bengali, sans-serif;
+  html, body {
     margin: 0;
     padding: 0;
-  }
-  .card {
-    background: #062e24;
+    background-color: #062e24;
     color: #ffffff;
-    border: 2px solid #f5c451;
-    border-radius: 10px;
-    padding: 14px 16px;
+    font-family: bengali, sans-serif;
+  }
+  .header-band {
+    background-color: #0a4837;
+    border-bottom: 1.2mm solid #f5c451;
+    padding: 4.5mm 7mm 3.8mm 7mm;
   }
   .top-table {
     width: 100%;
     border-collapse: collapse;
-    border-bottom: 1.5px solid #f5c451;
-    padding-bottom: 6px;
-    margin-bottom: 10px;
   }
   .brand {
-    font-size: 14pt;
+    font-size: 14.5pt;
     font-weight: bold;
     color: #ffffff;
+    line-height: 1.15;
   }
   .sub {
     font-size: 8pt;
     color: #f5c451;
+    padding-top: 1mm;
   }
   .badge {
     text-align: right;
+    vertical-align: middle;
     font-size: 9.5pt;
     font-weight: bold;
     color: #34d399;
+  }
+  .content-wrap {
+    padding: 5mm 7mm 4mm 7mm;
+    background-color: #062e24;
   }
   .body-table {
     width: 100%;
     border-collapse: collapse;
   }
   .lbl {
-    font-size: 7.5pt;
-    color: #a7f3d0;
+    font-size: 7pt;
+    color: #b4d2c6;
     text-transform: uppercase;
+    padding-bottom: 0.5mm;
   }
   .slot {
-    font-size: 16pt;
+    font-size: 17pt;
     font-weight: bold;
     color: #f5c451;
-    margin-bottom: 6px;
+    line-height: 1.1;
+    padding-bottom: 3mm;
   }
   .name {
-    font-size: 12pt;
+    font-size: 12.5pt;
     font-weight: bold;
     color: #ffffff;
-    margin-bottom: 6px;
+    line-height: 1.25;
+    padding-bottom: 3mm;
   }
-  .meta {
-    font-size: 8.5pt;
-    color: #e2e8f0;
+  .share {
+    font-size: 9.5pt;
+    font-weight: bold;
+    color: #ffffff;
+    padding-bottom: 3mm;
   }
-  .qr-box {
-    background: #ffffff;
-    padding: 5px;
-    border-radius: 6px;
+  .status {
+    font-size: 9pt;
+    font-weight: bold;
+    color: #34d399;
+  }
+  .qr-card {
+    width: 40mm;
+    background-color: #ffffff;
+    border-collapse: collapse;
+    margin-left: auto;
+  }
+  .qr-card td {
+    background-color: #ffffff;
     text-align: center;
-    width: 82px;
+    padding: 2.5mm 2.5mm 2mm 2.5mm;
   }
   .qr-lbl {
-    font-size: 6.5pt;
+    font-size: 7pt;
     font-weight: bold;
     color: #0f172a;
-    margin-top: 2px;
+    padding-top: 1.5mm;
+  }
+  .footer-note {
+    font-size: 7pt;
+    color: #b4d2c6;
+    padding-top: 3.5mm;
   }
 </style>
 </head>
 <body>
-<div class="card">
+<div class="header-band">
   <table class="top-table">
     <tr>
       <td>
         <div class="brand">SUNAMSHOP.COM</div>
-        <div class="sub">Supplylink Bangladesh Ltd. • Founder Membership Card</div>
+        <div class="sub">SUPPLYLINK BANGLADESH LTD. &nbsp;|&nbsp; FOUNDER INVESTOR CARD</div>
       </td>
       <td class="badge">5% LIFETIME DISCOUNT</td>
     </tr>
   </table>
+</div>
 
+<div class="content-wrap">
   <table class="body-table">
     <tr>
-      <td style="vertical-align: top;">
-        <div class="lbl">Founder Slot ID</div>
+      <td style="vertical-align: top; padding-right: 4mm;">
+        <div class="lbl">FOUNDER SLOT ID</div>
         <div class="slot"><?= e($investor['slot_code']) ?></div>
 
-        <div class="lbl">Investor Name</div>
+        <div class="lbl">INVESTOR NAME</div>
         <div class="name"><?= e($investor['full_name']) ?></div>
 
-        <div class="meta">
-          বিনিয়োগ: ৳ ২০,০০০ • ০.৬% নিট লাভ শেয়ার<br>
-          মোবাইল: <?= e($investor['phone']) ?> • <strong>VERIFIED &amp; ACTIVE</strong>
-        </div>
+        <div class="lbl">INVESTMENT &amp; SHARE</div>
+        <div class="share">BDT 20,000 &nbsp;&bull;&nbsp; 0.6% Net Profit Share</div>
+
+        <div class="lbl">MOBILE &amp; STATUS</div>
+        <div class="status"><?= e($investor['phone']) ?> &nbsp;&bull;&nbsp; VERIFIED &amp; ACTIVE</div>
       </td>
-      <td style="width: 92px; text-align: right; vertical-align: middle;">
-        <div class="qr-box">
-          <img src="<?= $qrDataUri ?>" style="width: 76px; height: 76px;" alt="QR" />
-          <div class="qr-lbl">SCAN TO VERIFY</div>
-        </div>
+      <td style="width: 44mm; text-align: right; vertical-align: middle;">
+        <table class="qr-card">
+          <tr>
+            <td>
+              <img src="<?= $qrDataUri ?>" style="width: 35mm; height: 35mm;" alt="QR" />
+              <div class="qr-lbl">SCAN TO VERIFY</div>
+            </td>
+          </tr>
+        </table>
       </td>
     </tr>
   </table>
+
+  <div class="footer-note">
+    Scan QR code at Sunamshop.com counter to verify 5% flat discount eligibility.
+  </div>
 </div>
 </body>
 </html>

@@ -13,11 +13,13 @@ import {
   Upload,
   Loader2,
   RefreshCw,
-  ArrowUpRight,
+  Download,
 } from 'lucide-react';
 import MembershipCardPreview from '../components/MembershipCardPreview';
 import Footer from '../components/Footer';
+import MobileBottomNav from '../components/MobileBottomNav';
 import { apiFetch, apiUrl, compressImageFile } from '../utils/api';
+import { downloadMembershipCardPng } from '../utils/cardPng';
 import { formatBdt, formatFileSize, toBnDigits } from '../utils/formatters';
 
 function formatCountdown(totalSeconds) {
@@ -54,6 +56,19 @@ export default function DashboardPage() {
   const [resubmitting, setResubmitting] = useState(false);
   const [resubmitMsg, setResubmitMsg] = useState('');
   const [resubmitErr, setResubmitErr] = useState('');
+  const [downloadingPng, setDownloadingPng] = useState(false);
+
+  const handleDownloadPngCard = async () => {
+    if (!data?.investor || downloadingPng) return;
+    setDownloadingPng(true);
+    try {
+      await downloadMembershipCardPng(data.investor);
+    } catch {
+      window.location.href = apiUrl('/api/documents/card.php?format=png&download=1');
+    } finally {
+      setDownloadingPng(false);
+    }
+  };
 
   useEffect(() => {
     return () => {
@@ -171,9 +186,9 @@ export default function DashboardPage() {
 
   if (loading && !data) {
     return (
-      <div className="min-h-screen bg-canvas flex items-center justify-center">
-        <div className="flex items-center gap-2.5 text-sm font-semibold text-[#354842]">
-          <Loader2 className="h-5 w-5 animate-spin text-emerald-700" />
+      <div className="min-h-screen bg-white flex items-center justify-center px-4">
+        <div className="flex items-center gap-2.5 text-sm font-semibold text-slate-700">
+          <Loader2 className="h-5 w-5 animate-spin text-slate-900" />
           <span>ইনভেস্টর ড্যাশবোর্ড লোড হচ্ছে...</span>
         </div>
       </div>
@@ -188,44 +203,45 @@ export default function DashboardPage() {
     summary.is_booking_open;
 
   return (
-    <div className="min-h-screen flex flex-col bg-white text-slate-900">
+    <div id="status-top" className="min-h-screen flex flex-col bg-white text-slate-900">
       {/* Header */}
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur-xl">
-        <div className="w-full flex items-center justify-between px-4 py-3 sm:px-8 lg:px-14">
-          <Link to="/" className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-slate-900 font-serif text-lg font-bold text-brass-light shadow-sm ring-1 ring-brass/40">
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-xl safe-pt">
+        <div className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 sm:px-8 sm:py-3 lg:px-14">
+          <Link to="/" className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-900 font-serif text-base font-bold text-brass-light shadow-sm ring-1 ring-brass/40 sm:h-10 sm:w-10 sm:rounded-2xl sm:text-lg">
               S
             </div>
-            <div>
-              <p className="text-sm font-bold text-slate-900">Sunamshop.com</p>
-              <p className="text-[11px] text-slate-500">
-                ইনভেস্টর ড্যাশবোর্ড • Powered by <span className="font-semibold text-slate-800">Supplylink</span>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-bold text-slate-900">Sunamshop.com</p>
+              <p className="truncate text-[10px] text-slate-500 sm:text-[11px]">
+                ইনভেস্টর ড্যাশবোর্ড • <span className="font-semibold text-slate-800">Supplylink</span>
               </p>
             </div>
           </Link>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               onClick={loadProfile}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#D4CFC3] bg-white px-3 py-1.5 text-xs font-semibold text-[#0B1915] hover:bg-[#ECE9E0]"
+              aria-label="রিফ্রেশ"
+              className="inline-flex h-9 w-9 sm:w-auto sm:min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white sm:px-3 py-1.5 text-xs font-semibold text-slate-800 active:scale-95 hover:bg-slate-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-              রিফ্রেশ
+              <span className="hidden sm:inline">রিফ্রেশ</span>
             </button>
             <button
               type="button"
               onClick={handleLogout}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-100"
+              className="inline-flex min-h-[36px] sm:min-h-[38px] items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-800 active:scale-95 hover:bg-rose-100"
             >
               <LogOut className="h-3.5 w-3.5" />
-              লগআউট
+              <span>লগআউট</span>
             </button>
           </div>
         </div>
       </header>
 
-      <main className="w-full flex-1 space-y-7 px-4 py-8 sm:px-8 lg:px-14">
+      <main className="w-full flex-1 space-y-6 px-4 py-6 sm:space-y-7 sm:px-8 sm:py-8 lg:px-14">
         {errorMsg && (
           <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900">
             {errorMsg}
@@ -250,16 +266,16 @@ export default function DashboardPage() {
                   <span className="inline-block rounded-full bg-amber-100 px-3 py-0.5 text-xs font-bold text-amber-900">
                     পেমেন্ট যাচাই চলছে (PENDING)
                   </span>
-                  <h1 className="mt-2 font-serif text-2xl font-bold text-[#0B1915]">
+                  <h1 className="mt-2 font-serif text-xl sm:text-2xl font-bold text-slate-900">
                     আপনার স্লটটি ২৪ ঘণ্টার জন্য সংরক্ষিত আছে
                   </h1>
-                  <p className="mt-1 text-sm text-[#4B5E58]">
+                  <p className="mt-1 text-xs sm:text-sm text-slate-600">
                     চেয়ারম্যান ও এমডি মহোদয় আপনার পেমেন্ট স্লিপ যাচাই করে অনুমোদন দেওয়ার সাথে সাথেই চুক্তিপত্র ও QR কার্ড আনলক হবে।
                   </p>
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-amber-200 bg-amber-50/70 px-6 py-3.5 text-center">
+              <div className="w-full sm:w-auto rounded-2xl border border-amber-200 bg-amber-50/70 px-6 py-3.5 text-center">
                 <p className="text-[11px] font-semibold text-amber-900">রিজার্ভেশন সময় বাকি</p>
                 <p className="mt-0.5 font-mono text-3xl font-extrabold text-amber-800">
                   {toBnDigits(formatCountdown(secondsLeft))}
@@ -271,9 +287,9 @@ export default function DashboardPage() {
 
         {/* Status Banner + Document Vault: Approved */}
         {investor.status === 'approved' && (
-          <div className="rounded-3xl border border-slate-200 bg-slate-50 p-6 text-slate-900 shadow-sm sm:p-9">
-            <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 items-center">
-              <div className="lg:col-span-7">
+          <div className="rounded-3xl border border-slate-200 bg-slate-50 p-5 text-slate-900 shadow-sm sm:p-9">
+            <div className="grid grid-cols-1 gap-7 lg:grid-cols-12 lg:items-center">
+              <div id="doc-vault" className="order-2 lg:order-1 lg:col-span-7">
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800">
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   VERIFIED FOUNDER INVESTOR
@@ -289,9 +305,8 @@ export default function DashboardPage() {
 
                 <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <a
-                    href={apiUrl('/api/documents/contract.php?lang=bn&stamp=digital')}
-                    target="_blank"
-                    rel="noreferrer"
+                    href={apiUrl('/api/documents/contract.php?lang=bn&stamp=digital&download=1')}
+                    download
                     className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm hover:border-slate-400 transition-colors"
                   >
                     <div className="flex items-center gap-3">
@@ -301,13 +316,12 @@ export default function DashboardPage() {
                         <p className="text-[11px] text-slate-500">ডিজিটাল ৩০০৳ স্ট্যাম্প</p>
                       </div>
                     </div>
-                    <ArrowUpRight className="h-4 w-4 text-slate-500 shrink-0" />
+                    <Download className="h-4 w-4 text-slate-500 shrink-0" />
                   </a>
 
                   <a
-                    href={apiUrl('/api/documents/contract.php?lang=bn&stamp=physical')}
-                    target="_blank"
-                    rel="noreferrer"
+                    href={apiUrl('/api/documents/contract.php?lang=bn&stamp=physical&download=1')}
+                    download
                     className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm hover:border-slate-400 transition-colors"
                   >
                     <div className="flex items-center gap-3">
@@ -317,13 +331,12 @@ export default function DashboardPage() {
                         <p className="text-[11px] text-slate-500">৩.২&quot; টপ মার্জিনসহ</p>
                       </div>
                     </div>
-                    <ArrowUpRight className="h-4 w-4 text-slate-500 shrink-0" />
+                    <Download className="h-4 w-4 text-slate-500 shrink-0" />
                   </a>
 
                   <a
-                    href={apiUrl('/api/documents/contract.php?lang=en&stamp=digital')}
-                    target="_blank"
-                    rel="noreferrer"
+                    href={apiUrl('/api/documents/contract.php?lang=en&stamp=digital&download=1')}
+                    download
                     className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm hover:border-slate-400 transition-colors"
                   >
                     <div className="flex items-center gap-3">
@@ -333,13 +346,12 @@ export default function DashboardPage() {
                         <p className="text-[11px] text-slate-500">Official PDF copy</p>
                       </div>
                     </div>
-                    <ArrowUpRight className="h-4 w-4 text-slate-500 shrink-0" />
+                    <Download className="h-4 w-4 text-slate-500 shrink-0" />
                   </a>
 
                   <a
-                    href={apiUrl('/api/documents/certificate.php')}
-                    target="_blank"
-                    rel="noreferrer"
+                    href={apiUrl('/api/documents/certificate.php?download=1')}
+                    download
                     className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm hover:border-slate-400 transition-colors"
                   >
                     <div className="flex items-center gap-3">
@@ -349,29 +361,34 @@ export default function DashboardPage() {
                         <p className="text-[11px] text-slate-500">সিল ও QR কোডযুক্ত PDF</p>
                       </div>
                     </div>
-                    <ArrowUpRight className="h-4 w-4 text-slate-500 shrink-0" />
+                    <Download className="h-4 w-4 text-slate-500 shrink-0" />
                   </a>
 
-                  <a
-                    href={apiUrl('/api/documents/card.php?format=png')}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm hover:border-slate-400 transition-colors"
+                  <button
+                    type="button"
+                    onClick={handleDownloadPngCard}
+                    disabled={downloadingPng}
+                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-left shadow-sm hover:border-slate-400 transition-colors disabled:opacity-60"
                   >
                     <div className="flex items-center gap-3">
                       <CreditCard className="h-5 w-5 text-emerald-700 shrink-0" />
                       <div>
                         <p className="text-xs font-bold text-slate-900">৫% ডিসকাউন্ট কার্ড (PNG)</p>
-                        <p className="text-[11px] text-slate-500">মোবাইল ইমেজ</p>
+                        <p className="text-[11px] text-slate-500">
+                          {downloadingPng ? 'ইমেজ তৈরি হচ্ছে...' : 'মোবাইল ইমেজ'}
+                        </p>
                       </div>
                     </div>
-                    <ArrowUpRight className="h-4 w-4 text-slate-500 shrink-0" />
-                  </a>
+                    {downloadingPng ? (
+                      <Loader2 className="h-4 w-4 animate-spin text-emerald-700 shrink-0" />
+                    ) : (
+                      <Download className="h-4 w-4 text-slate-500 shrink-0" />
+                    )}
+                  </button>
 
                   <a
-                    href={apiUrl('/api/documents/card.php?format=pdf')}
-                    target="_blank"
-                    rel="noreferrer"
+                    href={apiUrl('/api/documents/card.php?format=pdf&download=1')}
+                    download
                     className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm hover:border-slate-400 transition-colors"
                   >
                     <div className="flex items-center gap-3">
@@ -381,21 +398,22 @@ export default function DashboardPage() {
                         <p className="text-[11px] text-slate-500">প্রিন্টেবল কার্ড</p>
                       </div>
                     </div>
-                    <ArrowUpRight className="h-4 w-4 text-slate-500 shrink-0" />
+                    <Download className="h-4 w-4 text-slate-500 shrink-0" />
                   </a>
                 </div>
               </div>
 
-              {/* Live Digital Membership Card Showcase */}
-              <div className="lg:col-span-5 space-y-3">
+              {/* Live Digital Membership Card Showcase (First on Mobile) */}
+              <div id="qr-card" className="order-1 lg:order-2 lg:col-span-5 space-y-3">
                 <MembershipCardPreview
                   slotCode={investor.slot_code}
                   fullName={investor.full_name}
                   phone={investor.phone}
+                  qrUrl={apiUrl(`/api/documents/card.php?format=qr&v=${encodeURIComponent(investor.slot_code || '')}`)}
                 />
                 <Link
                   to={`/verify?code=${encodeURIComponent(investor.slot_code || '')}&hash=${encodeURIComponent(investor.verification_hash || '')}`}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-800 shadow-sm hover:bg-slate-100 transition-colors"
+                  className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-800 shadow-sm transition-all active:scale-[0.98] hover:bg-slate-100"
                 >
                   <QrCode className="h-4 w-4" />
                   পাবলিক QR ভেরিফিকেশন পেজ দেখুন
@@ -416,7 +434,7 @@ export default function DashboardPage() {
                 <span className="inline-block rounded-full bg-rose-100 px-3 py-0.5 text-xs font-bold text-rose-900 uppercase">
                   {investor.status === 'rejected' ? 'APPLICATION REJECTED' : 'RESERVATION EXPIRED'}
                 </span>
-                <h1 className="mt-2 font-serif text-xl font-bold text-[#0B1915]">
+                <h1 className="mt-2 font-serif text-xl font-bold text-slate-900">
                   {investor.status === 'rejected'
                     ? 'আপনার আবেদনটি বাতিল করা হয়েছে'
                     : '২৪ ঘণ্টার মধ্যে পেমেন্ট ভেরিফাই না হওয়ায় রিজার্ভেশন মেয়াদ শেষ হয়েছে'}
@@ -430,8 +448,8 @@ export default function DashboardPage() {
             </div>
 
             {canResubmit ? (
-              <form onSubmit={handleResubmit} className="mt-6 border-t border-[#ECE9E0] pt-6 space-y-5">
-                <h2 className="text-base font-bold text-[#0B1915]">
+              <form onSubmit={handleResubmit} className="mt-6 border-t border-slate-200 pt-6 space-y-5">
+                <h2 className="text-base font-bold text-slate-900">
                   সঠিক পেমেন্ট স্লিপ পুনরায় আপলোড করুন (বাকি স্লট: {toBnDigits(summary.available_slots)}টি)
                 </h2>
 
@@ -443,13 +461,13 @@ export default function DashboardPage() {
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="block text-xs font-semibold text-[#354842] mb-1.5">
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                       পেমেন্ট মেথড *
                     </label>
                     <select
                       value={paymentMethod}
                       onChange={(e) => setPaymentMethod(e.target.value)}
-                      className="w-full min-h-[44px] rounded-xl border border-[#D4CFC3] bg-[#FAF9F6] px-3.5 py-2.5 text-sm"
+                      className="w-full min-h-[46px] rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-base sm:text-sm text-slate-900"
                     >
                       <option value="bkash">bKash Merchant</option>
                       <option value="nagad">Nagad Merchant</option>
@@ -459,7 +477,7 @@ export default function DashboardPage() {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-[#354842] mb-1.5">
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                       ট্রানজেকশন আইডি *
                     </label>
                     <input
@@ -467,7 +485,7 @@ export default function DashboardPage() {
                       value={transactionId}
                       onChange={(e) => setTransactionId(e.target.value)}
                       placeholder="নতুন বা বৈধ ট্রানজেকশন আইডি"
-                      className="w-full min-h-[44px] rounded-xl border border-[#D4CFC3] bg-[#FAF9F6] px-3.5 py-2.5 font-mono text-sm uppercase"
+                      className="w-full min-h-[46px] rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 font-mono text-base sm:text-sm uppercase text-slate-900"
                     />
                   </div>
                 </div>
@@ -480,28 +498,28 @@ export default function DashboardPage() {
                   ].map((item) => (
                     <label
                       key={item.key}
-                      className="cursor-pointer rounded-2xl border-2 border-dashed border-[#C5BFB2] bg-[#FAF9F6] p-4 text-center hover:border-emerald-700 transition-colors"
+                      className="cursor-pointer rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 p-4 text-center hover:border-slate-900 transition-colors"
                     >
                       {previews[item.key] ? (
                         <img
                           src={previews[item.key]}
                           alt={item.label}
-                          className="h-24 w-full rounded-xl object-cover border border-[#DFDBD0]"
+                          className="h-24 w-full rounded-xl object-cover border border-slate-200"
                         />
                       ) : (
-                        <Upload className="mx-auto h-5 w-5 text-emerald-700" />
+                        <Upload className="mx-auto h-5 w-5 text-slate-700" />
                       )}
-                      <p className="mt-2 text-xs font-bold text-[#0B1915]">{item.label}</p>
-                      <p className="mt-0.5 text-[11px] text-[#4B5E58]">
+                      <p className="mt-2 text-xs font-bold text-slate-900">{item.label}</p>
+                      <p className="mt-0.5 text-[11px] text-slate-500">
                         {compressing === item.key
                           ? 'কমপ্রেস হচ্ছে...'
                           : item.file
                           ? `${item.file.name} (${formatFileSize(item.file.size)})`
-                          : 'JPG / PNG / WEBP'}
+                          : 'ক্যামেরা / গ্যালারি (JPG/PNG)'}
                       </p>
                       <input
                         type="file"
-                        accept="image/jpeg,image/png,image/webp"
+                        accept="image/*"
                         className="hidden"
                         onChange={(e) => handleCompressPick(item.key, e.target.files?.[0], item.setter)}
                       />
@@ -512,7 +530,7 @@ export default function DashboardPage() {
                 <button
                   type="submit"
                   disabled={resubmitting || Boolean(compressing)}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-slate-900 px-6 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
+                  className="inline-flex min-h-[48px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-slate-900 px-6 py-2.5 text-sm font-semibold text-white active:scale-[0.98] hover:bg-slate-800 disabled:opacity-60"
                 >
                   {resubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
                   {resubmitting ? 'সাবমিট হচ্ছে...' : 'পুনরায় সাবমিট করুন'}
@@ -527,7 +545,7 @@ export default function DashboardPage() {
         )}
 
         {/* Investor Profile Ledger & Payment History */}
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div id="ledger-section" className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <div className="lg:col-span-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
             <h3 className="font-serif text-lg font-bold text-slate-900 mb-4">
               ব্যক্তিগত ও নমিনি তথ্য
@@ -606,7 +624,8 @@ export default function DashboardPage() {
         </div>
       </main>
 
-      <Footer />
+      <Footer withBottomNav />
+      <MobileBottomNav mode="dashboard" isApproved={investor.status === 'approved'} />
     </div>
   );
 }

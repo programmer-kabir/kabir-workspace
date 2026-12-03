@@ -15,7 +15,7 @@ try {
     $docType = trim((string) ($_GET['doc_type'] ?? ''));
     $paymentId = (int) ($_GET['payment_id'] ?? 0);
 
-    $allowedDocs = ['nid_front', 'nid_back', 'slip', 'signature'];
+    $allowedDocs = ['nid_front', 'nid_back', 'investor_photo', 'slip', 'signature'];
     if ($investorId <= 0 || !in_array($docType, $allowedDocs, true)) {
         json_error('Invalid document request.', 400);
     }
@@ -34,9 +34,10 @@ try {
         $filename = (string) ($stmt->fetchColumn() ?: '');
     } else {
         $col = match ($docType) {
-            'nid_front' => 'nid_front',
-            'nid_back'  => 'nid_back',
-            'signature' => 'signature_file',
+            'nid_front'      => 'nid_front',
+            'nid_back'       => 'nid_back',
+            'investor_photo' => 'investor_photo',
+            'signature'      => 'signature_file',
         };
         if ($docType === 'signature') {
             $baseDir = SIGNATURES_PATH;

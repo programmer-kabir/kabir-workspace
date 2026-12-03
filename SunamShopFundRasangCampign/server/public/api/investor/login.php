@@ -18,7 +18,7 @@ try {
         $body = $_POST;
     }
 
-    $phone = preg_replace('/\s+/', '', trim((string) ($body['phone'] ?? '')));
+    $phone = normalize_bd_phone((string) ($body['phone'] ?? ''));
     $password = (string) ($body['password'] ?? '');
 
     if (preg_match('/^01[3-9][0-9]{8}$/', $phone) !== 1 || $password === '') {

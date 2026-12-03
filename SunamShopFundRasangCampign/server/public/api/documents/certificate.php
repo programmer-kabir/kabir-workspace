@@ -29,11 +29,7 @@ try {
     $filename = sprintf('Sunamshop-Certificate-%s.pdf', $investor['slot_code']);
     $pdfBytes = $mpdf->Output($filename, \Mpdf\Output\Destination::STRING_RETURN);
 
-    header('Content-Type: application/pdf');
-    header('Content-Disposition: inline; filename="' . $filename . '"');
-    header('X-Content-Type-Options: nosniff');
-    header('Cache-Control: private, no-store');
-    echo $pdfBytes;
+    stream_generated_pdf($pdfBytes, $filename);
 } catch (Throwable $e) {
     error_log('Certificate PDF error: ' . $e->getMessage());
     json_error('সার্টিফিকেট তৈরি করতে সমস্যা হয়েছে।', 500);

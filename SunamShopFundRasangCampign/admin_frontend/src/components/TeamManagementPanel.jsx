@@ -14,6 +14,7 @@ export default function TeamManagementPanel({ onTeamChanged }) {
   const [form, setForm] = useState({
     name: '',
     designation: 'Field Coordinator',
+    role: 'normal_admin',
     email: '',
     password: '',
     daily_target: '',
@@ -54,7 +55,14 @@ export default function TeamManagementPanel({ onTeamChanged }) {
         body: JSON.stringify({ action: 'create', ...form }),
       });
       setMsg(res.message);
-      setForm({ name: '', designation: 'Field Coordinator', email: '', password: '', daily_target: '' });
+      setForm({
+        name: '',
+        designation: 'Field Coordinator',
+        role: 'normal_admin',
+        email: '',
+        password: '',
+        daily_target: '',
+      });
       await loadTeams();
       if (onTeamChanged) onTeamChanged();
     } catch (error) {
@@ -112,10 +120,11 @@ export default function TeamManagementPanel({ onTeamChanged }) {
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
             <UserPlus className="h-5 w-5" />
           </div>
-          <h3 className="text-lg font-bold text-slate-900">নতুন নরমাল অ্যাডমিন তৈরি করুন</h3>
+          <h3 className="text-lg font-bold text-slate-900">নতুন অ্যাডমিন তৈরি করুন</h3>
         </div>
         <p className="text-xs text-slate-500 mb-5">
-          নরমাল অ্যাডমিনরা নিজস্ব অ্যাকাউন্ট দিয়ে লগইন করে নতুন আগ্রহী ব্যক্তি অ্যাড করতে পারবেন। আপনি এখান থেকে দেখতে পারবেন কে কয়জন অ্যাড করেছেন।
+          রোল অনুযায়ী নতুন <strong className="text-slate-700">Normal Admin</strong> অথবা{' '}
+          <strong className="text-slate-700">Super Admin</strong> তৈরি করুন। আপনি এখান থেকে প্রতিটি অ্যাডমিনের পারফরম্যান্স দেখতে পারবেন।
         </p>
 
         {err && (
@@ -131,7 +140,7 @@ export default function TeamManagementPanel({ onTeamChanged }) {
           </div>
         )}
 
-        <form onSubmit={handleCreate} className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <form onSubmit={handleCreate} className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">নাম *</label>
             <input
@@ -144,12 +153,24 @@ export default function TeamManagementPanel({ onTeamChanged }) {
             />
           </div>
           <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">রোল *</label>
+            <select
+              value={form.role}
+              onChange={(e) => setForm({ ...form, role: e.target.value })}
+              className={inputCls}
+            >
+              <option value="normal_admin">normal_admin (Normal Admin)</option>
+              <option value="super_admin">super_admin (Super Admin)</option>
+            </select>
+          </div>
+          <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">পদবি *</label>
             <input
               type="text"
               required
               value={form.designation}
               onChange={(e) => setForm({ ...form, designation: e.target.value })}
+              placeholder="যেমন: Managing Director / Field Coordinator"
               className={inputCls}
             />
           </div>
@@ -188,14 +209,14 @@ export default function TeamManagementPanel({ onTeamChanged }) {
               className={inputCls}
             />
           </div>
-          <div className="sm:col-span-2 lg:col-span-5">
+          <div className="sm:col-span-2 lg:col-span-3">
             <button
               type="submit"
               disabled={creating}
               className="inline-flex min-h-[42px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-slate-900 px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-slate-800 disabled:opacity-60"
             >
               {creating && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              নরমাল অ্যাডমিন তৈরি করুন
+              {form.role === 'super_admin' ? 'সুপার অ্যাডমিন তৈরি করুন' : 'নরমাল অ্যাডমিন তৈরি করুন'}
             </button>
           </div>
         </form>

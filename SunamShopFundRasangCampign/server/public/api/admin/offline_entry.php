@@ -28,11 +28,11 @@ try {
 
     $fullName = trim((string) ($_POST['full_name'] ?? ''));
     $guardianName = trim((string) ($_POST['guardian_name'] ?? ''));
-    $phone = preg_replace('/\s+/', '', trim((string) ($_POST['phone'] ?? '')));
+    $phone = normalize_bd_phone((string) ($_POST['phone'] ?? ''));
     $emailRaw = trim((string) ($_POST['email'] ?? ''));
     $email = $emailRaw === '' ? null : $emailRaw;
     $address = trim((string) ($_POST['address'] ?? ''));
-    $nidNumber = preg_replace('/\s+/', '', trim((string) ($_POST['nid_number'] ?? '')));
+    $nidNumber = normalize_nid_number((string) ($_POST['nid_number'] ?? ''));
     $password = (string) ($_POST['password'] ?? '');
 
     $nomineeName = trim((string) ($_POST['nominee_name'] ?? ''));
@@ -71,10 +71,9 @@ try {
     }
 
     if ($password === '') {
-        // Generate secure temporary password; admin can issue Reset PIN anytime
-        $password = bin2hex(random_bytes(8));
-    } elseif (strlen($password) < 8) {
-        json_error('পাসওয়ার্ড দিলে কমপক্ষে ৮ ক্যারেক্টারের হতে হবে।', 422);
+        $password = '123456';
+    } elseif (strlen($password) < 6) {
+        json_error('পাসওয়ার্ড দিলে কমপক্ষে ৬ ক্যারেক্টারের হতে হবে।', 422);
     }
 
     $pdo->beginTransaction();
@@ -85,14 +84,7 @@ try {
         json_error('সকল ১০০টি স্লট ইতিমধ্যে পূর্ণ হয়ে গেছে।', 409);
     }
 
-    $dupStmt = $pdo->prepare(
-        "SELECT id FROM investors WHERE status IN ('pending', 'approved') AND (phone = :phone OR nid_number = :nid) LIMIT 1"
-    );
-    $dupStmt->execute([':phone' => $phone, ':nid' => $nidNumber]);
-    if ($dupStmt->fetch()) {
-        $pdo->rollBack();
-        json_error('এই মোবাইল নম্বর বা এনআইডি দিয়ে ইতিমধ্যে একটি সক্রিয়/অনুমোদিত স্লট রয়েছে।', 409);
-    }
+    assert_unique_investor_identity($pdo, $phone, $nidNumber);
 
     $txStmt = $pdo->prepare('SELECT id FROM payments WHERE active_tx_id = UPPER(TRIM(:tx)) LIMIT 1');
     $txStmt->execute([':tx' => $transactionId]);
@@ -112,6 +104,12 @@ try {
         if (!empty($_FILES['nid_back']) && ($_FILES['nid_back']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
             $nidBackFile = sanitize_and_store_image($_FILES['nid_back'], KYC_DOCS_PATH);
             $storedFiles[] = KYC_DOCS_PATH . DIRECTORY_SEPARATOR . $nidBackFile;
+        }
+
+        $investorPhotoFile = '';
+        if (!empty($_FILES['investor_photo']) && ($_FILES['investor_photo']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            $investorPhotoFile = sanitize_and_store_image($_FILES['investor_photo'], KYC_DOCS_PATH);
+            $storedFiles[] = KYC_DOCS_PATH . DIRECTORY_SEPARATOR . $investorPhotoFile;
         }
 
         $slipFile = null;
@@ -134,13 +132,13 @@ try {
         "INSERT INTO investors (
             slot_number, slot_code, full_name, guardian_name, phone, email, address,
             source, added_by_admin_id, nid_number,
-            nid_front, nid_back, nominee_name, nominee_relation, nominee_nid_phone,
+            nid_front, nid_back, investor_photo, nominee_name, nominee_relation, nominee_nid_phone,
             signature_file, verification_hash, ip_address, password_hash, status,
             approved_by, expires_at, approved_at
         ) VALUES (
             :slot_number, :slot_code, :full_name, :guardian_name, :phone, :email, :address,
             'admin', :added_by, :nid_number,
-            :nid_front, :nid_back, :nominee_name, :nominee_relation, :nominee_nid_phone,
+            :nid_front, :nid_back, :investor_photo, :nominee_name, :nominee_relation, :nominee_nid_phone,
             '', :verification_hash, :ip_address, :password_hash, 'approved',
             :approved_by, NOW(), NOW()
         )"
@@ -157,6 +155,7 @@ try {
         ':nid_number'        => $nidNumber,
         ':nid_front'         => $nidFrontFile,
         ':nid_back'          => $nidBackFile,
+        ':investor_photo'    => $investorPhotoFile,
         ':nominee_name'      => $nomineeName,
         ':nominee_relation'  => $nomineeRelation,
         ':nominee_nid_phone' => $nomineeNidPhone,
@@ -207,6 +206,16 @@ try {
         'transaction_id' => $transactionId,
         'message'        => "অফলাইন ইনভেস্টর সফলভাবে যুক্ত হয়েছে! স্লট আইডি: {$slotCode}",
     ], 201);
+} catch (PDOException $e) {
+    if ($pdo instanceof PDO && $pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    cleanup_offline_files($storedFiles);
+    if ((string) $e->getCode() === '23000') {
+        json_error('এই মোবাইল নম্বর, এনআইডি অথবা ট্রানজেকশন আইডি ইতিমধ্যে ব্যবহৃত হয়েছে।', 409);
+    }
+    error_log('Admin offline_entry PDO error: ' . $e->getMessage());
+    json_error('অফলাইন এন্ট্রি সংরক্ষণ করা যায়নি।', 500);
 } catch (Throwable $e) {
     if ($pdo instanceof PDO && $pdo->inTransaction()) {
         $pdo->rollBack();

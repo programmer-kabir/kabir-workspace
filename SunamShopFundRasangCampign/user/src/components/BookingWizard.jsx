@@ -496,13 +496,38 @@ export default function BookingWizard({ summary, onBooked }) {
                     <label className="block text-xs font-semibold text-[#354842] mb-1.5">
                       ইনভেস্টরের সাথে সম্পর্ক *
                     </label>
-                    <input
-                      type="text"
-                      value={form.nominee_relation}
-                      onChange={(e) => updateField('nominee_relation', e.target.value)}
-                      placeholder="যেমন: স্ত্রী / পুত্র / কন্যা / ভাই"
+                    <select
+                      value={
+                        ['স্ত্রী', 'স্বামী', 'পিতা', 'মাতা', 'পুত্র', 'কন্যা', 'ভাই', 'বোন'].includes(form.nominee_relation)
+                          ? form.nominee_relation
+                          : form.nominee_relation === ''
+                          ? ''
+                          : '__custom__'
+                      }
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        updateField('nominee_relation', val === '__custom__' ? ' ' : val);
+                      }}
                       className="w-full min-h-[44px] rounded-xl border border-[#D4CFC3] bg-[#FAF9F6] px-3.5 py-2.5 text-sm focus:bg-white focus:border-emerald-700"
-                    />
+                    >
+                      <option value="">-- সম্পর্ক নির্বাচন করুন --</option>
+                      {['স্ত্রী', 'স্বামী', 'পিতা', 'মাতা', 'পুত্র', 'কন্যা', 'ভাই', 'বোন'].map((rel) => (
+                        <option key={rel} value={rel}>
+                          {rel}
+                        </option>
+                      ))}
+                      <option value="__custom__">অন্যান্য (নিজে লিখুন)</option>
+                    </select>
+                    {form.nominee_relation !== '' &&
+                      !['স্ত্রী', 'স্বামী', 'পিতা', 'মাতা', 'পুত্র', 'কন্যা', 'ভাই', 'বোন'].includes(form.nominee_relation) && (
+                        <input
+                          type="text"
+                          value={form.nominee_relation.trimStart()}
+                          onChange={(e) => updateField('nominee_relation', e.target.value)}
+                          placeholder="সম্পর্ক লিখুন (যেমন: চাচা / ভাগ্নে)"
+                          className="mt-2 w-full min-h-[44px] rounded-xl border border-[#D4CFC3] bg-[#FAF9F6] px-3.5 py-2.5 text-sm focus:bg-white focus:border-emerald-700"
+                        />
+                      )}
                   </div>
                   <div className="sm:col-span-2">
                     <label className="block text-xs font-semibold text-[#354842] mb-1.5">

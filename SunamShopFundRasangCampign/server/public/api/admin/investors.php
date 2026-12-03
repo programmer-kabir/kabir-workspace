@@ -120,7 +120,7 @@ try {
             i.source, i.added_by_admin_id,
             adm.name AS added_by_name, adm.designation AS added_by_designation,
             i.nid_number, i.nominee_name, i.nominee_relation, i.nominee_nid_phone,
-            i.nid_front, i.nid_back, i.signature_file, i.verification_hash,
+            i.nid_front, i.nid_back, i.investor_photo, i.signature_file, i.verification_hash,
             i.status, i.reject_reason, i.expires_at, i.created_at, i.approved_at, i.rejected_at,
             GREATEST(0, TIMESTAMPDIFF(SECOND, NOW(), i.expires_at)) AS seconds_remaining,
             lp.id AS payment_id, lp.amount AS paid_amount, lp.payment_method,
@@ -142,6 +142,7 @@ try {
     $investors = array_map(static function (array $r): array {
         $r['has_nid_front'] = !empty($r['nid_front']);
         $r['has_nid_back'] = !empty($r['nid_back']);
+        $r['has_investor_photo'] = !empty($r['investor_photo']);
         $r['has_slip'] = !empty($r['slip_file']);
         $r['has_signature'] = !empty($r['signature_file']);
         $r['notes_count'] = (int) ($r['notes_count'] ?? 0);
@@ -150,7 +151,7 @@ try {
         if ($r['status'] !== 'approved') {
             unset($r['verification_hash']);
         }
-        unset($r['nid_front'], $r['nid_back'], $r['slip_file'], $r['signature_file']);
+        unset($r['nid_front'], $r['nid_back'], $r['investor_photo'], $r['slip_file'], $r['signature_file']);
         return $r;
     }, $rows);
 
