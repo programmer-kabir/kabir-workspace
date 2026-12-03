@@ -420,7 +420,7 @@ class RenderPyBridge:
                 duration_override=options.get("duration"),
             )
 
-            output_format = options.get("output_format", "mp4").lower()
+            output_format = (options.get("output_format") or options.get("format") or "mp4").lower()
             codec = options.get("codec")
             if not codec:
                 if output_format == "webm":

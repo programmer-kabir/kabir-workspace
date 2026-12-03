@@ -324,6 +324,13 @@ class StudioApiService implements PyWebViewAPI {
     viewBox?: number[];
     model_used?: string;
     preset?: string;
+    choreography_summary?: string;
+    qa_report?: {
+      passed: boolean;
+      healed: boolean;
+      motion_score: number;
+      issues: string[];
+    };
     error?: string;
   }> {
     try {

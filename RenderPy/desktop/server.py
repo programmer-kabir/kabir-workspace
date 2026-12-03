@@ -200,7 +200,7 @@ def svg_generate():
     if not svg_content:
         return {"success": False, "error": "SVG content cannot be empty."}
 
-    preset = str(data.get("preset", "outline_draw")).strip()
+    preset = str(data.get("preset", "auto")).strip() or "auto"
     prompt = str(data.get("prompt", "")).strip()
     duration = float(data.get("duration", 5.0))
     width = int(data.get("width", 1920))

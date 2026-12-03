@@ -6,16 +6,18 @@ Translates text prompts into production-ready PyCairo RenderPy animation scripts
 """
 from __future__ import annotations
 
+import base64
 import cairo
 import json
 import os
 import re
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if PROJECT_ROOT not in sys.path:
@@ -23,12 +25,35 @@ if PROJECT_ROOT not in sys.path:
 
 from desktop.bridge import RenderPyBridge
 
+_KEY_ROTATION_LOCK = threading.Lock()
+_KEY_ROTATION_IDX = 0
 
-def _get_api_key() -> str:
-    """Retrieve Gemini API key from environment or .env file."""
-    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    if api_key:
-        return api_key
+
+def _parse_api_keys(raw: str) -> List[str]:
+    """Split comma/whitespace/newline separated API keys while preserving unique order."""
+    out: List[str] = []
+    seen = set()
+    for token in re.split(r"[\s,;]+", raw or ""):
+        k = token.strip().strip('"').strip("'")
+        if k and k not in seen:
+            seen.add(k)
+            out.append(k)
+    return out
+
+
+def _get_api_keys() -> List[str]:
+    """Retrieve all configured Gemini API keys from environment and .env file."""
+    found: List[str] = []
+    seen = set()
+
+    def _add(raw_val: str) -> None:
+        for k in _parse_api_keys(raw_val):
+            if k not in seen:
+                seen.add(k)
+                found.append(k)
+
+    _add(os.environ.get("GEMINI_API_KEYS", ""))
+    _add(os.environ.get("GEMINI_API_KEY", ""))
 
     env_path = os.path.join(PROJECT_ROOT, ".env")
     if os.path.isfile(env_path):
@@ -36,91 +61,178 @@ def _get_api_key() -> str:
             with open(env_path, "r", encoding="utf-8") as fh:
                 for line in fh:
                     line = line.strip()
-                    if line.startswith("GEMINI_API_KEY="):
-                        return line.split("=", 1)[1].strip().strip('"').strip("'")
+                    if line.startswith("GEMINI_API_KEYS="):
+                        _add(line.split("=", 1)[1])
+                    elif line.startswith("GEMINI_API_KEY="):
+                        _add(line.split("=", 1)[1])
         except Exception:
             pass
-    return ""
+    return found
+
+
+def _get_api_key() -> str:
+    """Retrieve primary Gemini API key from environment or .env file."""
+    keys = _get_api_keys()
+    return keys[0] if keys else ""
+
+
+def _resolve_rotated_keys(api_key: str) -> List[str]:
+    """Build rotated key order from explicit api_key (or comma list) plus configured pool."""
+    global _KEY_ROTATION_IDX
+    explicit_keys = _parse_api_keys(api_key)
+    pool = _get_api_keys()
+    if len(explicit_keys) == 1 and pool and explicit_keys[0] in pool:
+        keys = pool
+    elif explicit_keys:
+        keys = explicit_keys
+    else:
+        keys = pool
+
+    if len(keys) <= 1:
+        return keys
+
+    with _KEY_ROTATION_LOCK:
+        start = _KEY_ROTATION_IDX % len(keys)
+        _KEY_ROTATION_IDX = (_KEY_ROTATION_IDX + 1) % len(keys)
+    return keys[start:] + keys[:start]
 
 
 AVAILABLE_MODELS = [
-    {"id": "gemini-3.8-flash", "name": "Gemini 3.8 Flash", "tag": "Next-Gen Flash", "desc": "High-throughput rapid generation"},
-    {"id": "gemini-4-hydrogen", "name": "Gemini 4 Hydrogen", "tag": "Flagship AI", "desc": "Advanced reasoning & intelligence"},
+    {"id": "gemini-3-flash-preview", "name": "Gemini 3 Flash Preview", "tag": "Upgraded Vision (Recommended)", "desc": "Strong multimodal SVG reasoning & fast turnaround"},
     {"id": "gemini-3.5-flash", "name": "Gemini 3.5 Flash", "tag": "Active & Fast", "desc": "High quality, reliable speed"},
-    {"id": "gemini-2.5-pro", "name": "Gemini 2.5 Pro", "tag": "Deep Logic", "desc": "Complex geometry & deep logic"},
-    {"id": "gemini-flash-lite-latest", "name": "Gemini 2.5 Flash Lite", "tag": "Fastest (~9s)", "desc": "Fastest response time (Recommended)"},
+    {"id": "gemini-3.8-flash", "name": "Gemini 3.8 Flash", "tag": "Next-Gen Flash", "desc": "High-throughput rapid generation"},
     {"id": "gemini-3.1-flash-lite", "name": "Gemini 3.1 Flash Lite", "tag": "Creative Lite", "desc": "Smooth vector math curves"},
+    {"id": "gemini-flash-lite-latest", "name": "Gemini Flash Lite Latest", "tag": "Fast Fallback", "desc": "Ultra-fast reliable fallback"},
+    {"id": "gemini-4-hydrogen", "name": "Gemini 4 Hydrogen", "tag": "Flagship AI", "desc": "Advanced reasoning & intelligence"},
 ]
 
 DEFAULT_MODELS = [
-    "gemini-flash-lite-latest",
+    "gemini-3-flash-preview",
     "gemini-3.5-flash",
     "gemini-3.1-flash-lite",
+    "gemini-flash-lite-latest",
     "gemini-3.8-flash",
-    "gemini-4-hydrogen",
     "gemini-flash-latest",
 ]
 
 
-def _call_gemini(prompt: str, system_instruction: str, api_key: str, preferred_model: Optional[str] = None) -> tuple[str, str]:
-    """Send prompt to Gemini API with prioritized model and automatic fallback."""
+def _extract_candidate_text(data: Dict[str, Any]) -> str:
+    """Extract final response text cleanly, skipping Gemini thinking-only blocks."""
+    candidates = data.get("candidates", [])
+    if not candidates:
+        return ""
+    parts = candidates[0].get("content", {}).get("parts", [])
+    if not isinstance(parts, list) or not parts:
+        return ""
+    non_thought = [
+        str(p.get("text", ""))
+        for p in parts
+        if isinstance(p, dict) and not p.get("thought") and p.get("text")
+    ]
+    if non_thought:
+        return "".join(non_thought)
+    return "".join(str(p.get("text", "")) for p in parts if isinstance(p, dict) and p.get("text"))
+
+
+def _call_gemini(
+    prompt: str,
+    system_instruction: str,
+    api_key: str,
+    preferred_model: Optional[str] = None,
+    image_png_bytes: Optional[bytes] = None,
+    response_mime_type: Optional[str] = None,
+    images_png: Optional[List[bytes]] = None,
+) -> tuple[str, str]:
+    """Send prompt (with one or more optional PNG images for vision) to Gemini API with multi-key rotation."""
     candidate_models = []
     if preferred_model and preferred_model.strip():
         pref = preferred_model.strip()
         candidate_models.append(pref)
-        if pref == "gemini-2.5-pro":
-            candidate_models.append("gemini-pro-latest")
     for m in DEFAULT_MODELS:
         if m not in candidate_models:
             candidate_models.append(m)
 
+    parts: list[Dict[str, Any]] = []
+    all_images: List[bytes] = []
+    if image_png_bytes:
+        all_images.append(image_png_bytes)
+    if images_png:
+        all_images.extend([img for img in images_png if img])
+    for img_bytes in all_images:
+        parts.append({
+            "inline_data": {
+                "mime_type": "image/png",
+                "data": base64.b64encode(img_bytes).decode("ascii"),
+            }
+        })
+    parts.append({"text": prompt})
+
+    keys_to_try = _resolve_rotated_keys(api_key)
+    if not keys_to_try:
+        raise RuntimeError("No Gemini API key provided.")
+
     last_err = None
     for model in candidate_models:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+        gen_cfg: Dict[str, Any] = {
+            "temperature": 0.4,
+            "maxOutputTokens": 6144,
+        }
+        if response_mime_type:
+            gen_cfg["responseMimeType"] = response_mime_type
+
         payload = {
-            "contents": [
-                {
-                    "parts": [
-                        {"text": prompt}
-                    ]
-                }
-            ],
+            "contents": [{"parts": parts}],
             "systemInstruction": {
-                "parts": [
-                    {"text": system_instruction}
-                ]
+                "parts": [{"text": system_instruction}]
             },
-            "generationConfig": {
-                "temperature": 0.4,
-                "maxOutputTokens": 4096,
-            }
+            "generationConfig": gen_cfg,
         }
 
-        req_data = json.dumps(payload).encode("utf-8")
-        req = urllib.request.Request(
-            url,
-            data=req_data,
-            headers={"Content-Type": "application/json"},
-            method="POST"
-        )
+        transient_misses = 0
+        for active_key in keys_to_try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={active_key}"
+            model_dead = False
+            for attempt in range(2):
+                req_data = json.dumps(payload).encode("utf-8")
+                req = urllib.request.Request(
+                    url,
+                    data=req_data,
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
 
-        try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-                candidates = data.get("candidates", [])
-                if not candidates:
-                    continue
-                text = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "")
-                if text:
-                    return text, model
-        except urllib.error.HTTPError as e:
-            err_body = e.read().decode("utf-8", errors="ignore")
-            last_err = f"HTTP {e.code} ({model}): {err_body}"
-            time.sleep(0.5)
-            continue
-        except Exception as e:
-            last_err = f"Network error ({model}): {e}"
-            continue
+                try:
+                    with urllib.request.urlopen(req, timeout=20) as resp:
+                        data = json.loads(resp.read().decode("utf-8"))
+                        text = _extract_candidate_text(data)
+                        if text:
+                            return text, model
+                        break
+                except urllib.error.HTTPError as e:
+                    err_body = e.read().decode("utf-8", errors="ignore")
+                    last_err = f"HTTP {e.code} ({model}): {err_body[:180]}"
+                    if e.code == 400 and "responseMimeType" in gen_cfg and attempt == 0:
+                        gen_cfg.pop("responseMimeType", None)
+                        payload["generationConfig"] = gen_cfg
+                        continue
+                    if e.code == 404:
+                        model_dead = True
+                        break
+                    if e.code == 503:
+                        transient_misses += 1
+                        break
+                    # Switch to next API key on quota/rate/auth errors
+                    if e.code in (401, 403, 429):
+                        break
+                    time.sleep(0.20)
+                    break
+                except Exception as e:
+                    last_err = f"Network error ({model}): {e}"
+                    transient_misses += 1
+                    break
+
+            if model_dead or transient_misses >= 2:
+                break
 
     raise RuntimeError(f"All Gemini models failed. Last error: {last_err}")
 
