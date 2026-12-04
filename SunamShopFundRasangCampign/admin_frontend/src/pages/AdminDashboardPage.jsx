@@ -443,10 +443,10 @@ export default function AdminDashboardPage() {
     },
     {
       key: 'settings',
-      label: 'সেটিংস ও লগ',
+      label: 'সেটিংস ও কনটেন্ট',
       shortLabel: 'সেটিংস',
-      title: 'সাইট সেটিংস ও অডিট লগ',
-      subtitle: 'ব্যাংক, বিকাশ, রেজিস্ট্রেশন ও সিস্টেম লগ নিয়ন্ত্রণ করুন',
+      title: 'সাইট কনটেন্ট, সেটিংস ও অডিট লগ',
+      subtitle: 'ব্যানার/টেক্সট এডিট, ব্যাংক, বিকাশ, রেজিস্ট্রেশন ও অডিট লগ নিয়ন্ত্রণ করুন',
       icon: Settings,
       show: isSuper,
     },

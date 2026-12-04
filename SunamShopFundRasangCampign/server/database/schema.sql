@@ -129,6 +129,7 @@ CREATE TABLE IF NOT EXISTS `settings` (
   `gemini_api_key` VARCHAR(255) NOT NULL DEFAULT '',
   `gemini_model` VARCHAR(80) NOT NULL DEFAULT 'gemini-3.5-flash-lite',
   `registration_status` ENUM('open', 'closed') NOT NULL DEFAULT 'open',
+  `site_content` LONGTEXT NULL DEFAULT NULL,
   `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   CONSTRAINT `chk_settings_single_row` CHECK (`id` = 1)

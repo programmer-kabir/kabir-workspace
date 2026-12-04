@@ -11,8 +11,20 @@ import {
   Banknote,
 } from 'lucide-react';
 import { apiFetch } from '../utils/api';
+import { DEFAULT_SITE_CONTENT } from '../utils/siteContent';
 
-export default function LeadForm({ summary, onSubmitted }) {
+const FEATURE_ICONS = [
+  { Icon: Banknote, wrapCls: 'bg-slate-100 text-slate-800' },
+  { Icon: PhoneCall, wrapCls: 'bg-amber-50 text-amber-700' },
+  { Icon: QrCode, wrapCls: 'bg-sky-50 text-sky-700' },
+];
+
+export default function LeadForm({
+  summary,
+  onSubmitted,
+  content = DEFAULT_SITE_CONTENT.lead_form,
+  companyName = DEFAULT_SITE_CONTENT.brand.navbar_company,
+}) {
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
@@ -73,58 +85,40 @@ export default function LeadForm({ summary, onSubmitted }) {
           <div>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-[11px] font-semibold text-amber-900">
               <ShieldCheck className="h-3.5 w-3.5 text-amber-700" />
-              আগ্রহী বিনিয়োগকারী নিবন্ধন ফর্ম
+              {content.badge}
             </span>
 
             <h2 className="mt-4 font-serif text-2xl font-bold leading-snug text-slate-900 sm:text-3xl">
-              অংশ নিতে চাইলে আপনার নাম ও নম্বর দিন
+              {content.title}
             </h2>
 
             <p className="mt-3 text-sm leading-relaxed text-slate-600">
-              এখন কোনো টাকা বা ডকুমেন্ট লাগবে না। ফর্ম পূরণ করলে আমাদের প্রতিনিধি ফোনে বিস্তারিত কথা বলে কনফার্ম করবেন।
+              {content.subtitle}
             </p>
 
             <div className="mt-8 space-y-3.5">
-              <div className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-800">
-                  <Banknote className="h-4 w-4" />
-                </div>
-                <div>
-                  <p className="text-xs font-bold text-slate-900">এখন কোনো টাকা লাগবে না</p>
-                  <p className="mt-0.5 text-[11px] text-slate-500">
-                    আগে সব কিছু জেনে বুঝে তারপর কনফার্ম করার সুযোগ
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
-                  <PhoneCall className="h-4 w-4" />
-                </div>
-                <div>
-                  <p className="text-xs font-bold text-slate-900">সরাসরি ফোনে যোগাযোগ</p>
-                  <p className="mt-0.5 text-[11px] text-slate-500">
-                    আমাদের টিম কথা বলে সকল শর্ত ও ধাপ পরিষ্কার করবে
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-700">
-                  <QrCode className="h-4 w-4" />
-                </div>
-                <div>
-                  <p className="text-xs font-bold text-slate-900">অ্যাডমিন কনফার্মের পর QR কার্ড</p>
-                  <p className="mt-0.5 text-[11px] text-slate-500">
-                    স্থায়ী SSM আইডি, ৩০০ টাকার স্ট্যাম্প চুক্তিপত্র ও সার্টিফিকেট
-                  </p>
-                </div>
-              </div>
+              {(content.features || []).map((feat, idx) => {
+                const { Icon, wrapCls } = FEATURE_ICONS[idx % FEATURE_ICONS.length];
+                return (
+                  <div
+                    key={idx}
+                    className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm"
+                  >
+                    <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${wrapCls}`}>
+                      <Icon className="h-4 w-4" />
+                    </div>
+                    <div>
+                      <p className="text-xs font-bold text-slate-900">{feat.title}</p>
+                      <p className="mt-0.5 text-[11px] text-slate-500">{feat.description}</p>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
           <div className="mt-8 border-t border-slate-200 pt-4 text-[11px] text-slate-500">
-            Powered by <strong className="text-slate-900">Supplylink Bangladesh Ltd.</strong>
+            Powered by <strong className="text-slate-900">{companyName}</strong>
           </div>
         </div>
 
@@ -167,10 +161,10 @@ export default function LeadForm({ summary, onSubmitted }) {
                   <span>এখন কোনো টাকা বা ডকুমেন্ট লাগবে না</span>
                 </div>
                 <h3 className="font-serif text-xl font-bold text-[#06241D] sm:text-2xl">
-                  আপনার প্রাথমিক তথ্য দিন
+                  {content.form_title}
                 </h3>
                 <p className="mt-1 text-xs text-slate-600">
-                  তারকা (*) চিহ্নিত ঘরগুলো পূরণ করা আবশ্যক — দল সরাসরি কথা বলবে
+                  {content.form_subtitle}
                 </p>
               </div>
 
@@ -245,7 +239,7 @@ export default function LeadForm({ summary, onSubmitted }) {
               <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3 pt-2">
                 <span className="inline-flex items-center justify-center sm:justify-start gap-1.5 text-xs text-slate-500">
                   <PhoneCall className="h-3.5 w-3.5 text-slate-700" />
-                  অ্যাডমিন টিম সরাসরি আপনার নম্বরে যোগাযোগ করবেন
+                  {content.footer_note}
                 </span>
 
                 <button
@@ -258,7 +252,7 @@ export default function LeadForm({ summary, onSubmitted }) {
                   ) : (
                     <Send className="h-4 w-4 text-brass-light" />
                   )}
-                  {submitting ? 'জমা হচ্ছে...' : 'তথ্য জমা দিন'}
+                  {submitting ? 'জমা হচ্ছে...' : content.submit_label}
                 </button>
               </div>
             </form>

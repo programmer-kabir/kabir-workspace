@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__, 3) . '/includes/db.php';
 require_once dirname(__DIR__, 3) . '/includes/security.php';
+require_once dirname(__DIR__, 3) . '/includes/site_content.php';
 
 send_cors_headers();
 $pdo = get_db();
@@ -31,17 +32,19 @@ if ($method === 'GET') {
     json_response([
         'ok'       => true,
         'settings' => [
-            'target_amount'       => (float) $row['target_amount'],
-            'total_slots'         => (int) $row['total_slots'],
-            'per_slot_amount'     => (float) $row['per_slot_amount'],
-            'daily_lead_target'   => max(1, (int) ($row['daily_lead_target'] ?? 10)),
-            'registration_status' => $row['registration_status'],
-            'bank_info'           => json_decode((string) $row['bank_info'], true) ?: [],
-            'bkash_info'          => json_decode((string) $row['bkash_info'], true) ?: [],
-            'has_gemini_api_key'  => $rawKey !== '',
-            'gemini_api_key_mask' => mask_secret_key($rawKey),
-            'gemini_model'        => (string) ($row['gemini_model'] ?: 'gemini-3.5-flash-lite'),
-            'updated_at'          => $row['updated_at'],
+            'target_amount'        => (float) $row['target_amount'],
+            'total_slots'          => (int) $row['total_slots'],
+            'per_slot_amount'      => (float) $row['per_slot_amount'],
+            'daily_lead_target'    => max(1, (int) ($row['daily_lead_target'] ?? 10)),
+            'registration_status'  => $row['registration_status'],
+            'bank_info'            => json_decode((string) $row['bank_info'], true) ?: [],
+            'bkash_info'           => json_decode((string) $row['bkash_info'], true) ?: [],
+            'has_gemini_api_key'   => $rawKey !== '',
+            'gemini_api_key_mask'  => mask_secret_key($rawKey),
+            'gemini_model'         => (string) ($row['gemini_model'] ?: 'gemini-3.5-flash-lite'),
+            'site_content'         => load_site_content($pdo),
+            'default_site_content' => get_default_site_content(),
+            'updated_at'           => $row['updated_at'],
         ],
     ]);
 }
@@ -53,6 +56,38 @@ if ($method === 'POST') {
     $body = json_decode($raw ?: '', true);
     if (!is_array($body)) {
         $body = $_POST;
+    }
+
+    $action = trim((string) ($body['action'] ?? 'save_general'));
+
+    if ($action === 'save_site_content' || $action === 'reset_site_content') {
+        $nextContent = $action === 'reset_site_content'
+            ? get_default_site_content()
+            : merge_site_content(is_array($body['site_content'] ?? null) ? $body['site_content'] : []);
+
+        $encoded = json_encode($nextContent, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        try {
+            $upd = $pdo->prepare('UPDATE settings SET site_content = :sc WHERE id = 1');
+            $upd->execute([':sc' => $action === 'reset_site_content' ? null : $encoded]);
+        } catch (PDOException $e) {
+            if (str_contains($e->getMessage(), 'Unknown column')) {
+                $pdo->exec('ALTER TABLE `settings` ADD COLUMN `site_content` LONGTEXT NULL DEFAULT NULL AFTER `registration_status`');
+                $upd = $pdo->prepare('UPDATE settings SET site_content = :sc WHERE id = 1');
+                $upd->execute([':sc' => $action === 'reset_site_content' ? null : $encoded]);
+            } else {
+                throw $e;
+            }
+        }
+
+        write_audit_log($pdo, $adminId, "admin_{$action}", null);
+
+        json_response([
+            'ok'           => true,
+            'site_content' => $nextContent,
+            'message'      => $action === 'reset_site_content'
+                ? 'সাইটের সকল লেখা ডিফল্ট অবস্থায় ফিরিয়ে আনা হয়েছে।'
+                : 'সাইটের ব্যানার ও সেকশনের লেখাগুলো সফলভাবে আপডেট হয়েছে।',
+        ]);
     }
 
     $regStatus = ($body['registration_status'] ?? '') === 'closed' ? 'closed' : 'open';
