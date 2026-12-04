@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { LogIn, ArrowDown, ShieldCheck } from 'lucide-react';
+import { getInitialSiteContent } from '../utils/siteContent';
 
 const NAV_LINKS = [
   { to: '/#about', hash: '#about', label: 'লক্ষ্য ও সুবিধা' },
@@ -8,7 +9,8 @@ const NAV_LINKS = [
   { to: '/#interest-form', hash: '#interest-form', label: 'আগ্রহী ফর্ম' },
 ];
 
-export default function Navbar() {
+export default function Navbar({ brand: brandProp }) {
+  const brand = brandProp || getInitialSiteContent().brand;
   const { pathname, hash } = useLocation();
   const [scrolled, setScrolled] = useState(false);
 
@@ -59,13 +61,13 @@ export default function Navbar() {
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <p className="text-base font-bold tracking-tight leading-none text-[#06241D] sm:text-lg">
-                Sunamshop
+                {brand.site_name}
               </p>
             </div>
             <p className="mt-1 text-[10.5px] font-medium text-slate-500 sm:text-[11px]">
-              <span className="sm:hidden">Supplylink Bangladesh</span>
+              <span className="sm:hidden">{brand.navbar_company}</span>
               <span className="hidden sm:inline">
-                Powered by <span className="font-semibold text-[#06241D]">Supplylink Bangladesh Ltd.</span>
+                Powered by <span className="font-semibold text-[#06241D]">{brand.navbar_company}</span>
               </span>
             </p>
           </div>
@@ -95,7 +97,7 @@ export default function Navbar() {
         <div className="flex shrink-0 items-center gap-2.5">
           <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200/90 bg-emerald-50/80 px-2.5 py-1 text-[10.5px] font-semibold text-[#06241D] md:hidden">
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-700" />
-            <span>১০০ পরিবার</span>
+            <span>{brand.navbar_mobile_trust}</span>
           </span>
 
           <Link

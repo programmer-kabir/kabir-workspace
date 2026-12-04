@@ -7,6 +7,11 @@ export default function MembershipCardPreview({
   phone = '017XX-XXXXXX',
   isSample = false,
   qrUrl = '',
+  brandTitle = 'SUNAMSHOP',
+  companyName = 'Supplylink Bangladesh Ltd.',
+  discountBadge = 'আজীবন ৫% ছাড়',
+  shareLabel = 'শেয়ার: ৳ ২০,০০০',
+  qrLabel = '',
 }) {
   const [qrFailed, setQrFailed] = useState(false);
   const showRealQr = Boolean(qrUrl) && !isSample && !qrFailed;
@@ -22,17 +27,17 @@ export default function MembershipCardPreview({
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-4 w-4 text-brass-light" />
             <span className="font-mono text-xs font-bold tracking-widest text-white">
-              SUNAMSHOP
+              {brandTitle}
             </span>
           </div>
           <p className="mt-1 inline-flex items-center gap-1 text-[10px] font-medium tracking-wide text-emerald-100/80">
             <Sparkles className="h-3 w-3 text-brass-light" />
-            <span>Supplylink Bangladesh Ltd.</span>
+            <span>{companyName}</span>
           </p>
         </div>
 
         <span className="shrink-0 rounded-full border border-brass-light/40 bg-brass/20 px-3 py-1 text-[11px] font-bold text-brass-light">
-          আজীবন ৫% ছাড়
+          {discountBadge}
         </span>
       </div>
 
@@ -48,7 +53,7 @@ export default function MembershipCardPreview({
 
           <div className="mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-emerald-100/85">
             <span className="rounded-md border border-white/10 bg-white/10 px-2 py-0.5 font-medium">
-              শেয়ার: ৳ ২০,০০০
+              {shareLabel}
             </span>
             <span className="font-mono text-emerald-100/80">{phone}</span>
           </div>
@@ -70,7 +75,7 @@ export default function MembershipCardPreview({
             </div>
           )}
           <p className="mt-1 font-mono text-[9px] font-bold tracking-wider text-[#06241D]">
-            {isSample ? 'SAMPLE QR' : 'SCAN VERIFY'}
+            {qrLabel || (isSample ? 'SAMPLE QR' : 'SCAN VERIFY')}
           </p>
         </div>
       </div>
