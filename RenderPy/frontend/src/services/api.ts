@@ -69,15 +69,196 @@ export interface IconFactoryScriptResult {
   error?: string;
 }
 
+export interface ChoreoGestureSpec {
+  kind: string;
+  amp?: number;
+  freq?: number;
+  phase?: number;
+  delay?: number;
+  direction?: string;
+  start_u?: number;
+  end_u?: number;
+  hold_until?: number;
+  min_frac?: number;
+  max_frac?: number;
+  dur_u?: number;
+  clip_from?: number;
+}
+
+export interface ChoreoLayerGroup {
+  name: string;
+  label: string;
+  role: string;
+  parent_group?: string | null;
+  color_hex: string;
+  elements_count: number;
+  visible?: boolean;
+  grounded: boolean;
+  shadow: boolean;
+  halo_ripple: boolean;
+  enter_delay: number;
+  enter_dur: number;
+  enter_from: 'none' | 'zoom' | 'left' | 'right' | 'top' | 'bottom' | string;
+  hover_idx: number;
+  hover_lift: number;
+  bob_y: number;
+  levitate_y: number;
+  tilt_rot: number;
+  spin_cycles: number;
+  sway_x: number;
+  breath: number;
+  phase?: number;
+  gestures: Record<string, ChoreoGestureSpec>;
+}
+
+export interface ChoreoFlowLink {
+  from: string;
+  to: string;
+  color_hex: string;
+  speed: number;
+}
+
+export interface CameraMotionConfig {
+  zoom_amp: number;
+  pan_x: number;
+  pan_y: number;
+}
+
+export interface ChoreographyPlan {
+  duration: number;
+  scene_summary: string;
+  background: {
+    top_hex: string;
+    bottom_hex: string;
+  };
+  camera_motion: CameraMotionConfig;
+  card_wave_order: 'off' | 'left_to_right' | 'right_to_left' | 'center_out' | 'simultaneous' | string;
+  exit_fade?: boolean;
+  flow_links: ChoreoFlowLink[];
+  groups: ChoreoLayerGroup[];
+}
+
+export interface StageSpriteAsset {
+  png_b64: string;
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+  px_w: number;
+  px_h: number;
+}
+
+export interface StageDrawSlot {
+  kind: 'static' | 'elem' | 'particle' | string;
+  elem_i?: number;
+  p_idx?: number;
+  sprite_id: string;
+  is_shadow_caster?: boolean;
+  bbox?: number[];
+  center?: number[];
+  rgb?: number[];
+  clip_sprite_id?: string | null;
+  clip_bbox?: number[];
+  burst_sprite_id?: string | null;
+}
+
+export interface StageGroupMeta {
+  bbox: number[];
+  pivot: number[];
+  thumb_b64: string;
+  halo_bbox: number[];
+  halo_rgb: number[];
+  draw_slots: StageDrawSlot[];
+}
+
+export interface StageBundle {
+  fit_viewBox: number[];
+  group_order: string[];
+  groups: Record<string, StageGroupMeta>;
+  sprites: Record<string, StageSpriteAsset>;
+}
+
+export interface SvgGenerationResponse {
+  success: boolean;
+  script_path?: string;
+  code?: string;
+  metadata?: ScriptMetadata;
+  elements_count?: number;
+  palette?: string[];
+  viewBox?: number[];
+  model_used?: string;
+  preset?: string;
+  choreography_summary?: string;
+  choreography_plan?: ChoreographyPlan;
+  stage_bundle?: StageBundle | null;
+  qa_report?: {
+    passed: boolean;
+    healed: boolean;
+    motion_score: number;
+    issues: string[];
+  };
+  error?: string;
+}
+
+export interface AuthUser {
+  id: string;
+  username: string;
+  email: string;
+  created_at: string;
+}
+
+export interface VideoRecord {
+  id: string;
+  user_id: string;
+  title: string;
+  source_mode: 'svg' | 'ai' | 'script' | string;
+  rel_path: string;
+  format: 'mp4' | 'webm' | 'mov' | 'png_zip' | string;
+  width: number;
+  height: number;
+  fps: number;
+  duration: number;
+  file_size_bytes: number;
+  has_project_data: boolean;
+  stream_url: string;
+  download_url: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface VideoDetailRecord extends VideoRecord {
+  svg_content?: string | null;
+  choreography_plan?: ChoreographyPlan | null;
+  script_code?: string | null;
+}
+
+export interface VideoListResponse {
+  success: boolean;
+  videos: VideoRecord[];
+  total: number;
+  limit: number;
+  offset: number;
+  error?: string;
+}
+
 const API_BASE = '/api';
 
 async function safeJsonFetch<T = any>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
+  const res = await fetch(url, {
+    credentials: 'include',
+    ...init,
+  });
   const text = await res.text();
   try {
     const data = JSON.parse(text);
+    if (res.status === 401 && data?.code === 'AUTH_REQUIRED') {
+      window.dispatchEvent(new CustomEvent('renderpy:auth-expired'));
+    }
     return data as T;
   } catch {
+    if (res.status === 401) {
+      window.dispatchEvent(new CustomEvent('renderpy:auth-expired'));
+    }
     if (!res.ok) {
       throw new Error(`Server error (${res.status}): ${text.slice(0, 140)}`);
     }
@@ -193,38 +374,180 @@ class StudioApiService implements PyWebViewAPI {
     }
   }
 
-  async cancel_render(): Promise<{ success: boolean; message: string }> {
+  async cancel_render(job_id?: string): Promise<{ success: boolean; message: string }> {
     if (this.hasPyWebView) {
       return window.pywebview!.api.cancel_render();
     }
     try {
-      return await safeJsonFetch<{ success: boolean; message: string }>(`${API_BASE}/render/cancel`, { method: 'POST' });
+      return await safeJsonFetch<{ success: boolean; message: string }>(`${API_BASE}/render/cancel`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(job_id ? { job_id } : {}),
+      });
     } catch (err: any) {
       return { success: false, message: err?.message || 'Cancel failed' };
     }
   }
 
-  async reset_render(): Promise<{ success: boolean }> {
+  async reset_render(job_id?: string): Promise<{ success: boolean }> {
     try {
-      return await safeJsonFetch<{ success: boolean }>(`${API_BASE}/render/reset`, { method: 'POST' });
+      return await safeJsonFetch<{ success: boolean }>(`${API_BASE}/render/reset`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(job_id ? { job_id } : {}),
+      });
     } catch {
       return { success: false };
     }
   }
 
-  getRenderedVideoUrl(path: string, download = false): string {
+  getRenderedVideoUrl(
+    path: string,
+    download = false,
+    cacheKey?: string | number,
+    videoId?: string | null
+  ): string {
+    if (videoId) {
+      const params = new URLSearchParams();
+      if (download) params.set('download', '1');
+      if (cacheKey !== undefined) params.set('v', String(cacheKey));
+      const qs = params.toString();
+      return `${API_BASE}/videos/${encodeURIComponent(videoId)}/stream${qs ? `?${qs}` : ''}`;
+    }
     const params = new URLSearchParams({ path, download: download ? '1' : '0' });
+    if (cacheKey !== undefined) {
+      params.set('v', String(cacheKey));
+    }
     return `${API_BASE}/rendered-video?${params.toString()}`;
   }
 
-  async get_render_status(): Promise<Record<string, any>> {
+  private notifiedJobIds = new Set<string>();
+
+  async get_render_status(job_id?: string): Promise<Record<string, any>> {
     if (this.hasPyWebView) {
       return window.pywebview!.api.get_render_status();
     }
     try {
-      return await safeJsonFetch<Record<string, any>>(`${API_BASE}/render/status`);
+      const url = job_id
+        ? `${API_BASE}/render/status?job_id=${encodeURIComponent(job_id)}`
+        : `${API_BASE}/render/status`;
+      const res = await safeJsonFetch<Record<string, any>>(url);
+      if (!res.running && res.status === 'completed' && res.job_id && !this.notifiedJobIds.has(res.job_id)) {
+        this.notifiedJobIds.add(res.job_id);
+        window.dispatchEvent(new CustomEvent('renderpy:video-saved', { detail: res }));
+      }
+      return res;
     } catch (err: any) {
       return { running: false, error: err?.message || 'Unable to fetch render status.' };
+    }
+  }
+
+  // ── Authentication & Personal Video History ────────────────────────────────
+
+  async getMe(): Promise<{ authenticated: boolean; user: AuthUser | null }> {
+    try {
+      return await safeJsonFetch<{ authenticated: boolean; user: AuthUser | null }>(`${API_BASE}/auth/me`);
+    } catch {
+      return { authenticated: false, user: null };
+    }
+  }
+
+  async login(params: { identifier: string; password: string }): Promise<{
+    success: boolean;
+    user?: AuthUser;
+    error?: string;
+  }> {
+    try {
+      return await safeJsonFetch(`${API_BASE}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+    } catch (e: any) {
+      return { success: false, error: e?.message || 'Login request failed.' };
+    }
+  }
+
+  async register(params: { username: string; email: string; password: string }): Promise<{
+    success: boolean;
+    user?: AuthUser;
+    error?: string;
+  }> {
+    try {
+      return await safeJsonFetch(`${API_BASE}/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+    } catch (e: any) {
+      return { success: false, error: e?.message || 'Registration request failed.' };
+    }
+  }
+
+  async logout(): Promise<{ success: boolean }> {
+    try {
+      return await safeJsonFetch(`${API_BASE}/auth/logout`, { method: 'POST' });
+    } catch {
+      return { success: false };
+    }
+  }
+
+  async listVideos(params?: {
+    q?: string;
+    mode?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<VideoListResponse> {
+    const qs = new URLSearchParams();
+    if (params?.q) qs.set('q', params.q);
+    if (params?.mode) qs.set('mode', params.mode);
+    if (params?.limit !== undefined) qs.set('limit', String(params.limit));
+    if (params?.offset !== undefined) qs.set('offset', String(params.offset));
+    const queryStr = qs.toString();
+    try {
+      return await safeJsonFetch<VideoListResponse>(`${API_BASE}/videos${queryStr ? `?${queryStr}` : ''}`);
+    } catch (e: any) {
+      return {
+        success: false,
+        videos: [],
+        total: 0,
+        limit: 50,
+        offset: 0,
+        error: e?.message || 'Failed to load videos.',
+      };
+    }
+  }
+
+  async getVideo(videoId: string): Promise<{ success: boolean; video?: VideoDetailRecord; error?: string }> {
+    try {
+      return await safeJsonFetch(`${API_BASE}/videos/${encodeURIComponent(videoId)}`);
+    } catch (e: any) {
+      return { success: false, error: e?.message || 'Failed to load video details.' };
+    }
+  }
+
+  async renameVideo(
+    videoId: string,
+    title: string
+  ): Promise<{ success: boolean; video?: VideoRecord; error?: string }> {
+    try {
+      return await safeJsonFetch(`${API_BASE}/videos/${encodeURIComponent(videoId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title }),
+      });
+    } catch (e: any) {
+      return { success: false, error: e?.message || 'Failed to rename video.' };
+    }
+  }
+
+  async deleteVideo(videoId: string): Promise<{ success: boolean; error?: string }> {
+    try {
+      return await safeJsonFetch(`${API_BASE}/videos/${encodeURIComponent(videoId)}`, {
+        method: 'DELETE',
+      });
+    } catch (e: any) {
+      return { success: false, error: e?.message || 'Failed to delete video.' };
     }
   }
 
@@ -314,33 +637,34 @@ class StudioApiService implements PyWebViewAPI {
     fps?: number;
     api_key?: string;
     model?: string;
-  }): Promise<{
-    success: boolean;
-    script_path?: string;
-    code?: string;
-    metadata?: ScriptMetadata;
-    elements_count?: number;
-    palette?: string[];
-    viewBox?: number[];
-    model_used?: string;
-    preset?: string;
-    choreography_summary?: string;
-    qa_report?: {
-      passed: boolean;
-      healed: boolean;
-      motion_score: number;
-      issues: string[];
-    };
-    error?: string;
-  }> {
+  }): Promise<SvgGenerationResponse> {
     try {
-      return await safeJsonFetch(`${API_BASE}/svg/generate`, {
+      return await safeJsonFetch<SvgGenerationResponse>(`${API_BASE}/svg/generate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(params),
       });
     } catch (e: any) {
       return { success: false, error: e?.message || 'Failed to connect to SVG generator endpoint.' };
+    }
+  }
+
+  async recompile_svg_animation(params: {
+    svg_content: string;
+    choreography_plan: ChoreographyPlan;
+    duration?: number;
+    width?: number;
+    height?: number;
+    fps?: number;
+  }): Promise<SvgGenerationResponse> {
+    try {
+      return await safeJsonFetch<SvgGenerationResponse>(`${API_BASE}/svg/recompile`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+    } catch (e: any) {
+      return { success: false, error: e?.message || 'Failed to connect to SVG recompile endpoint.' };
     }
   }
 

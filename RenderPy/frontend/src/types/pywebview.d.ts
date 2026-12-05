@@ -45,6 +45,10 @@ export interface PreviewVideoResponse {
 
 export interface RenderStartResponse {
   success: boolean;
+  job_id?: string;
+  video_id?: string;
+  status?: string;
+  stream_url?: string;
   output_path?: string;
   total_frames?: number;
   width?: number;

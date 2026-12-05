@@ -98,21 +98,21 @@ def _resolve_rotated_keys(api_key: str) -> List[str]:
 
 
 AVAILABLE_MODELS = [
-    {"id": "gemini-3-flash-preview", "name": "Gemini 3 Flash Preview", "tag": "Upgraded Vision (Recommended)", "desc": "Strong multimodal SVG reasoning & fast turnaround"},
+    {"id": "gemini-4-hydrogen", "name": "Gemini 4 Hydrogen", "tag": "Flagship AI (Active)", "desc": "Strongest multimodal vision choreography & complex math"},
+    {"id": "gemini-3-flash-preview", "name": "Gemini 3 Flash Preview", "tag": "Upgraded Vision", "desc": "Strong multimodal SVG reasoning & fast turnaround"},
     {"id": "gemini-3.5-flash", "name": "Gemini 3.5 Flash", "tag": "Active & Fast", "desc": "High quality, reliable speed"},
-    {"id": "gemini-3.8-flash", "name": "Gemini 3.8 Flash", "tag": "Next-Gen Flash", "desc": "High-throughput rapid generation"},
+    {"id": "gemini-3.5-flash-lite", "name": "Gemini 3.5 Flash Lite", "tag": "Fast Fallback", "desc": "Quick visual planning & low latency"},
     {"id": "gemini-3.1-flash-lite", "name": "Gemini 3.1 Flash Lite", "tag": "Creative Lite", "desc": "Smooth vector math curves"},
-    {"id": "gemini-flash-lite-latest", "name": "Gemini Flash Lite Latest", "tag": "Fast Fallback", "desc": "Ultra-fast reliable fallback"},
-    {"id": "gemini-4-hydrogen", "name": "Gemini 4 Hydrogen", "tag": "Flagship AI", "desc": "Advanced reasoning & intelligence"},
+    {"id": "gemini-flash-lite-latest", "name": "Gemini Flash Lite Latest", "tag": "Ultra-Fast", "desc": "Ultra-fast reliable fallback"},
 ]
 
 DEFAULT_MODELS = [
+    "gemini-4-hydrogen",
     "gemini-3-flash-preview",
     "gemini-3.5-flash",
+    "gemini-3.5-flash-lite",
     "gemini-3.1-flash-lite",
     "gemini-flash-lite-latest",
-    "gemini-3.8-flash",
-    "gemini-flash-latest",
 ]
 
 
@@ -202,7 +202,7 @@ def _call_gemini(
                 )
 
                 try:
-                    with urllib.request.urlopen(req, timeout=20) as resp:
+                    with urllib.request.urlopen(req, timeout=35) as resp:
                         data = json.loads(resp.read().decode("utf-8"))
                         text = _extract_candidate_text(data)
                         if text:

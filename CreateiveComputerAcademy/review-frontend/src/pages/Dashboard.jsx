@@ -6,7 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import {
   FiUsers, FiCheckCircle, FiClock, FiAlertCircle,
   FiRefreshCw, FiStar, FiChevronRight, FiList, FiEye, FiActivity,
-  FiTrendingUp, FiArrowUpRight, FiZap
+  FiTrendingUp, FiArrowUpRight, FiZap, FiPlus, FiBarChart2
 } from 'react-icons/fi';
 import { motion } from 'framer-motion';
 import ActivityHeatmap from '../components/ActivityHeatmap';
@@ -137,7 +137,21 @@ const Dashboard = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            onClick={() => navigate('/team-tasks')}
+            className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-white font-bold text-xs transition-all cursor-pointer"
+          >
+            <FiPlus size={14} className="text-brand-400 shrink-0" />
+            <span>Team Tasks</span>
+          </button>
+          <button
+            onClick={() => navigate('/team-attendance')}
+            className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-white font-bold text-xs transition-all cursor-pointer"
+          >
+            <FiBarChart2 size={14} className="text-emerald-400 shrink-0" />
+            <span>Team Attendance</span>
+          </button>
           <button
             onClick={() => navigate('/pending')}
             className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-brand-600 via-brand-500 to-indigo-600 !text-white font-bold text-xs shadow-lg shadow-brand-500/25 hover:shadow-brand-500/40 hover:scale-[1.02] active:scale-95 transition-all cursor-pointer"

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../context/AuthContext';
-import { FiUsers, FiSearch, FiChevronRight, FiAlertCircle } from 'react-icons/fi';
+import { FiUsers, FiSearch, FiChevronRight, FiAlertCircle, FiPlus } from 'react-icons/fi';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL;
 
@@ -69,10 +69,10 @@ const TeamList = () => {
       ) : (
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {filtered.map(m => (
-            <button
+            <div
               key={m.user_id}
               onClick={() => navigate(`/review/${m.user_id}`)}
-              className="glass-hover rounded-2xl p-5 text-left border border-white/5 group"
+              className="glass-hover rounded-2xl p-5 text-left border border-white/5 group cursor-pointer"
             >
               <div className="flex items-center gap-4 mb-4">
                 <div className="w-14 h-14 rounded-full bg-white/10 border border-white/10 overflow-hidden flex-shrink-0">
@@ -108,10 +108,22 @@ const TeamList = () => {
                 </div>
               </div>
 
-              <div className="flex items-center gap-1 text-brand-400/70 text-xs mt-4 group-hover:text-brand-400 transition-colors">
-                View Full Review <FiChevronRight size={13} />
+              <div className="flex items-center justify-between gap-2 mt-4 pt-3 border-t border-white/10">
+                <span className="flex items-center gap-1 text-brand-400/80 text-xs font-semibold group-hover:text-brand-400 transition-colors">
+                  View Full Review <FiChevronRight size={13} />
+                </span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    navigate(`/team-tasks?assignTo=${m.user_id}`);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-brand-600/20 hover:bg-brand-600 text-brand-300 hover:text-white border border-brand-500/30 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
+                >
+                  <FiPlus size={12} /> Give Task
+                </button>
               </div>
-            </button>
+            </div>
           ))}
         </div>
       )}

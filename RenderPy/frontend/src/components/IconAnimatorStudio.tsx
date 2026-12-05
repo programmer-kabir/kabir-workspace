@@ -762,7 +762,7 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
       `}</style>
 
       {/* Top Navigation Header (Exact match to HTML) */}
-      <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30">
+      <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 relative z-10">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-teal-600 text-white flex items-center justify-center shadow-sm shrink-0">
             <Play className="w-5 h-5 fill-current" />
