@@ -123,67 +123,91 @@ def test_build_icon_animation_package():
     assert len(pkg["ai_metadata"]["keywords"]) >= 20
 
 
-def test_api_icon_factory_rig():
-    """Test /api/icon-factory/rig endpoint via Bottle WSGI call."""
+def test_api_icon_factory_rig(tmp_path):
+    """Test /api/icon-factory/rig endpoint via authenticated Bottle WSGI call."""
     import io
+    import desktop.server as srv
+    from desktop.auth_db import AuthDB
 
-    body = json.dumps({"svg_content": SAMPLE_PET_SVG}).encode("utf-8")
-    env = {
-        "REQUEST_METHOD": "POST",
-        "PATH_INFO": "/api/icon-factory/rig",
-        "CONTENT_TYPE": "application/json",
-        "CONTENT_LENGTH": str(len(body)),
-        "wsgi.input": io.BytesIO(body),
-        "wsgi.errors": io.StringIO(),
-        "SERVER_NAME": "localhost",
-        "SERVER_PORT": "5000",
-    }
+    orig_db, orig_mgr = srv.auth_db, srv.render_manager
+    db = AuthDB(str(tmp_path / "test.db"), str(tmp_path / "renders"))
+    user = db.register_user("iconuser", "icon@example.com", "Password123!")
+    token = db.create_session(user["id"])
+    srv.set_runtime_dependencies(db)
+    try:
+        body = json.dumps({"svg_content": SAMPLE_PET_SVG}).encode("utf-8")
+        env = {
+            "REQUEST_METHOD": "POST",
+            "PATH_INFO": "/api/icon-factory/rig",
+            "CONTENT_TYPE": "application/json",
+            "CONTENT_LENGTH": str(len(body)),
+            "wsgi.input": io.BytesIO(body),
+            "wsgi.errors": io.StringIO(),
+            "SERVER_NAME": "localhost",
+            "SERVER_PORT": "5000",
+            "HTTP_COOKIE": f"{srv.SESSION_COOKIE_NAME}={token}",
+        }
 
-    status_capture = []
-    headers_capture = []
+        status_capture = []
+        headers_capture = []
 
-    def start_response(status, headers, exc_info=None):
-        status_capture.append(status)
-        headers_capture.append(headers)
+        def start_response(status, headers, exc_info=None):
+            status_capture.append(status)
+            headers_capture.append(headers)
 
-    resp_iter = app(env, start_response)
-    resp_body = b"".join(resp_iter).decode("utf-8")
-    data = json.loads(resp_body)
+        resp_iter = app(env, start_response)
+        resp_body = b"".join(resp_iter).decode("utf-8")
+        data = json.loads(resp_body)
 
-    assert "200 OK" in status_capture[0]
-    assert data["success"] is True
-    assert data["total_layers"] == 6
+        assert "200 OK" in status_capture[0]
+        assert data["success"] is True
+        assert data["total_layers"] == 6
+    finally:
+        srv.render_manager.stop()
+        srv.set_runtime_dependencies(orig_db, orig_mgr)
 
 
-def test_api_icon_factory_generate_script():
-    """Test /api/icon-factory/generate-script endpoint via Bottle WSGI call."""
+def test_api_icon_factory_generate_script(tmp_path):
+    """Test /api/icon-factory/generate-script endpoint via authenticated Bottle WSGI call."""
     import io
+    import desktop.server as srv
+    from desktop.auth_db import AuthDB
 
-    body = json.dumps({
-        "svg_content": SAMPLE_CLOUD_SVG,
-        "preset": "stagger_pop",
-        "backdrop": "white",
-    }).encode("utf-8")
-    env = {
-        "REQUEST_METHOD": "POST",
-        "PATH_INFO": "/api/icon-factory/generate-script",
-        "CONTENT_TYPE": "application/json",
-        "CONTENT_LENGTH": str(len(body)),
-        "wsgi.input": io.BytesIO(body),
-        "wsgi.errors": io.StringIO(),
-        "SERVER_NAME": "localhost",
-        "SERVER_PORT": "5000",
-    }
+    orig_db, orig_mgr = srv.auth_db, srv.render_manager
+    db = AuthDB(str(tmp_path / "test.db"), str(tmp_path / "renders"))
+    user = db.register_user("iconuser2", "icon2@example.com", "Password123!")
+    token = db.create_session(user["id"])
+    srv.set_runtime_dependencies(db)
+    try:
+        body = json.dumps({
+            "svg_content": SAMPLE_CLOUD_SVG,
+            "preset": "stagger_pop",
+            "backdrop": "white",
+        }).encode("utf-8")
+        env = {
+            "REQUEST_METHOD": "POST",
+            "PATH_INFO": "/api/icon-factory/generate-script",
+            "CONTENT_TYPE": "application/json",
+            "CONTENT_LENGTH": str(len(body)),
+            "wsgi.input": io.BytesIO(body),
+            "wsgi.errors": io.StringIO(),
+            "SERVER_NAME": "localhost",
+            "SERVER_PORT": "5000",
+            "HTTP_COOKIE": f"{srv.SESSION_COOKIE_NAME}={token}",
+        }
 
-    status_capture = []
+        status_capture = []
 
-    def start_response(status, headers, exc_info=None):
-        status_capture.append(status)
+        def start_response(status, headers, exc_info=None):
+            status_capture.append(status)
 
-    resp_iter = app(env, start_response)
-    resp_body = b"".join(resp_iter).decode("utf-8")
-    data = json.loads(resp_body)
+        resp_iter = app(env, start_response)
+        resp_body = b"".join(resp_iter).decode("utf-8")
+        data = json.loads(resp_body)
 
-    assert "200 OK" in status_capture[0]
-    assert data["success"] is True
-    assert "script_path" in data
+        assert "200 OK" in status_capture[0]
+        assert data["success"] is True
+        assert "script_path" in data
+    finally:
+        srv.render_manager.stop()
+        srv.set_runtime_dependencies(orig_db, orig_mgr)

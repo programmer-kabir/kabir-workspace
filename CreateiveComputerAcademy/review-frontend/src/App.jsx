@@ -17,6 +17,9 @@ import Reports from './pages/Reports';
 import Credits from './pages/Credits';
 import BrandResources from './pages/BrandResources';
 import VideoReviewQA from './pages/VideoReviewQA';
+import TeamTasks from './pages/TeamTasks';
+import TeamMarketplace from './pages/TeamMarketplace';
+import TeamAttendanceReport from './pages/TeamAttendanceReport';
 import NotFound from './pages/NotFound';
 
 function App() {
@@ -102,6 +105,24 @@ function App() {
           <Route path="/credits" element={
             <ProtectedRoute>
               <ReviewerLayout><Credits /></ReviewerLayout>
+            </ProtectedRoute>
+          } />
+
+          <Route path="/team-tasks" element={
+            <ProtectedRoute>
+              <ReviewerLayout><TeamTasks /></ReviewerLayout>
+            </ProtectedRoute>
+          } />
+
+          <Route path="/marketplace" element={
+            <ProtectedRoute>
+              <ReviewerLayout><TeamMarketplace /></ReviewerLayout>
+            </ProtectedRoute>
+          } />
+
+          <Route path="/team-attendance" element={
+            <ProtectedRoute>
+              <ReviewerLayout><TeamAttendanceReport /></ReviewerLayout>
             </ProtectedRoute>
           } />
 

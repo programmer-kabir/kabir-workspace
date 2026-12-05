@@ -19,10 +19,14 @@ frontend/dist/
 *.egg-info/
 *.tsbuildinfo
 
-# Local machine config
+# Local machine config & SQLite database
 renderpy.toml
 .env
 .env.*
+data/
+*.db
+*.db-wal
+*.db-shm
 
 # Rendered Outputs
 *.mp4

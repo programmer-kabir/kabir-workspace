@@ -8,7 +8,9 @@ cinematic PyCairo animation scripts with 4 Motion Presets and AI-powered custom 
 from __future__ import annotations
 
 import ast
+import base64
 import cairo
+import hashlib
 import io
 import json
 import math
@@ -16,6 +18,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -411,15 +414,21 @@ def _extract_css_classes(root: ET.Element) -> Dict[str, Dict[str, str]]:
     for elem in root.iter():
         tag = elem.tag.split("}")[-1].lower()
         if tag == "style" and elem.text:
-            for match in re.finditer(r"\.([a-zA-Z0-9_-]+)\s*\{([^}]*)\}", elem.text):
-                cls_name = match.group(1).strip().lower()
+            for match in re.finditer(r"([^{}]+)\{([^}]*)\}", elem.text):
+                sel_group = match.group(1)
                 props: Dict[str, str] = {}
                 for item in match.group(2).split(";"):
                     if ":" in item:
                         k, v = item.split(":", 1)
                         props[k.strip().lower()] = v.strip()
-                if props:
-                    class_map[cls_name] = props
+                if not props:
+                    continue
+                for sel in sel_group.split(","):
+                    for cls_m in re.finditer(r"\.([a-zA-Z0-9_-]+)", sel):
+                        cls_name = cls_m.group(1).strip().lower()
+                        merged = dict(class_map.get(cls_name, {}))
+                        merged.update(props)
+                        class_map[cls_name] = merged
     return class_map
 
 
@@ -438,7 +447,11 @@ def _extract_style(
                 style.update(class_map[cls])
 
     # 1. Attributes
-    for attr in ("fill", "stroke", "stroke-width", "opacity", "fill-opacity", "stroke-opacity", "stroke-linecap", "stroke-linejoin"):
+    for attr in (
+        "fill", "stroke", "stroke-width", "opacity", "fill-opacity",
+        "stroke-opacity", "stroke-linecap", "stroke-linejoin",
+        "mask", "filter", "display", "visibility",
+    ):
         val = elem.get(attr)
         if val is not None:
             style[attr] = val.strip()
@@ -453,6 +466,278 @@ def _extract_style(
                 style[k.strip().lower()] = v.strip()
 
     return style
+
+
+_AFFINE_IDENTITY: Tuple[float, float, float, float, float, float] = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+
+
+def _mul_affine(
+    m1: Tuple[float, float, float, float, float, float],
+    m2: Tuple[float, float, float, float, float, float],
+) -> Tuple[float, float, float, float, float, float]:
+    """Multiply 2D SVG affine matrices (a, b, c, d, e, f): x' = a*x + c*y + e."""
+    a1, b1, c1, d1, e1, f1 = m1
+    a2, b2, c2, d2, e2, f2 = m2
+    return (
+        a1 * a2 + c1 * b2,
+        b1 * a2 + d1 * b2,
+        a1 * c2 + c1 * d2,
+        b1 * c2 + d1 * d2,
+        a1 * e2 + c1 * f2 + e1,
+        b1 * e2 + d1 * f2 + f1,
+    )
+
+
+def _parse_svg_transform(transform_str: Optional[str]) -> Tuple[float, float, float, float, float, float]:
+    """Parse SVG transform attribute list into combined 2D affine (a, b, c, d, e, f)."""
+    if not transform_str:
+        return _AFFINE_IDENTITY
+    mat = _AFFINE_IDENTITY
+    for fn, args_str in re.findall(r"([a-zA-Z]+)\s*\(([^)]*)\)", transform_str):
+        nums = [float(v) for v in re.findall(r"[-+]?(?:\d*\.\d+|\d+)(?:[eE][-+]?\d+)?", args_str)]
+        if not nums:
+            continue
+        op = fn.lower()
+        cur = _AFFINE_IDENTITY
+        if op == "matrix" and len(nums) >= 6:
+            cur = (nums[0], nums[1], nums[2], nums[3], nums[4], nums[5])
+        elif op == "translate":
+            cur = (1.0, 0.0, 0.0, 1.0, nums[0], nums[1] if len(nums) >= 2 else 0.0)
+        elif op == "scale":
+            sx = nums[0]
+            sy = nums[1] if len(nums) >= 2 else sx
+            cur = (sx, 0.0, 0.0, sy, 0.0, 0.0)
+        elif op == "rotate":
+            ang = math.radians(nums[0])
+            ca, sa = math.cos(ang), math.sin(ang)
+            if len(nums) >= 3:
+                cx, cy = nums[1], nums[2]
+                cur = (ca, sa, -sa, ca, cx - ca * cx + sa * cy, cy - sa * cx - ca * cy)
+            else:
+                cur = (ca, sa, -sa, ca, 0.0, 0.0)
+        elif op == "skewx":
+            cur = (1.0, 0.0, math.tan(math.radians(nums[0])), 1.0, 0.0, 0.0)
+        elif op == "skewy":
+            cur = (1.0, math.tan(math.radians(nums[0])), 0.0, 1.0, 0.0, 0.0)
+        mat = _mul_affine(mat, cur)
+    return mat
+
+
+def _is_pure_translate(mat: Tuple[float, float, float, float, float, float]) -> bool:
+    return (
+        abs(mat[0] - 1.0) < 1e-5
+        and abs(mat[1]) < 1e-5
+        and abs(mat[2]) < 1e-5
+        and abs(mat[3] - 1.0) < 1e-5
+    )
+
+
+def _ellipse_bezier_calls(cx: float, cy: float, rx: float, ry: float) -> List[Tuple[str, Tuple[float, ...]]]:
+    kappa = 0.5522847498307936
+    ox, oy = rx * kappa, ry * kappa
+    return [
+        ("move_to", (cx - rx, cy)),
+        ("curve_to", (cx - rx, cy - oy, cx - ox, cy - ry, cx, cy - ry)),
+        ("curve_to", (cx + ox, cy - ry, cx + rx, cy - oy, cx + rx, cy)),
+        ("curve_to", (cx + rx, cy + oy, cx + ox, cy + ry, cx, cy + ry)),
+        ("curve_to", (cx - ox, cy + ry, cx - rx, cy + oy, cx - rx, cy)),
+        ("close_path", ()),
+    ]
+
+
+def _transform_calls(
+    calls: List[Tuple[str, Tuple[float, ...]]],
+    mat: Tuple[float, float, float, float, float, float],
+) -> List[Tuple[str, Tuple[float, ...]]]:
+    """Apply affine matrix to PyCairo path calls."""
+    if mat == _AFFINE_IDENTITY:
+        return calls
+    a, b, c, d, e, f = mat
+
+    def _pt(px: float, py: float) -> Tuple[float, float]:
+        return (round(a * px + c * py + e, 3), round(b * px + d * py + f, 3))
+
+    out: List[Tuple[str, Tuple[float, ...]]] = []
+    for cmd, args in calls:
+        if cmd in ("move_to", "line_to"):
+            nx, ny = _pt(args[0], args[1])
+            out.append((cmd, (nx, ny)))
+        elif cmd == "curve_to":
+            x1, y1 = _pt(args[0], args[1])
+            x2, y2 = _pt(args[2], args[3])
+            x3, y3 = _pt(args[4], args[5])
+            out.append(("curve_to", (x1, y1, x2, y2, x3, y3)))
+        elif cmd == "arc":
+            cx, cy, r, a0, a1 = args
+            if _is_pure_translate(mat):
+                out.append(("arc", (round(cx + e, 3), round(cy + f, 3), r, a0, a1)))
+            else:
+                for b_cmd, b_args in _ellipse_bezier_calls(cx, cy, r, r):
+                    out.extend(_transform_calls([(b_cmd, b_args)], mat))
+        else:
+            out.append((cmd, args))
+    return out
+
+
+def _extract_svg_gradients(root: ET.Element) -> Tuple[Dict[str, Dict[str, Any]], set]:
+    """Parse <linearGradient>/<radialGradient> definitions and bitmap Illustrator <mask> glow ids."""
+    raw_grads: Dict[str, Dict[str, Any]] = {}
+    bitmap_mask_ids: set = set()
+    for elem in root.iter():
+        tag = elem.tag.split("}")[-1].lower()
+        if tag == "mask":
+            mid = (elem.get("id") or "").strip()
+            if mid and any(ch.tag.split("}")[-1].lower() == "image" for ch in elem.iter()):
+                bitmap_mask_ids.add(mid)
+            continue
+        if tag not in ("lineargradient", "radialgradient"):
+            continue
+        gid = (elem.get("id") or "").strip()
+        if not gid:
+            continue
+        stops: List[Tuple[float, float, float, float, float]] = []
+        for child in elem:
+            ctag = child.tag.split("}")[-1].lower()
+            if ctag != "stop":
+                continue
+            st = _extract_style(child, {}, None)
+            off_raw = (child.get("offset") or st.get("offset") or "0").strip()
+            off = float(off_raw[:-1]) / 100.0 if off_raw.endswith("%") else float(re.sub(r"[^\d.-]", "", off_raw) or "0")
+            off = max(0.0, min(1.0, off))
+            sc_str = st.get("stop-color") or child.get("stop-color") or "#000000"
+            so_raw = st.get("stop-opacity") or child.get("stop-opacity") or "1.0"
+            try:
+                so = max(0.0, min(1.0, float(so_raw)))
+            except Exception:
+                so = 1.0
+            r, g, b, a = parse_color(sc_str, (0.0, 0.0, 0.0, 1.0))
+            stops.append((off, r, g, b, a * so))
+
+        href = (
+            elem.get("href")
+            or elem.get("{http://www.w3.org/1999/xlink}href")
+            or ""
+        ).strip().lstrip("#")
+        units = (elem.get("gradientUnits") or "objectBoundingBox").strip()
+        g_mat = _parse_svg_transform(elem.get("gradientTransform"))
+
+        def _fval(attr: str, default: str) -> float:
+            raw = (elem.get(attr) or default).strip()
+            if raw.endswith("%"):
+                return float(raw[:-1]) / 100.0
+            try:
+                return float(raw)
+            except Exception:
+                return float(default)
+
+        if tag == "lineargradient":
+            coords = (_fval("x1", "0"), _fval("y1", "0"), _fval("x2", "1"), _fval("y2", "0"))
+            kind = "linear"
+        else:
+            coords = (_fval("cx", "0.5"), _fval("cy", "0.5"), _fval("r", "0.5"))
+            kind = "radial"
+
+        raw_grads[gid] = {
+            "kind": kind,
+            "units": units,
+            "coords": coords,
+            "stops": stops,
+            "href": href,
+            "mat": g_mat,
+        }
+
+    resolved: Dict[str, Dict[str, Any]] = {}
+    for gid, gdata in raw_grads.items():
+        stops = list(gdata["stops"])
+        cur_href = gdata["href"]
+        seen = {gid}
+        while not stops and cur_href and cur_href in raw_grads and cur_href not in seen:
+            seen.add(cur_href)
+            stops = list(raw_grads[cur_href]["stops"])
+            cur_href = raw_grads[cur_href]["href"]
+        if not stops:
+            continue
+        stops.sort(key=lambda s: s[0])
+        resolved[gid] = {
+            "kind": gdata["kind"],
+            "units": gdata["units"],
+            "coords": gdata["coords"],
+            "stops": stops,
+            "mat": gdata["mat"],
+        }
+    return resolved, bitmap_mask_ids
+
+
+def _resolve_paint(
+    node_style: Dict[str, Any],
+    default_fill: str,
+    default_stroke: str,
+    gradients: Dict[str, Dict[str, Any]],
+    calls: List[Tuple[str, Tuple[float, ...]]],
+) -> Optional[Dict[str, Any]]:
+    """Resolve fill, gradient, stroke, and combined opacities; return None if shape is invisible."""
+    def _num(key: str, default: float) -> float:
+        raw = str(node_style.get(key, default)).strip()
+        try:
+            return max(0.0, min(1.0, float(raw)))
+        except Exception:
+            return default
+
+    opacity = _num("opacity", 1.0)
+    fill_op = _num("fill-opacity", 1.0) * opacity
+    stroke_op = _num("stroke-opacity", 1.0) * opacity
+
+    fill_str = str(node_style.get("fill", default_fill)).strip()
+    stroke_str = str(node_style.get("stroke", default_stroke)).strip()
+    sw = float(re.sub(r"[^\d.]", "", str(node_style.get("stroke-width", "1"))) or "1")
+
+    fill_grad = None
+    url_m = re.match(r"url\(\s*#?([^)\s'\"]+)\s*\)", fill_str, re.IGNORECASE)
+    if url_m and url_m.group(1) in gradients:
+        raw_g = gradients[url_m.group(1)]
+        stops = [(off, r, g, b, a * fill_op) for off, r, g, b, a in raw_g["stops"]]
+        mid_stop = stops[len(stops) // 2]
+        fc = (mid_stop[1], mid_stop[2], mid_stop[3], mid_stop[4])
+        ga, gb, gc, gd, ge, gf = raw_g["mat"]
+        if raw_g["units"] == "userSpaceOnUse":
+            if raw_g["kind"] == "linear":
+                x1, y1, x2, y2 = raw_g["coords"]
+                gx1, gy1 = ga * x1 + gc * y1 + ge, gb * x1 + gd * y1 + gf
+                gx2, gy2 = ga * x2 + gc * y2 + ge, gb * x2 + gd * y2 + gf
+                coords = [round(gx1, 2), round(gy1, 2), round(gx2, 2), round(gy2, 2)]
+            else:
+                cx, cy, r_g = raw_g["coords"]
+                gcx, gcy = ga * cx + gc * cy + ge, gb * cx + gd * cy + gf
+                g_scale = math.sqrt(max(1e-6, abs(ga * gd - gb * gc)))
+                coords = [round(gcx, 2), round(gcy, 2), round(r_g * g_scale, 2)]
+        else:
+            bx1, by1, bx2, by2 = _measure_calls_bounds(calls)
+            bw, bh = max(1.0, bx2 - bx1), max(1.0, by2 - by1)
+            if raw_g["kind"] == "linear":
+                ux1, uy1, ux2, uy2 = raw_g["coords"]
+                coords = [round(bx1 + ux1 * bw, 2), round(by1 + uy1 * bh, 2), round(bx1 + ux2 * bw, 2), round(by1 + uy2 * bh, 2)]
+            else:
+                ucx, ucy, ur = raw_g["coords"]
+                coords = [round(bx1 + ucx * bw, 2), round(by1 + ucy * bh, 2), round(ur * max(bw, bh), 2)]
+        fill_grad = {"kind": raw_g["kind"], "coords": coords, "stops": stops}
+    else:
+        fc_base = parse_color(fill_str, (1.0, 1.0, 1.0, 1.0))
+        fc = (fc_base[0], fc_base[1], fc_base[2], fc_base[3] * fill_op)
+
+    sc_base = parse_color(stroke_str, (0.0, 0.0, 0.0, 0.0))
+    sc = (sc_base[0], sc_base[1], sc_base[2], sc_base[3] * stroke_op)
+
+    if fc[3] <= 0.002 and sc[3] <= 0.002:
+        return None
+
+    return {
+        "fill": fill_str,
+        "stroke": stroke_str,
+        "stroke_width": sw,
+        "fill_color": fc,
+        "stroke_color": sc,
+        "fill_gradient": fill_grad,
+    }
 
 
 def _measure_calls_bounds(calls: List[Tuple[str, Tuple[float, ...]]]) -> Tuple[float, float, float, float]:
@@ -477,7 +762,7 @@ def _measure_calls_bounds(calls: List[Tuple[str, Tuple[float, ...]]]) -> Tuple[f
     return (x1, y1, x2, y2)
 
 
-def _rounded_rect_calls(x: float, y: float, w: float, h: float, rx: float, ry: float) -> List[Tuple[str, Tuple[float, ...]]]:
+def _rounded_rect_calls(x: float, y: float, w: float, h: float, rx: float, ry: float, as_bezier: bool = False) -> List[Tuple[str, Tuple[float, ...]]]:
     """Convert <rect> (with optional rx/ry rounded corners) into PyCairo path calls."""
     rx = max(0.0, min(rx, w * 0.5))
     ry = max(0.0, min(ry if ry > 0 else rx, h * 0.5))
@@ -490,6 +775,20 @@ def _rounded_rect_calls(x: float, y: float, w: float, h: float, rx: float, ry: f
             ("close_path", ()),
         ]
     r = min(rx, ry) if ry > 0 else rx
+    if as_bezier:
+        k = r * 0.5522847498
+        return [
+            ("move_to", (x + r, y)),
+            ("line_to", (x + w - r, y)),
+            ("curve_to", (x + w - r + k, y, x + w, y + r - k, x + w, y + r)),
+            ("line_to", (x + w, y + h - r)),
+            ("curve_to", (x + w, y + h - r + k, x + w - r + k, y + h, x + w - r, y + h)),
+            ("line_to", (x + r, y + h)),
+            ("curve_to", (x + r - k, y + h, x, y + h - r + k, x, y + h - r)),
+            ("line_to", (x, y + r)),
+            ("curve_to", (x, y + r - k, x + r - k, y, x + r, y)),
+            ("close_path", ()),
+        ]
     return [
         ("move_to", (x + r, y)),
         ("line_to", (x + w - r, y)),
@@ -531,120 +830,106 @@ def parse_svg_document(svg_text: str) -> Dict[str, Any]:
         vb_w, vb_h = w_val, h_val
 
     class_map = _extract_css_classes(root)
+    gradients, bitmap_mask_ids = _extract_svg_gradients(root)
     elements: List[Dict[str, Any]] = []
     palette_set = set()
 
-    def walk_tree(node: ET.Element, current_style: Dict[str, Any]):
+    def _emit_element(
+        shape_type: str,
+        calls: List[Tuple[str, Tuple[float, ...]]],
+        node_style: Dict[str, Any],
+        default_fill: str,
+        default_stroke: str,
+        top_group: str = "",
+    ) -> None:
+        if not calls:
+            return
+        paint = _resolve_paint(node_style, default_fill, default_stroke, gradients, calls)
+        if paint is None:
+            return
+        elem_dict: Dict[str, Any] = {
+            "type": shape_type,
+            "calls": calls,
+            "fill": paint["fill"],
+            "stroke": paint["stroke"],
+            "stroke_width": paint["stroke_width"],
+            "fill_color": paint["fill_color"],
+            "stroke_color": paint["stroke_color"],
+            "top_group": top_group,
+        }
+        if paint.get("fill_gradient"):
+            elem_dict["fill_gradient"] = paint["fill_gradient"]
+        elements.append(elem_dict)
+        if paint["fill"] != "none" and not paint["fill"].lower().startswith("url("):
+            palette_set.add(paint["fill"])
+        elif paint.get("fill_gradient"):
+            fc = paint["fill_color"]
+            palette_set.add("#{:02x}{:02x}{:02x}".format(
+                int(max(0, min(255, fc[0] * 255))),
+                int(max(0, min(255, fc[1] * 255))),
+                int(max(0, min(255, fc[2] * 255))),
+            ))
+        if paint["stroke"] != "none" and not paint["stroke"].lower().startswith("url("):
+            palette_set.add(paint["stroke"])
+
+    def walk_tree(
+        node: ET.Element,
+        current_style: Dict[str, Any],
+        parent_mat: Tuple[float, float, float, float, float, float] = _AFFINE_IDENTITY,
+        top_group: str = "",
+    ):
         tag = node.tag.split("}")[-1].lower()
-        if tag in ("defs", "clippath", "mask", "style"):
+        if tag in ("defs", "clippath", "mask", "style", "filter", "lineargradient", "radialgradient", "pattern", "symbol"):
             return
         node_style = _extract_style(node, current_style, class_map)
+        if node_style.get("display", "").lower() == "none" or node_style.get("visibility", "").lower() in ("hidden", "collapse"):
+            return
+
+        # Skip Illustrator raster opacity-mask duplicate overlays backed by <image> masks
+        mask_val = str(node_style.get("mask", "")).strip()
+        if mask_val:
+            m_mask = re.search(r"url\(\s*#?([^)\s'\"]+)\s*\)", mask_val, re.IGNORECASE)
+            if m_mask and m_mask.group(1) in bitmap_mask_ids:
+                return
+
+        cur_mat = _mul_affine(parent_mat, _parse_svg_transform(node.get("transform")))
+        pure_trans = _is_pure_translate(cur_mat)
+        cur_top_group = top_group or (node.get("id") or "" if tag == "g" else "")
 
         if tag == "path":
             d = node.get("d", "").strip()
             if d:
-                calls = parse_svg_path(d)
-                if calls:
-                    fill = node_style.get("fill", "black")
-                    stroke = node_style.get("stroke", "none")
-                    stroke_w = float(re.sub(r"[^\d.]", "", node_style.get("stroke-width", "1")) or "1")
-                    opacity = float(node_style.get("opacity", "1.0"))
-                    fill_op = float(node_style.get("fill-opacity", "1.0")) * opacity
-
-                    elements.append({
-                        "type": "path",
-                        "calls": calls,
-                        "fill": fill,
-                        "stroke": stroke,
-                        "stroke_width": stroke_w,
-                        "fill_color": parse_color(fill, (1.0, 1.0, 1.0, fill_op)),
-                        "stroke_color": parse_color(stroke, (0.0, 0.0, 0.0, 0.0)),
-                    })
-                    if fill != "none":
-                        palette_set.add(fill)
-                    if stroke != "none":
-                        palette_set.add(stroke)
+                calls = _transform_calls(parse_svg_path(d), cur_mat)
+                _emit_element("path", calls, node_style, "black", "none", cur_top_group)
 
         elif tag == "rect":
-            x = float(node.get("x", "0"))
-            y = float(node.get("y", "0"))
-            w = float(node.get("width", "0"))
-            h = float(node.get("height", "0"))
+            x = float(node.get("x", "0") or "0")
+            y = float(node.get("y", "0") or "0")
+            w = float(node.get("width", "0") or "0")
+            h = float(node.get("height", "0") or "0")
             rx = float(node.get("rx", "0") or "0")
             ry = float(node.get("ry", str(rx)) or str(rx))
             if w > 0 and h > 0:
-                calls = _rounded_rect_calls(x, y, w, h, rx, ry)
-                fill = node_style.get("fill", "black")
-                stroke = node_style.get("stroke", "none")
-                stroke_w = float(re.sub(r"[^\d.]", "", node_style.get("stroke-width", "1")) or "1")
-                elements.append({
-                    "type": "rect",
-                    "calls": calls,
-                    "fill": fill,
-                    "stroke": stroke,
-                    "stroke_width": stroke_w,
-                    "fill_color": parse_color(fill),
-                    "stroke_color": parse_color(stroke, (0.0, 0.0, 0.0, 0.0)),
-                })
-                if fill != "none":
-                    palette_set.add(fill)
-                if stroke != "none":
-                    palette_set.add(stroke)
+                calls = _transform_calls(_rounded_rect_calls(x, y, w, h, rx, ry, as_bezier=not pure_trans), cur_mat)
+                _emit_element("rect", calls, node_style, "black", "none", cur_top_group)
 
         elif tag == "circle":
-            cx = float(node.get("cx", "0"))
-            cy = float(node.get("cy", "0"))
-            r = float(node.get("r", "0"))
+            cx = float(node.get("cx", "0") or "0")
+            cy = float(node.get("cy", "0") or "0")
+            r = float(node.get("r", "0") or "0")
             if r > 0:
-                calls = [("arc", (cx, cy, r, 0.0, 2.0 * math.pi))]
-                fill = node_style.get("fill", "black")
-                stroke = node_style.get("stroke", "none")
-                stroke_w = float(re.sub(r"[^\d.]", "", node_style.get("stroke-width", "1")) or "1")
-                elements.append({
-                    "type": "circle",
-                    "calls": calls,
-                    "fill": fill,
-                    "stroke": stroke,
-                    "stroke_width": stroke_w,
-                    "fill_color": parse_color(fill),
-                    "stroke_color": parse_color(stroke, (0.0, 0.0, 0.0, 0.0)),
-                })
-                if fill != "none":
-                    palette_set.add(fill)
-                if stroke != "none":
-                    palette_set.add(stroke)
+                base_calls = [("arc", (cx, cy, r, 0.0, 2.0 * math.pi))] if pure_trans else _ellipse_bezier_calls(cx, cy, r, r)
+                calls = _transform_calls(base_calls, cur_mat)
+                _emit_element("circle", calls, node_style, "black", "none", cur_top_group)
 
         elif tag == "ellipse":
-            cx = float(node.get("cx", "0"))
-            cy = float(node.get("cy", "0"))
-            rx = float(node.get("rx", "0"))
-            ry = float(node.get("ry", "0"))
+            cx = float(node.get("cx", "0") or "0")
+            cy = float(node.get("cy", "0") or "0")
+            rx = float(node.get("rx", "0") or "0")
+            ry = float(node.get("ry", "0") or "0")
             if rx > 0 and ry > 0:
-                kappa = 0.5522847498
-                ox = rx * kappa
-                oy = ry * kappa
-                calls = [
-                    ("move_to", (cx - rx, cy)),
-                    ("curve_to", (cx - rx, cy - oy, cx - ox, cy - ry, cx, cy - ry)),
-                    ("curve_to", (cx + ox, cy - ry, cx + rx, cy - oy, cx + rx, cy)),
-                    ("curve_to", (cx + rx, cy + oy, cx + ox, cy + ry, cx, cy + ry)),
-                    ("curve_to", (cx - ox, cy + ry, cx - rx, cy + oy, cx - rx, cy)),
-                    ("close_path", ()),
-                ]
-                fill = node_style.get("fill", "black")
-                stroke = node_style.get("stroke", "none")
-                stroke_w = float(re.sub(r"[^\d.]", "", node_style.get("stroke-width", "1")) or "1")
-                elements.append({
-                    "type": "ellipse",
-                    "calls": calls,
-                    "fill": fill,
-                    "stroke": stroke,
-                    "stroke_width": stroke_w,
-                    "fill_color": parse_color(fill),
-                    "stroke_color": parse_color(stroke, (0.0, 0.0, 0.0, 0.0)),
-                })
-                if fill != "none":
-                    palette_set.add(fill)
+                calls = _transform_calls(_ellipse_bezier_calls(cx, cy, rx, ry), cur_mat)
+                _emit_element("ellipse", calls, node_style, "black", "none", cur_top_group)
 
         elif tag in ("polygon", "polyline"):
             pts_str = node.get("points", "").strip()
@@ -656,45 +941,21 @@ def parse_svg_document(svg_text: str) -> Dict[str, Any]:
                         calls.append(("line_to", (raw_nums[k], raw_nums[k + 1])))
                     if tag == "polygon":
                         calls.append(("close_path", ()))
-                    fill = node_style.get("fill", "black") if tag == "polygon" else "none"
-                    stroke = node_style.get("stroke", "black" if tag == "polyline" else "none")
-                    stroke_w = float(re.sub(r"[^\d.]", "", node_style.get("stroke-width", "1")) or "1")
-                    elements.append({
-                        "type": tag,
-                        "calls": calls,
-                        "fill": fill,
-                        "stroke": stroke,
-                        "stroke_width": stroke_w,
-                        "fill_color": parse_color(fill),
-                        "stroke_color": parse_color(stroke, (0.0, 0.0, 0.0, 0.0)),
-                    })
-                    if fill != "none":
-                        palette_set.add(fill)
-                    if stroke != "none":
-                        palette_set.add(stroke)
+                    calls = _transform_calls(calls, cur_mat)
+                    def_fill = "black" if tag == "polygon" else "none"
+                    def_stroke = "black" if tag == "polyline" else "none"
+                    _emit_element(tag, calls, node_style, def_fill, def_stroke, cur_top_group)
 
         elif tag == "line":
-            x1 = float(node.get("x1", "0"))
-            y1 = float(node.get("y1", "0"))
-            x2 = float(node.get("x2", "0"))
-            y2 = float(node.get("y2", "0"))
-            calls = [("move_to", (x1, y1)), ("line_to", (x2, y2))]
-            stroke = node_style.get("stroke", "black")
-            stroke_w = float(re.sub(r"[^\d.]", "", node_style.get("stroke-width", "1")) or "1")
-            elements.append({
-                "type": "line",
-                "calls": calls,
-                "fill": "none",
-                "stroke": stroke,
-                "stroke_width": stroke_w,
-                "fill_color": (0.0, 0.0, 0.0, 0.0),
-                "stroke_color": parse_color(stroke, (0.0, 0.0, 0.0, 1.0)),
-            })
-            if stroke != "none":
-                palette_set.add(stroke)
+            x1 = float(node.get("x1", "0") or "0")
+            y1 = float(node.get("y1", "0") or "0")
+            x2 = float(node.get("x2", "0") or "0")
+            y2 = float(node.get("y2", "0") or "0")
+            calls = _transform_calls([("move_to", (x1, y1)), ("line_to", (x2, y2))], cur_mat)
+            _emit_element("line", calls, node_style, "none", "black", cur_top_group)
 
         for child in node:
-            walk_tree(child, node_style)
+            walk_tree(child, node_style, cur_mat, cur_top_group)
 
     default_root_style = {
         "fill": "black",
@@ -704,7 +965,7 @@ def parse_svg_document(svg_text: str) -> Dict[str, Any]:
         "fill-opacity": "1.0",
         "stroke-opacity": "1.0",
     }
-    walk_tree(root, default_root_style)
+    walk_tree(root, default_root_style, _AFFINE_IDENTITY, "")
 
     total_path_len = 0.0
     for el in elements:
@@ -819,6 +1080,193 @@ def _pick_studio_background(
     return ((0.09, 0.12, 0.20), (0.04, 0.06, 0.11))
 
 
+def _rgb01_to_hex(rgb: Any, fallback: str = "#64748b") -> str:
+    """Convert (r, g, b) floats in [0, 1] to #rrggbb lowercase hex string."""
+    if isinstance(rgb, (list, tuple)) and len(rgb) >= 3:
+        try:
+            r = max(0, min(255, int(round(float(rgb[0]) * 255.0))))
+            g = max(0, min(255, int(round(float(rgb[1]) * 255.0))))
+            b = max(0, min(255, int(round(float(rgb[2]) * 255.0))))
+            return f"#{r:02x}{g:02x}{b:02x}"
+        except Exception:
+            return fallback
+    if isinstance(rgb, str) and rgb.strip().startswith("#"):
+        return rgb.strip()[:7].lower()
+    return fallback
+
+
+def _extract_group_color_hex(elem_indices: List[int], elements: List[Dict[str, Any]]) -> str:
+    """Pick the most recognizable accent/fill hex color inside a component group."""
+    best_rgba: Optional[Tuple[float, float, float, float]] = None
+    best_score = -1.0
+    for idx in elem_indices:
+        if not (0 <= idx < len(elements)):
+            continue
+        el = elements[idx]
+        candidates: List[Any] = []
+        for key in ("fill", "stroke"):
+            val = str(el.get(key) or "").strip()
+            if val and val.lower() not in ("none", "transparent") and not val.lower().startswith("url("):
+                candidates.append(val)
+        for gkey in ("fill_gradient", "stroke_gradient"):
+            grad = el.get(gkey)
+            if isinstance(grad, dict):
+                for stop in grad.get("stops") or []:
+                    if isinstance(stop, dict) and stop.get("color"):
+                        candidates.append(stop["color"])
+                    elif isinstance(stop, (list, tuple)) and len(stop) >= 2:
+                        candidates.append(stop[1])
+        for c_val in candidates:
+            rgba = c_val if (isinstance(c_val, (list, tuple)) and len(c_val) >= 4) else parse_color(str(c_val))
+            if not isinstance(rgba, (list, tuple)) or len(rgba) < 4 or float(rgba[3]) <= 0.05:
+                continue
+            r, g, b = float(rgba[0]), float(rgba[1]), float(rgba[2])
+            lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+            sat = max(r, g, b) - min(r, g, b)
+            # Prefer saturated inner icons over white/off-white card plates
+            score = sat * 2.0 + (0.45 if lum < 0.90 else 0.0)
+            if score > best_score:
+                best_score = score
+                best_rgba = (r, g, b, float(rgba[3]))
+    if best_rgba:
+        return _rgb01_to_hex(best_rgba)
+    return "#38bdf8"
+
+
+def _human_layer_label(group: Dict[str, Any], counters: Dict[str, int]) -> str:
+    """Create a concise user-facing label for a choreographed SVG component group."""
+    name = str(group.get("name") or "")
+    role = str(group.get("role") or "detail")
+    if name == "backdrop_blob" or role == "backdrop":
+        counters["backdrop"] = counters.get("backdrop", 0) + 1
+        return "Backdrop Cloud" if counters["backdrop"] == 1 else f"Backdrop Shape {counters['backdrop']}"
+    if name == "ground_shadow" or role == "shadow_base":
+        return "Ground Shadow"
+    if name == "ambient_particles" or role == "particles":
+        return "Ambient Particles"
+    if name == "main_window" or role == "container":
+        counters["container"] = counters.get("container", 0) + 1
+        return "Main Window" if counters["container"] == 1 else f"Window Container {counters['container']}"
+    if role == "header":
+        counters["header"] = counters.get("header", 0) + 1
+        return "Window Header" if counters["header"] == 1 else f"Window Header {counters['header']}"
+    if role == "control_row":
+        counters["control"] = counters.get("control", 0) + 1
+        return "Search / Control Bar" if counters["control"] == 1 else f"Control Bar {counters['control']}"
+    if role == "chassis":
+        return "Device Chassis"
+    if role == "progress_row":
+        counters["progress"] = counters.get("progress", 0) + 1
+        return f"Chart / Progress {counters['progress']}"
+    if role == "card":
+        counters["card"] = counters.get("card", 0) + 1
+        return f"Card {counters['card']}"
+    if role == "floating_badge":
+        counters["badge"] = counters.get("badge", 0) + 1
+        return f"Floating Badge {counters['badge']}"
+    if name.startswith("orbital_"):
+        counters["orbital"] = counters.get("orbital", 0) + 1
+        return f"Orbital Node {counters['orbital']}"
+    if name.startswith("mascot_"):
+        return "Mascot Character"
+    if role in ("emblem", "hero"):
+        counters["emblem"] = counters.get("emblem", 0) + 1
+        return "Center Emblem" if counters["emblem"] == 1 else f"Emblem {counters['emblem']}"
+    return name.replace("_", " ").strip().title() or "Layer"
+
+
+def _detect_card_wave_order(groups: List[Dict[str, Any]], explicit_order: Optional[str] = None) -> str:
+    if explicit_order in ("off", "left_to_right", "right_to_left", "center_out", "simultaneous"):
+        return str(explicit_order)
+    cards = [g for g in groups if g.get("role") == "card"]
+    if cards and all(abs(float(c.get("hover_lift", -0.026))) <= 0.0001 for c in cards):
+        return "off"
+    active_cards = [g for g in cards if int(g.get("hover_idx", -1)) >= 0]
+    if len(active_cards) >= 2:
+        idxs = {int(c.get("hover_idx", 0)) for c in active_cards}
+        if idxs == {0}:
+            return "simultaneous"
+        ordered = sorted(active_cards, key=lambda c: int(c.get("hover_idx", 0)))
+        if float(ordered[0].get("pivot", [0.0])[0]) > float(ordered[-1].get("pivot", [0.0])[0]) + 15.0:
+            return "right_to_left"
+    return "left_to_right"
+
+
+def _serialize_plan_for_ui(
+    plan: Dict[str, Any],
+    parse_res: Dict[str, Any],
+    duration: float,
+) -> Dict[str, Any]:
+    """Build JSON-safe, UI-friendly layer & animation inspector payload from an internal ChoreographyPlan."""
+    elements = parse_res.get("elements", [])
+    bg = plan.get("background") or {}
+    cam = plan.get("camera_motion") or {}
+    groups = plan.get("groups", [])
+    counters: Dict[str, int] = {}
+
+    ui_groups: List[Dict[str, Any]] = []
+    for g in groups:
+        elems = [int(e) for e in g.get("elements", []) if 0 <= int(e) < len(elements)]
+        gests: Dict[str, Dict[str, Any]] = {}
+        for k_str, gs in (g.get("gestures") or {}).items():
+            if isinstance(gs, dict):
+                gests[str(k_str)] = dict(gs)
+        ui_groups.append({
+            "name": str(g.get("name", "")),
+            "label": _human_layer_label(g, counters),
+            "role": str(g.get("role", "detail")),
+            "parent_group": g.get("parent_group"),
+            "color_hex": _extract_group_color_hex(elems, elements),
+            "elements_count": len(elems),
+            "visible": bool(g.get("visible", True)),
+            "grounded": bool(g.get("grounded", False)),
+            "shadow": bool(g.get("shadow", False)),
+            "halo_ripple": bool(g.get("halo_ripple", False)),
+            "enter_delay": round(float(g.get("enter_delay", 0.0)), 3),
+            "enter_dur": round(float(g.get("enter_dur", 0.12)), 3),
+            "enter_from": str(g.get("enter_from", "zoom")),
+            "hover_idx": int(g.get("hover_idx", -1)),
+            "hover_lift": round(float(g.get("hover_lift", 0.0)), 4),
+            "bob_y": round(float(g.get("bob_y", 0.0)), 4),
+            "levitate_y": round(float(g.get("levitate_y", 0.0)), 4),
+            "tilt_rot": round(float(g.get("tilt_rot", 0.0)), 4),
+            "spin_cycles": round(float(g.get("spin_cycles", 0.0)), 2),
+            "sway_x": round(float(g.get("sway_x", 0.0)), 4),
+            "breath": round(float(g.get("breath", 0.022 if g.get("role") == "emblem" else 0.0)), 4),
+            "phase": round(float(g.get("phase", 0.0)), 3),
+            "gestures": gests,
+        })
+
+    ui_links = [
+        {
+            "from": str(fl.get("from", "")),
+            "to": str(fl.get("to", "")),
+            "color_hex": _rgb01_to_hex(fl.get("rgb"), "#3385f2"),
+            "speed": round(float(fl.get("speed", 2.0)), 2),
+        }
+        for fl in (plan.get("flow_links") or [])
+        if isinstance(fl, dict) and fl.get("from") and fl.get("to")
+    ]
+
+    return {
+        "duration": round(float(duration), 2),
+        "scene_summary": str(plan.get("scene_summary") or "Choreographed SVG Vector Animation"),
+        "background": {
+            "top_hex": _rgb01_to_hex(bg.get("top_rgb"), "#96b8ff"),
+            "bottom_hex": _rgb01_to_hex(bg.get("bottom_rgb"), "#8aadfc"),
+        },
+        "camera_motion": {
+            "zoom_amp": round(float(cam.get("zoom_amp", 0.0)), 4),
+            "pan_x": round(float(cam.get("pan_x", 0.0)), 4),
+            "pan_y": round(float(cam.get("pan_y", 0.0)), 4),
+        },
+        "card_wave_order": _detect_card_wave_order(groups, plan.get("card_wave_order")),
+        "exit_fade": bool(plan.get("exit_fade", True)),
+        "flow_links": ui_links,
+        "groups": ui_groups,
+    }
+
+
 def _hex_to_rgb01(hex_str: Optional[str], fallback: Tuple[float, float, float]) -> Tuple[float, float, float]:
     """Convert hex color string to (r, g, b) floats in [0, 1]."""
     if isinstance(hex_str, (list, tuple)) and len(hex_str) >= 3:
@@ -847,6 +1295,160 @@ def _union_bbox(elements: List[Dict[str, Any]], indices: List[int]) -> Tuple[Lis
     ys2 = [elements[k]["bbox"][3] for k in indices]
     ub = [min(xs1), min(ys1), max(xs2), max(ys2)]
     return ub, [round((ub[0] + ub[2]) * 0.5, 2), round((ub[1] + ub[3]) * 0.5, 2)]
+
+
+def _boxes_touch_or_overlap(b1: List[float], b2: List[float], seam_tol: float) -> bool:
+    """True if two bounding boxes overlap or share a near-flush horizontal/vertical seam."""
+    ix = min(b1[2], b2[2]) - max(b1[0], b2[0])
+    iy = min(b1[3], b2[3]) - max(b1[1], b2[1])
+    if ix > 0.5 and iy > 0.5:
+        return True
+    h1, h2 = max(1.0, b1[3] - b1[1]), max(1.0, b2[3] - b2[1])
+    w1, w2 = max(1.0, b1[2] - b1[0]), max(1.0, b2[2] - b2[0])
+    if ix >= -seam_tol and iy >= min(h1, h2) * 0.45:
+        return True
+    if iy >= -seam_tol and ix >= min(w1, w2) * 0.45:
+        return True
+    return False
+
+
+def _assign_badge_gestures(
+    elements: List[Dict[str, Any]],
+    meta: List[Dict[str, Any]],
+    group_members: List[int],
+    container_bbox: List[float],
+    container_area: float,
+    seam_tol: float = 4.0,
+    allow_burst: bool = True,
+) -> None:
+    """Assign synced micro-gestures inside a folder, shield, cloud, or doc badge."""
+    if len(group_members) < 2:
+        return
+
+    is_warm_folder = False
+    is_teal_shield = False
+    burst_target = group_members[0]
+    for idx_c in group_members:
+        el_c = elements[idx_c]
+        if el_c.get("area", 0.0) < 0.22 * container_area:
+            continue
+        oc = el_c.get("fill_color", (0, 0, 0, 0))
+        if oc[3] > 0.2 and oc[0] > 0.72 and oc[1] > 0.40 and oc[2] < 0.42:
+            is_warm_folder = True
+        if oc[3] > 0.2 and oc[1] > 0.45 and oc[2] > 0.35 and oc[0] < 0.35 and oc[1] >= oc[2] * 0.80:
+            is_teal_shield = True
+            if el_c.get("area", 0.0) >= elements[burst_target].get("area", 0.0) * 0.8:
+                burst_target = idx_c
+
+    badge_cy = (container_bbox[1] + container_bbox[3]) * 0.5
+    badge_w = max(1.0, container_bbox[2] - container_bbox[0])
+    if allow_burst and is_teal_shield:
+        meta[burst_target]["gesture"] = {"kind": "burst_ring", "start_u": 0.30, "dur_u": 0.28}
+
+    peek_boxes: List[Tuple[List[float], float]] = []
+    for idx_in_grp, m_idx in enumerate(group_members):
+        if m_idx == burst_target and allow_burst and is_teal_shield:
+            continue
+        el_m = elements[m_idx]
+        fc = el_m.get("fill_color", (0, 0, 0, 0))
+        sc = el_m.get("stroke_color", (0, 0, 0, 0))
+        mb = el_m["bbox"]
+        mw = max(1.0, mb[2] - mb[0])
+        mh = max(1.0, mb[3] - mb[1])
+        m_area = el_m.get("area", 0.0)
+        is_stroke_only = fc[3] <= 0.01 and sc[3] > 0.01
+        is_white_shape = fc[3] > 0.3 and fc[0] > 0.85 and fc[1] > 0.85 and fc[2] > 0.85
+        is_white_stroke = is_stroke_only and sc[3] > 0.3 and sc[0] > 0.80 and sc[1] > 0.80 and sc[2] > 0.80
+
+        enclosing = None
+        for cand in group_members:
+            if cand == m_idx:
+                continue
+            cb = elements[cand]["bbox"]
+            cw = max(1.0, cb[2] - cb[0])
+            ch = max(1.0, cb[3] - cb[1])
+            if (
+                _inside_bbox(el_m["center"], cb, pad=3.0)
+                and cw > mw * 1.15
+                and ch > mh * 1.10
+                and m_area < elements[cand].get("area", 1.0) * 0.62
+            ):
+                if enclosing is None or elements[cand].get("area", 1e12) < elements[enclosing].get("area", 1e12):
+                    enclosing = cand
+
+        has_contrasting_arrow_shape = False
+        if (
+            not is_warm_folder
+            and idx_in_grp > 0
+            and enclosing is not None
+            and fc[3] > 0.25
+            and el_m.get("type") in ("path", "polygon", "polyline")
+        ):
+            eb = elements[enclosing]["bbox"]
+            ecw = max(1.0, eb[2] - eb[0])
+            ech = max(1.0, eb[3] - eb[1])
+            enc_cx = (eb[0] + eb[2]) * 0.5
+            ef = elements[enclosing].get("fill_color", (0, 0, 0, 0))
+            col_diff = abs(fc[0] - ef[0]) + abs(fc[1] - ef[1]) + abs(fc[2] - ef[2])
+            if (
+                abs(el_m["center"][0] - enc_cx) <= ecw * 0.24
+                and mh <= ech * 0.88
+                and (mw / mh) <= 1.65
+                and col_diff >= 0.40
+            ):
+                has_contrasting_arrow_shape = True
+
+        enclosing_is_teal = False
+        if enclosing is not None:
+            ec = elements[enclosing].get("fill_color", (0, 0, 0, 0))
+            enclosing_is_teal = ec[3] > 0.2 and ec[1] > 0.45 and ec[0] < 0.35 and ec[1] >= ec[2] * 0.80
+
+        if (
+            (is_teal_shield or enclosing_is_teal)
+            and (is_white_shape or is_white_stroke)
+            and m_area < 0.35 * container_area
+            and mw < badge_w * 0.78
+        ):
+            meta[m_idx]["gesture"] = {"kind": "stroke_draw", "start_u": 0.24, "dur_u": 0.18}
+        elif is_warm_folder and idx_in_grp > 0 and el_m["center"][1] < badge_cy and m_area < 0.72 * container_area and (mw / mh) < 3.5:
+            if (fc[2] > fc[0] + 0.12) or is_white_shape:
+                meta[m_idx]["gesture"] = {"kind": "peek_y", "amp": 0.024, "freq": 2.0, "phase": 0.0}
+                peek_boxes.append((mb, m_area))
+        elif is_stroke_only and enclosing is not None:
+            meta[m_idx]["role"] = "side_badge_pulse"
+            meta[m_idx]["gesture"] = {"kind": "clipped_rise", "clip_from": enclosing, "freq": 2.0}
+        elif is_stroke_only:
+            meta[m_idx]["role"] = "side_badge_pulse"
+            meta[m_idx]["gesture"] = {"kind": "rise_loop", "amp": 0.025, "freq": 2.0}
+        elif enclosing is not None and has_contrasting_arrow_shape:
+            meta[m_idx]["role"] = "side_badge_pulse"
+            meta[m_idx]["gesture"] = {"kind": "clipped_rise", "clip_from": enclosing, "freq": 2.0}
+        elif (
+            not is_warm_folder
+            and not is_teal_shield
+            and idx_in_grp > 0
+            and mw >= mh * 3.0
+            and mw <= badge_w * 0.72
+            and m_area < 0.12 * container_area
+        ):
+            meta[m_idx]["gesture"] = {"kind": "shimmer_bar", "freq": 1.8}
+
+    # Sync corner-fold / inner details attached to peeking folder papers
+    if is_warm_folder and peek_boxes:
+        for idx_in_grp, m_idx in enumerate(group_members):
+            if idx_in_grp == 0 or meta[m_idx].get("gesture"):
+                continue
+            mb = elements[m_idx]["bbox"]
+            mc = elements[m_idx]["center"]
+            ma = elements[m_idx].get("area", 0.0)
+            fc = elements[m_idx].get("fill_color", (0, 0, 0, 0))
+            is_orange_flap = fc[3] > 0.2 and fc[0] > 0.72 and fc[1] > 0.40 and fc[2] < 0.42
+            if is_orange_flap or mc[1] >= badge_cy:
+                continue
+            for p_box, p_area in peek_boxes:
+                if ma <= p_area * 0.48 and (_inside_bbox(mc, p_box, pad=2.0) or _boxes_touch_or_overlap(mb, p_box, seam_tol)):
+                    meta[m_idx]["gesture"] = {"kind": "peek_y", "amp": 0.024, "freq": 2.0, "phase": 0.0}
+                    break
 
 
 def _classify_ui_scene(
@@ -932,6 +1534,27 @@ def _classify_ui_scene(
                 continue
             area = elements[i].get("area", 0.0)
             if area >= 0.30 * vb_area and elements[i].get("type") == "path":
+                bi_b = elements[i].get("bbox", [0.0, 0.0, 1.0, 1.0])
+                bw_b = max(1.0, bi_b[2] - bi_b[0])
+                fc_b = elements[i].get("fill_color", (0.0, 0.0, 0.0, 0.0))
+                sc_b = elements[i].get("stroke_color", (0.0, 0.0, 0.0, 0.0))
+                is_near_white_panel = (
+                    min(fc_b[0], fc_b[1], fc_b[2]) >= 0.90
+                    and (max(fc_b[:3]) - min(fc_b[:3])) <= 0.07
+                )
+                has_flush_header_or_base = any(
+                    k != i
+                    and not assigned[k]
+                    and abs(elements[k]["bbox"][0] - bi_b[0]) <= max(16.0, 0.03 * bw_b)
+                    and abs(elements[k]["bbox"][2] - bi_b[2]) <= max(16.0, 0.03 * bw_b)
+                    and (
+                        abs(elements[k]["bbox"][3] - bi_b[1]) <= 16.0
+                        or abs(bi_b[3] - elements[k]["bbox"][1]) <= 16.0
+                    )
+                    for k in range(n)
+                )
+                if sc_b[3] > 0.1 or is_near_white_panel or has_flush_header_or_base:
+                    continue
                 assigned[i] = True
                 meta[i]["role"] = "blob"
                 meta[i]["group"] = "backdrop_blob"
@@ -1007,21 +1630,38 @@ def _classify_ui_scene(
                         meta[j]["delay"] = 0.0
                 break
 
-        # 3a. Detect large inner screen/viewport liner plate & window header bar attached to main_window
-        for i in range(main_idx + 1, n):
-            if assigned[i]:
+        window_outer_bbox: List[float] = list(main_bbox)
+
+        # 3a. Detect inner screen/viewport liner, fixed full-height sidebar, & window header (contained or split-cap)
+        for i in range(n):
+            if assigned[i] or i == main_idx:
                 continue
             bi = elements[i]["bbox"]
             bw = max(1.0, bi[2] - bi[0])
             bh = max(1.0, bi[3] - bi[1])
             el_area = elements[i].get("area", 0.0)
             inside_m = _inside_bbox(elements[i]["center"], main_bbox)
-            if not inside_m:
-                continue
 
-            is_screen_liner = el_area >= 0.24 * main_area and bw >= 0.65 * main_w and bh >= 0.38 * main_h
-            is_header = bw >= 0.65 * main_w and bh <= 0.25 * main_h and bi[1] <= main_bbox[1] + 0.20 * main_h
-            if is_screen_liner:
+            is_split_cap_header = (
+                bw >= 0.65 * main_w
+                and bh <= 0.25 * main_h
+                and abs(bi[0] - main_bbox[0]) <= max(20.0, 0.04 * main_w)
+                and abs(bi[2] - main_bbox[2]) <= max(20.0, 0.04 * main_w)
+                and (main_bbox[1] - bh * 1.25 - 14.0) <= bi[1] <= main_bbox[1] + 14.0
+                and bi[3] >= main_bbox[1] - 14.0
+            )
+            is_screen_liner = inside_m and el_area >= 0.24 * main_area and bw >= 0.65 * main_w and bh >= 0.38 * main_h
+            is_sidebar_frame = (
+                inside_m
+                and bh >= 0.72 * main_h
+                and 0.12 * main_w <= bw <= 0.35 * main_w
+                and (bi[0] <= main_bbox[0] + 0.12 * main_w or bi[2] >= main_bbox[2] - 0.12 * main_w)
+            )
+            is_header = (
+                inside_m and bw >= 0.65 * main_w and bh <= 0.25 * main_h and bi[1] <= main_bbox[1] + 0.20 * main_h
+            ) or is_split_cap_header
+
+            if is_screen_liner or is_sidebar_frame:
                 assigned[i] = True
                 meta[i]["role"] = "screen_liner"
                 meta[i]["group"] = "main_window"
@@ -1032,6 +1672,22 @@ def _classify_ui_scene(
                 continue
             if is_header:
                 assigned[i] = True
+                if is_split_cap_header:
+                    window_outer_bbox = [
+                        min(window_outer_bbox[0], bi[0]),
+                        min(window_outer_bbox[1], bi[1]),
+                        max(window_outer_bbox[2], bi[2]),
+                        max(window_outer_bbox[3], bi[3]),
+                    ]
+                    if not has_device_base:
+                        main_pivot = [
+                            round((window_outer_bbox[0] + window_outer_bbox[2]) * 0.5, 2),
+                            round((window_outer_bbox[1] + window_outer_bbox[3]) * 0.5, 2),
+                        ]
+                        for k_upd in range(n):
+                            if meta[k_upd]["group"] in ("main_window", "chassis_base", "window_header"):
+                                meta[k_upd]["pivot"] = main_pivot
+
                 meta[i]["role"] = "header_bar"
                 meta[i]["group"] = "window_header"
                 meta[i]["parent_group"] = "main_window"
@@ -1039,29 +1695,47 @@ def _classify_ui_scene(
                 meta[i]["grounded"] = has_device_base
                 meta[i]["delay"] = 0.0
 
-                dot_rank = 0
-                for j in range(i + 1, n):
-                    if assigned[j]:
+                dot_cands = []
+                for j in range(max(i + 1, main_idx + 1), n):
+                    if assigned[j] or j == i or j == main_idx:
                         continue
-                    if _inside_bbox(elements[j]["center"], bi, pad=3.0) and elements[j].get("area", 0.0) < 0.015 * vb_area:
-                        assigned[j] = True
-                        meta[j]["role"] = "header_dot"
-                        meta[j]["group"] = "window_header"
-                        meta[j]["parent_group"] = "main_window"
-                        meta[j]["pivot"] = main_pivot
-                        meta[j]["delay"] = 0.0
-                        meta[j]["gesture"] = {"kind": "pop_dot", "delay": 0.015 + dot_rank * 0.012}
-                        dot_rank += 1
+                    bj = elements[j]["bbox"]
+                    if (
+                        _inside_bbox(elements[j]["center"], bi, pad=4.0)
+                        and elements[j].get("area", 0.0) < 0.015 * vb_area
+                        and (bj[2] - bj[0]) < 0.20 * main_w
+                    ):
+                        dot_cands.append(j)
+                dot_cands.sort(key=lambda j_idx: elements[j_idx]["center"][0])
+                for dot_rank, j in enumerate(dot_cands):
+                    assigned[j] = True
+                    meta[j]["role"] = "header_dot"
+                    meta[j]["group"] = "window_header"
+                    meta[j]["parent_group"] = "main_window"
+                    meta[j]["pivot"] = main_pivot
+                    meta[j]["delay"] = 0.0
+                    meta[j]["gesture"] = {"kind": "pop_dot", "delay": 0.015 + dot_rank * 0.014}
                 break
 
-        # 3b. Detect wide horizontal progress bar track + overlapping fill bar inside main_window
+        # 3b. Detect direct-on-window horizontal progress bar tracks + fill bars (defer nested card progress lists to Step 4)
         for i in range(main_idx + 1, n):
             if assigned[i]:
                 continue
             bi = elements[i]["bbox"]
             bw = max(1.0, bi[2] - bi[0])
             bh = max(1.0, bi[3] - bi[1])
-            if _inside_bbox(elements[i]["center"], main_bbox) and bw >= 4.5 * bh and bw >= 0.24 * main_w and bh <= 0.09 * main_h:
+            ci_p = elements[i]["center"]
+            inside_subcard = any(
+                k != main_idx
+                and not assigned[k]
+                and children_counts[k] >= 3
+                and 0.015 * main_area <= elements[k].get("area", 0.0) < 0.85 * main_area
+                and _inside_bbox(ci_p, elements[k]["bbox"])
+                for k in range(n)
+            )
+            if inside_subcard:
+                continue
+            if _inside_bbox(ci_p, main_bbox) and bw >= 4.5 * bh and bw >= 0.24 * main_w and bh <= 0.09 * main_h:
                 for j in range(i + 1, n):
                     if assigned[j]:
                         continue
@@ -1091,24 +1765,94 @@ def _classify_ui_scene(
                         meta[j]["gesture"] = {"kind": "clip_fill", "direction": "right", "min_frac": 0.16, "max_frac": 0.96}
                         break
 
+    # 3c. Cluster exterior multi-part Mascots / Presenting Characters cleanly before compact side_badges
+    mascot_rank = 0
+    if main_idx >= 0 and main_bbox is not None:
+        ext_tol_x = max(12.0, 0.022 * vb_w)
+        ext_tol_y = max(18.0, 0.028 * vb_h)
+        main_w_m = max(1.0, main_bbox[2] - main_bbox[0])
+        main_cx_m = (main_bbox[0] + main_bbox[2]) * 0.5
+        ext_visited = set()
+
+        def _is_ext_part(idx_e: int) -> bool:
+            if assigned[idx_e] or elements[idx_e].get("area", 0.0) >= 0.25 * vb_area:
+                return False
+            ce = elements[idx_e]["center"]
+            return (ce[0] < main_bbox[0] + 0.06 * main_w_m) or (ce[0] > main_bbox[2] - 0.06 * main_w_m)
+
+        for i in range(n):
+            if i in ext_visited or not _is_ext_part(i):
+                continue
+            ci = elements[i]["center"]
+            if _inside_bbox(ci, main_bbox, pad=-2.0):
+                continue
+            # Require either substantial size or starting outside the main window
+            side_sign = -1 if ci[0] < main_cx_m else 1
+            comp = [i]
+            ext_visited.add(i)
+            changed_m = True
+            while changed_m:
+                changed_m = False
+                for j in range(n):
+                    if j in ext_visited or not _is_ext_part(j):
+                        continue
+                    cj = elements[j]["center"]
+                    if (-1 if cj[0] < main_cx_m else 1) != side_sign:
+                        continue
+                    bj = elements[j]["bbox"]
+                    aj = elements[j].get("area", 0.0)
+                    # Exclude isolated small ambient bokeh circles far from limbs
+                    near = False
+                    for m_i in comp:
+                        bm = elements[m_i]["bbox"]
+                        gx = max(0.0, max(bm[0] - bj[2], bj[0] - bm[2]))
+                        gy = max(0.0, max(bm[1] - bj[3], bj[1] - bm[3]))
+                        if elements[j].get("type") == "circle" and aj < 0.008 * vb_area and children_counts[j] == 0:
+                            if gx <= ext_tol_x * 0.5 and gy <= ext_tol_y * 0.5:
+                                near = True
+                                break
+                        elif gx <= ext_tol_x and gy <= ext_tol_y:
+                            near = True
+                            break
+                    if near:
+                        comp.append(j)
+                        ext_visited.add(j)
+                        changed_m = True
+            comp.sort()
+            if len(comp) >= 10:
+                u_m, piv_m = _union_bbox(elements, comp)
+                mw_m = max(1.0, u_m[2] - u_m[0])
+                mh_m = max(1.0, u_m[3] - u_m[1])
+                if mh_m >= 0.34 * vb_h or (mw_m * mh_m) >= 0.08 * vb_area:
+                    g_m = f"mascot_{mascot_rank}"
+                    m_area = mw_m * mh_m
+                    for m_i in comp:
+                        assigned[m_i] = True
+                        meta[m_i]["role"] = "mascot"
+                        meta[m_i]["group"] = g_m
+                        meta[m_i]["parent_group"] = None
+                        meta[m_i]["pivot"] = piv_m
+                        meta[m_i]["delay"] = round(0.02 + mascot_rank * 0.04, 3)
+                        meta[m_i]["phase"] = 0.4 + mascot_rank * 1.4
+                        meta[m_i]["shadow"] = False
+                        fc_m = elements[m_i].get("fill_color", (0.0, 0.0, 0.0, 0.0))
+                        el_m_area = elements[m_i].get("area", 0.0)
+                        el_m_cy = elements[m_i]["center"][1]
+                        if (
+                            el_m_cy <= u_m[1] + 0.52 * mh_m
+                            and 0.0005 * m_area <= el_m_area <= 0.03 * m_area
+                            and fc_m[3] > 0.3
+                            and fc_m[1] >= 0.65
+                            and fc_m[2] >= 0.72
+                            and fc_m[0] <= 0.45
+                        ):
+                            meta[m_i]["gesture"] = {"kind": "twinkle", "amp": 0.24, "freq": 1.6, "phase": 0.0}
+                    mascot_rank += 1
+
     # 4. Containers inside & outside main_window (side badges, search row, screen emblem vs grid cards)
     badge_rank = 0
     control_row_rank = 0
     interior_card_groups: List[Tuple[int, List[int], List[float], float]] = []
-
-    def _boxes_touch_or_overlap(b1: List[float], b2: List[float], seam_tol: float) -> bool:
-        ix = min(b1[2], b2[2]) - max(b1[0], b2[0])
-        iy = min(b1[3], b2[3]) - max(b1[1], b2[1])
-        if ix > 0.5 and iy > 0.5:
-            return True
-        # Touching two-tone vertical/horizontal split halves (zero overlap, shared edge seam)
-        h1, h2 = max(1.0, b1[3] - b1[1]), max(1.0, b2[3] - b2[1])
-        w1, w2 = max(1.0, b1[2] - b1[0]), max(1.0, b2[2] - b2[0])
-        if ix >= -seam_tol and iy >= min(h1, h2) * 0.45:
-            return True
-        if iy >= -seam_tol and ix >= min(w1, w2) * 0.45:
-            return True
-        return False
 
     def _detect_badge_gestures(
         group_members: List[int],
@@ -1116,98 +1860,10 @@ def _classify_ui_scene(
         container_area: float,
         allow_burst: bool = True,
     ) -> None:
-        is_warm_folder = False
-        is_teal_shield = False
-        burst_target = group_members[0]
-        for idx_c in group_members:
-            el_c = elements[idx_c]
-            if el_c.get("area", 0.0) < 0.22 * container_area:
-                continue
-            oc = el_c.get("fill_color", (0, 0, 0, 0))
-            if oc[3] > 0.2 and oc[0] > 0.72 and oc[1] > 0.40 and oc[2] < 0.42:
-                is_warm_folder = True
-            if oc[3] > 0.2 and oc[1] > 0.45 and oc[2] > 0.35 and oc[0] < 0.35 and oc[1] >= oc[2] * 0.80:
-                is_teal_shield = True
-                if el_c.get("area", 0.0) >= elements[burst_target].get("area", 0.0) * 0.8:
-                    burst_target = idx_c
-
-        badge_cy = (container_bbox[1] + container_bbox[3]) * 0.5
-        if allow_burst and is_teal_shield:
-            meta[burst_target]["gesture"] = {"kind": "burst_ring", "start_u": 0.30, "dur_u": 0.28}
-
-        for idx_in_grp, m_idx in enumerate(group_members):
-            if m_idx == burst_target and allow_burst and is_teal_shield:
-                continue
-            el_m = elements[m_idx]
-            fc = el_m.get("fill_color", (0, 0, 0, 0))
-            sc = el_m.get("stroke_color", (0, 0, 0, 0))
-            mb = el_m["bbox"]
-            mw = max(1.0, mb[2] - mb[0])
-            mh = max(1.0, mb[3] - mb[1])
-            m_area = el_m.get("area", 0.0)
-            is_stroke_only = fc[3] <= 0.01 and sc[3] > 0.01
-            is_white_shape = fc[3] > 0.3 and fc[0] > 0.85 and fc[1] > 0.85 and fc[2] > 0.85
-            is_white_stroke = is_stroke_only and sc[3] > 0.3 and sc[0] > 0.80 and sc[1] > 0.80 and sc[2] > 0.80
-
-            # Enclosing plate/circle/cloud for inner upload/download arrow (stroke OR filled contrasting shape)
-            enclosing = None
-            for cand in group_members:
-                if cand == m_idx:
-                    continue
-                cb = elements[cand]["bbox"]
-                cw = max(1.0, cb[2] - cb[0])
-                ch = max(1.0, cb[3] - cb[1])
-                if (
-                    _inside_bbox(el_m["center"], cb, pad=3.0)
-                    and cw > mw * 1.15
-                    and ch > mh * 1.10
-                    and m_area < elements[cand].get("area", 1.0) * 0.62
-                ):
-                    if enclosing is None or elements[cand].get("area", 1e12) < elements[enclosing].get("area", 1e12):
-                        enclosing = cand
-
-            has_contrasting_arrow_shape = False
-            if (
-                not is_warm_folder
-                and idx_in_grp > 0
-                and enclosing is not None
-                and fc[3] > 0.25
-                and el_m.get("type") in ("path", "polygon", "polyline")
-            ):
-                eb = elements[enclosing]["bbox"]
-                ecw = max(1.0, eb[2] - eb[0])
-                ech = max(1.0, eb[3] - eb[1])
-                enc_cx = (eb[0] + eb[2]) * 0.5
-                ef = elements[enclosing].get("fill_color", (0, 0, 0, 0))
-                col_diff = abs(fc[0] - ef[0]) + abs(fc[1] - ef[1]) + abs(fc[2] - ef[2])
-                if (
-                    abs(el_m["center"][0] - enc_cx) <= ecw * 0.24
-                    and mh <= ech * 0.88
-                    and (mw / mh) <= 1.65
-                    and col_diff >= 0.40
-                ):
-                    has_contrasting_arrow_shape = True
-
-            if (
-                is_teal_shield
-                and (is_white_shape or is_white_stroke)
-                and m_area < 0.35 * container_area
-                and mw < (container_bbox[2] - container_bbox[0]) * 0.78
-            ):
-                meta[m_idx]["gesture"] = {"kind": "stroke_draw", "start_u": 0.24, "dur_u": 0.18}
-            elif is_warm_folder and idx_in_grp > 0 and el_m["center"][1] < badge_cy and m_area < 0.72 * container_area and (mw / mh) < 3.5:
-                # Cool blue or white paper peeking out of upper folder pocket
-                if (fc[2] > fc[0] + 0.12) or is_white_shape:
-                    meta[m_idx]["gesture"] = {"kind": "peek_y", "amp": 0.024, "freq": 2.0}
-            elif is_stroke_only and enclosing is not None:
-                meta[m_idx]["role"] = "side_badge_pulse"
-                meta[m_idx]["gesture"] = {"kind": "clipped_rise", "clip_from": enclosing, "freq": 2.0}
-            elif is_stroke_only:
-                meta[m_idx]["role"] = "side_badge_pulse"
-                meta[m_idx]["gesture"] = {"kind": "rise_loop", "amp": 0.025, "freq": 2.0}
-            elif enclosing is not None and has_contrasting_arrow_shape:
-                meta[m_idx]["role"] = "side_badge_pulse"
-                meta[m_idx]["gesture"] = {"kind": "clipped_rise", "clip_from": enclosing, "freq": 2.0}
+        _assign_badge_gestures(
+            elements, meta, group_members, container_bbox, container_area,
+            seam_tol=max(3.5, 0.008 * vb_w), allow_burst=allow_burst,
+        )
 
     seam_tol = max(3.5, 0.008 * vb_w)
     for i in range(n):
@@ -1348,6 +2004,10 @@ def _classify_ui_scene(
                     meta[m_idx]["delay"] = delay
                     if is_icon_part:
                         meta[m_idx]["gesture"] = {"kind": "pulse", "amp": 0.09, "freq": 2.0}
+                    elif m_idx in row_siblings:
+                        mb_r = elements[m_idx]["bbox"]
+                        if (mb_r[2] - mb_r[0]) >= max(1.0, mb_r[3] - mb_r[1]) * 2.5:
+                            meta[m_idx]["gesture"] = {"kind": "shimmer_bar", "freq": 2.0}
                 control_row_rank += 1
             else:
                 for m_idx in group_members:
@@ -1359,11 +2019,12 @@ def _classify_ui_scene(
     for card_rank, (root_idx, group_members, bi, card_area) in enumerate(interior_card_groups):
         ci = elements[root_idx]["center"]
         parent_grp = "main_window" if main_idx >= 0 else None
+        card_w = max(1.0, bi[2] - bi[0])
+        card_h = max(1.0, bi[3] - bi[1])
         if is_grid:
-            delay = min(0.36, 0.08 + card_rank * 0.028)
+            delay = min(0.28, 0.035 + card_rank * 0.022)
             grp_name = f"grid_card_{card_rank}"
             for idx_in_grp, m_idx in enumerate(group_members):
-                el_m = elements[m_idx]
                 meta[m_idx]["role"] = "grid_card"
                 meta[m_idx]["group"] = grp_name
                 meta[m_idx]["parent_group"] = parent_grp
@@ -1371,14 +2032,203 @@ def _classify_ui_scene(
                 meta[m_idx]["delay"] = delay
                 meta[m_idx]["hover_idx"] = card_rank
                 meta[m_idx]["shadow"] = (idx_in_grp == 0)
-                if idx_in_grp > 0:
-                    fc = el_m.get("fill_color", (0, 0, 0, 0))
-                    m_area = el_m.get("area", 0.0)
-                    is_warm_folder = fc[3] > 0.2 and fc[0] > 0.78 and fc[1] > 0.50 and fc[2] < 0.45
-                    if is_warm_folder and m_area >= 0.05 * card_area:
-                        meta[m_idx]["gesture"] = {"kind": "wiggle", "amp": 0.06, "phase": float(card_rank)}
-                    elif m_area >= 0.06 * card_area and el_m.get("bbox")[3] < bi[3] - 0.14 * (bi[3] - bi[1]):
-                        meta[m_idx]["gesture"] = {"kind": "pulse", "amp": 0.05}
+
+            inner_ids = group_members[1:]
+            handled_inner: set[int] = set()
+
+            # 4a. Nested horizontal progress track + overlapping fill bar rows (e.g. checklist progress card)
+            prog_rows: List[Tuple[int, int]] = []
+            for ii_pos, idx_a in enumerate(inner_ids):
+                if idx_a in handled_inner:
+                    continue
+                ba = elements[idx_a]["bbox"]
+                bwa, bha = max(1.0, ba[2] - ba[0]), max(1.0, ba[3] - ba[1])
+                if bwa >= 4.0 * bha and bwa >= 0.32 * card_w and bha <= 0.10 * card_h:
+                    for idx_b in inner_ids[ii_pos + 1:]:
+                        if idx_b in handled_inner:
+                            continue
+                        bb = elements[idx_b]["bbox"]
+                        bwb, bhb = max(1.0, bb[2] - bb[0]), max(1.0, bb[3] - bb[1])
+                        if (
+                            abs((bb[1] + bb[3]) * 0.5 - (ba[1] + ba[3]) * 0.5) <= max(4.0, bha * 0.45)
+                            and abs(bhb - bha) <= max(4.0, bha * 0.45)
+                            and bb[0] >= ba[0] - 4.0
+                            and bb[2] <= ba[2] + 4.0
+                            and bwb < bwa * 0.96
+                        ):
+                            prog_rows.append((idx_a, idx_b))
+                            handled_inner.add(idx_a)
+                            handled_inner.add(idx_b)
+                            break
+            if prog_rows:
+                prog_rows.sort(key=lambda pair: elements[pair[0]]["center"][1])
+                for r_idx, (_, fill_idx) in enumerate(prog_rows):
+                    su = round(0.14 + r_idx * 0.055, 3)
+                    meta[fill_idx]["gesture"] = {
+                        "kind": "clip_fill", "direction": "right",
+                        "min_frac": 0.10, "max_frac": 0.98,
+                        "start_u": su, "end_u": round(min(0.76, su + 0.36), 3), "hold_until": 0.88,
+                    }
+
+            # 4b. Nested vertical bottom-aligned bar charts inside card (>=3 bars)
+            bar_cands = []
+            for idx_b in inner_ids:
+                if idx_b in handled_inner:
+                    continue
+                bb = elements[idx_b]["bbox"]
+                bwb, bhb = max(1.0, bb[2] - bb[0]), max(1.0, bb[3] - bb[1])
+                if bhb >= 14.0 and bwb >= 6.0 and (bhb / bwb) >= 1.25 and elements[idx_b].get("area", 0.0) < 0.28 * card_area:
+                    bar_cands.append(idx_b)
+            if len(bar_cands) >= 3:
+                best_bars: List[int] = []
+                bot_tol = max(12.0, 0.035 * card_h)
+                for anchor in bar_cands:
+                    ay2 = elements[anchor]["bbox"][3]
+                    cluster_b = [b_i for b_i in bar_cands if abs(elements[b_i]["bbox"][3] - ay2) <= bot_tol]
+                    if len(cluster_b) > len(best_bars):
+                        best_bars = cluster_b
+                if len(best_bars) >= 3:
+                    best_bars.sort(key=lambda b_i: elements[b_i]["center"][0])
+                    for r_b, b_i in enumerate(best_bars):
+                        handled_inner.add(b_i)
+                        su = round(0.14 + r_b * 0.04, 3)
+                        meta[b_i]["gesture"] = {
+                            "kind": "clip_fill", "direction": "up",
+                            "min_frac": 0.06, "max_frac": 1.0,
+                            "start_u": su, "end_u": round(min(0.72, su + 0.30), 3), "hold_until": 0.88,
+                        }
+
+            # 4c. Area wave chart path inside card (single wide organic curve filling chart width)
+            if not prog_rows and len(inner_ids) <= 4:
+                for idx_w in inner_ids:
+                    if idx_w in handled_inner:
+                        continue
+                    el_w = elements[idx_w]
+                    bw_box = el_w["bbox"]
+                    m_w = max(1.0, bw_box[2] - bw_box[0])
+                    m_h = max(1.0, bw_box[3] - bw_box[1])
+                    if (
+                        el_w.get("type") == "path"
+                        and m_w >= 0.72 * card_w
+                        and m_h >= 0.25 * card_h
+                        and 0.20 * card_area <= el_w.get("area", 0.0) <= 0.80 * card_area
+                    ):
+                        meta[idx_w]["gesture"] = {
+                            "kind": "wave_reveal", "start_u": 0.14, "end_u": 0.54,
+                            "min_frac": 0.05, "max_frac": 1.0, "hold_until": 0.88,
+                        }
+                        handled_inner.add(idx_w)
+
+            # 4d. Orbital 6-node ring + inner stacked database cylinders inside large hero cards
+            ring_members: List[int] = []
+            if len(inner_ids) >= 8 and card_area >= 0.12 * vb_area * 0.25:
+                small_nodes = [
+                    idx_n for idx_n in inner_ids
+                    if idx_n not in handled_inner
+                    and elements[idx_n].get("type") in ("circle", "ellipse")
+                    and (elements[idx_n]["bbox"][2] - elements[idx_n]["bbox"][0]) <= 0.14 * card_w
+                    and 0.75 <= (elements[idx_n]["bbox"][2] - elements[idx_n]["bbox"][0]) / max(1.0, elements[idx_n]["bbox"][3] - elements[idx_n]["bbox"][1]) <= 1.35
+                ]
+                ring_center: Optional[List[float]] = None
+                ring_r = 0.0
+                ring_base_w = 0.0
+                for idx_r in inner_ids:
+                    if idx_r in handled_inner:
+                        continue
+                    br = elements[idx_r]["bbox"]
+                    rw, rh = max(1.0, br[2] - br[0]), max(1.0, br[3] - br[1])
+                    if (
+                        rw >= 0.40 * card_w
+                        and abs(rw - rh) <= max(14.0, 0.08 * rw)
+                        and elements[idx_r].get("stroke_color", (0, 0, 0, 0))[3] > 0.20
+                    ):
+                        ring_center = list(elements[idx_r]["center"])
+                        ring_r = (rw + rh) * 0.25
+                        ring_base_w = rw
+                        if elements[idx_r].get("fill_color", (0, 0, 0, 0))[3] < 0.15:
+                            ring_members.append(idx_r)
+                        break
+                if ring_center is None and len(small_nodes) >= 5:
+                    # Cluster symmetric perimeter nodes (e.g. 6 equidistant nodes around broken ring arcs)
+                    acx = sum(elements[ni]["center"][0] for ni in small_nodes) / len(small_nodes)
+                    acy = sum(elements[ni]["center"][1] for ni in small_nodes) / len(small_nodes)
+                    dists = [math.hypot(elements[ni]["center"][0] - acx, elements[ni]["center"][1] - acy) for ni in small_nodes]
+                    med_d = sorted(dists)[len(dists) // 2]
+                    peri_nodes = [ni for ni, dd in zip(small_nodes, dists) if med_d >= 0.18 * card_w and abs(dd - med_d) <= 0.16 * med_d]
+                    if len(peri_nodes) >= 5:
+                        ring_center = [acx, acy]
+                        ring_r = med_d
+                        ring_base_w = med_d * 2.0
+                        ring_members.extend(peri_nodes)
+                if ring_center is not None and ring_r > 10.0:
+                    # Gather all perimeter nodes & transparent stroke ring arcs on the orbital track
+                    for idx_o in inner_ids:
+                        if idx_o in handled_inner or idx_o in ring_members:
+                            continue
+                        eo = elements[idx_o]
+                        bo = eo["bbox"]
+                        ow, oh = max(1.0, bo[2] - bo[0]), max(1.0, bo[3] - bo[1])
+                        co = eo["center"]
+                        dist_c = math.hypot(co[0] - ring_center[0], co[1] - ring_center[1])
+                        is_peri_dot = eo.get("type") in ("circle", "ellipse") and ow <= 0.16 * card_w and 0.80 * ring_r <= dist_c <= 1.20 * ring_r
+                        is_arc_seg = eo.get("stroke_color", (0, 0, 0, 0))[3] > 0.20 and eo.get("fill_color", (0, 0, 0, 0))[3] < 0.15 and 0.70 * ring_r <= dist_c <= 1.22 * ring_r and ow < ring_base_w * 0.90
+                        if is_peri_dot or is_arc_seg:
+                            ring_members.append(idx_o)
+                    if len(ring_members) >= 4:
+                        ring_grp = f"orbital_ring_{card_rank}"
+                        for rm_i in ring_members:
+                            handled_inner.add(rm_i)
+                            meta[rm_i]["role"] = "orbital_ring"
+                            meta[rm_i]["group"] = ring_grp
+                            meta[rm_i]["parent_group"] = grp_name
+                            meta[rm_i]["pivot"] = list(ring_center)
+                            meta[rm_i]["delay"] = 0.0
+                            meta[rm_i]["shadow"] = False
+                            meta[rm_i]["hover_idx"] = -1
+                        # Pulse stacked DB cylinder slices & twinkle LED status dots inside the orbital ring
+                        core_r = 0
+                        led_r = 0
+                        for idx_c in inner_ids:
+                            if idx_c in handled_inner:
+                                continue
+                            cc = elements[idx_c]["center"]
+                            bc = elements[idx_c]["bbox"]
+                            cw_c = max(1.0, bc[2] - bc[0])
+                            fc_c = elements[idx_c].get("fill_color", (0, 0, 0, 0))
+                            if math.hypot(cc[0] - ring_center[0], cc[1] - ring_center[1]) < 0.65 * ring_r:
+                                if cw_c >= 0.35 * ring_r:
+                                    handled_inner.add(idx_c)
+                                    meta[idx_c]["gesture"] = {"kind": "pulse", "amp": 0.04, "freq": 1.5, "phase": round(core_r * 1.1, 2)}
+                                    core_r += 1
+                                elif cw_c <= 0.14 * ring_r and fc_c[3] > 0.3 and fc_c[1] >= 0.72 and fc_c[2] >= 0.72:
+                                    handled_inner.add(idx_c)
+                                    meta[idx_c]["gesture"] = {"kind": "twinkle", "amp": 0.35, "freq": 2.4, "phase": round(led_r * 0.85, 2)}
+                                    led_r += 1
+
+            # 4e. Standard card icons & thin horizontal shimmer bars (never overwrite charts/orbital elements!)
+            if prog_rows or len(bar_cands) >= 3 or len(ring_members) >= 4:
+                for m_idx in group_members:
+                    meta[m_idx]["hover_idx"] = -1
+
+            shimmer_count = 0
+            for idx_in_grp, m_idx in enumerate(group_members):
+                if idx_in_grp == 0 or m_idx in handled_inner or meta[m_idx].get("gesture"):
+                    continue
+                el_m = elements[m_idx]
+                fc = el_m.get("fill_color", (0, 0, 0, 0))
+                m_area = el_m.get("area", 0.0)
+                eb_m = el_m.get("bbox", [0.0, 0.0, 1.0, 1.0])
+                ew_m = max(1.0, eb_m[2] - eb_m[0])
+                eh_m = max(1.0, eb_m[3] - eb_m[1])
+                is_warm_folder = fc[3] > 0.2 and fc[0] > 0.78 and fc[1] > 0.50 and fc[2] < 0.45
+                is_thin_pill = ew_m >= eh_m * 3.8 and eh_m <= 0.08 * card_h and m_area < 0.08 * card_area
+                if is_warm_folder and m_area >= 0.05 * card_area:
+                    meta[m_idx]["gesture"] = {"kind": "wiggle", "amp": 0.06, "phase": float(card_rank)}
+                elif not prog_rows and len(bar_cands) < 3 and len(ring_members) < 4 and m_area >= 0.06 * card_area and eb_m[3] < bi[3] - 0.14 * card_h and (ew_m / eh_m) < 2.5:
+                    meta[m_idx]["gesture"] = {"kind": "pulse", "amp": 0.05}
+                elif is_thin_pill and (shimmer_count < 8 or eb_m[1] > bi[1] + 0.62 * card_h):
+                    meta[m_idx]["gesture"] = {"kind": "shimmer_bar", "freq": 1.6, "phase": round(float(card_rank) + shimmer_count * 0.45, 2)}
+                    shimmer_count += 1
         else:
             # Merge any overlapping two-tone shading/sub-elements overlapping this single screen emblem
             u_emb = list(bi)
@@ -1460,59 +2310,208 @@ def _build_default_choreography(parse_res: Dict[str, Any]) -> Dict[str, Any]:
 
     has_main_panel = any(m["role"] == "main_panel" for m in meta)
 
-    # Compact vector object enhancement (Rockets, Shields, Crowns, Logos without a UI window)
+    # Non-window SVGs: compact emblem (<=6 elements) vs smart multi-cluster / chart director
     if not has_main_panel and n > 0:
         cx_all = fit_vb[0] + fit_vb[2] * 0.5
         cy_all = fit_vb[1] + fit_vb[3] * 0.5
         fit_area = max(1.0, fit_vb[2] * fit_vb[3])
-        groups = []
-        hero_assigned = False
-        for i, el in enumerate(elements):
-            role_name = "detail"
-            delay = min(0.32, 0.03 + i * 0.04)
-            shadow = False
-            bob_y = 0.022
-            tilt_rot = 0.03
-            gestures: Dict[str, Dict[str, Any]] = {}
-            fc = el.get("fill_color", (0, 0, 0, 0))
-            el_cy = el.get("center", [cx_all, cy_all])[1]
-            is_warm_accent = fc[3] > 0.2 and fc[0] > 0.85 and fc[1] > 0.45 and fc[2] < 0.40
-            if not hero_assigned and el.get("area", 0.0) >= 0.14 * fit_area:
-                role_name = "hero"
-                delay = 0.0
-                shadow = True
-                hero_assigned = True
-            elif is_warm_accent and el_cy > cy_all + fit_vb[3] * 0.12:
-                gestures[str(i)] = {"kind": "pulse", "amp": 0.14, "freq": 5.0}
-            elif el.get("type") == "circle" and el.get("area", 0.0) < 0.04 * fit_area:
-                gestures[str(i)] = {"kind": "twinkle", "amp": 0.28, "freq": 3.0, "phase": float(i) * 1.1}
 
-            groups.append({
-                "name": f"part_{i}",
-                "role": role_name,
-                "parent_group": "part_0" if (i > 0 and hero_assigned) else None,
-                "elements": [i],
-                "pivot": [cx_all, cy_all] if role_name == "hero" else list(el.get("center", [cx_all, cy_all])),
-                "shadow": shadow,
-                "enter_delay": delay,
-                "enter_dur": 0.12,
-                "hover_idx": -1,
-                "bob_y": bob_y if role_name == "hero" else 0.0,
-                "levitate_y": 0.0,
-                "tilt_rot": tilt_rot if role_name == "hero" else 0.0,
-                "breath": 0.0,
-                "phase": float(i) * 0.7,
-                "hover_lift": 0.0,
-                "gestures": gestures,
-            })
+        if n > 6:
+            # Multi-object infographic, vertical bar chart, or multi-card grid without a browser frame
+            vb_area = max(1.0, vb_w * vb_h)
+            seam_tol = max(3.5, 0.008 * vb_w)
+            assigned_nw = [False] * n
+            nw_meta: List[Dict[str, Any]] = [
+                {
+                    "role": "detail",
+                    "group": f"item_{idx}",
+                    "parent_group": None,
+                    "pivot": list(el.get("center", [cx_all, cy_all])),
+                    "delay": 0.0,
+                    "phase": float(idx % 7) * 0.9,
+                    "hover_idx": -1,
+                    "gesture": None,
+                    "shadow": False,
+                    "grounded": False,
+                }
+                for idx, el in enumerate(elements)
+            ]
 
-        return {
-            "scene_summary": f"Compact {n}-layer vector emblem with staggered entrance and floating accents",
-            "background": {"top_rgb": list(bg_top), "bottom_rgb": list(bg_bot)},
-            "fit_viewBox": fit_vb,
-            "flow_links": [],
-            "groups": groups,
-        }
+            # Canvas bg & floor shadow / backdrop blob
+            if elements[0].get("type") == "rect" and elements[0].get("area", 0.0) >= 0.65 * vb_area:
+                assigned_nw[0] = True
+                nw_meta[0]["role"] = "canvas_bg"
+            for i in range(min(4, n)):
+                if assigned_nw[i]:
+                    continue
+                bi = elements[i].get("bbox", [0.0, 0.0, 1.0, 1.0])
+                bw, bh = max(1.0, bi[2] - bi[0]), max(1.0, bi[3] - bi[1])
+                area_i = elements[i].get("area", 0.0)
+                if elements[i].get("type") in ("ellipse", "circle", "path") and area_i >= 0.06 * vb_area and (bw / bh) >= 2.8 and elements[i]["center"][1] >= vb_min_y + 0.55 * vb_h:
+                    assigned_nw[i] = True
+                    nw_meta[i].update({"role": "ground_shadow", "group": "ground_shadow", "grounded": True, "pivot": list(elements[i]["center"])})
+                    break
+            for i in range(min(4, n)):
+                if not assigned_nw[i] and elements[i].get("area", 0.0) >= 0.30 * fit_area and elements[i].get("type") == "path":
+                    assigned_nw[i] = True
+                    nw_meta[i].update({"role": "blob", "group": "backdrop_blob", "pivot": list(elements[i]["center"])})
+                    break
+
+            # Detect baseline-aligned vertical bar-chart pillars (>= 3 tall bars)
+            bar_cands = []
+            for i in range(n):
+                if assigned_nw[i]:
+                    continue
+                bi = elements[i]["bbox"]
+                bw, bh = max(1.0, bi[2] - bi[0]), max(1.0, bi[3] - bi[1])
+                if 0.004 * fit_area <= elements[i].get("area", 0.0) <= 0.16 * fit_area and (bh / bw) >= 1.85 and bw <= 0.18 * fit_vb[2]:
+                    bar_cands.append(i)
+            best_bar_row: List[int] = []
+            for idx_b in bar_cands:
+                by2 = elements[idx_b]["bbox"][3]
+                row = [k for k in bar_cands if abs(elements[k]["bbox"][3] - by2) <= max(10.0, 0.03 * fit_vb[3])]
+                row.sort(key=lambda k: elements[k]["bbox"][0])
+                if len(row) > len(best_bar_row):
+                    best_bar_row = row
+            if len(best_bar_row) >= 3:
+                for bar_rank, b_idx in enumerate(best_bar_row):
+                    assigned_nw[b_idx] = True
+                    su = round(0.08 + bar_rank * 0.04, 3)
+                    eu = round(min(0.54, su + 0.30), 3)
+                    nw_meta[b_idx].update({
+                        "role": "progress_bar",
+                        "group": f"chart_bar_{bar_rank}",
+                        "grounded": True,
+                        "delay": round(0.03 + bar_rank * 0.03, 3),
+                        "gesture": {"kind": "clip_fill", "direction": "up", "min_frac": 0.08, "max_frac": 1.0, "start_u": su, "end_u": eu, "hold_until": 0.86},
+                    })
+
+            # Cluster remaining shapes into cohesive cards/emblems/badges
+            clusters: List[List[int]] = []
+            for i in range(n):
+                if assigned_nw[i]:
+                    continue
+                ai = elements[i].get("area", 0.0)
+                if elements[i].get("type") == "circle" and ai < 0.008 * fit_area:
+                    # Leave exterior bokeh circles for ambient_particles unless inside another shape
+                    continue
+                cluster = [i]
+                assigned_nw[i] = True
+                u_box = list(elements[i]["bbox"])
+                changed = True
+                while changed:
+                    changed = False
+                    for j in range(n):
+                        if assigned_nw[j]:
+                            continue
+                        aj = elements[j].get("area", 0.0)
+                        if elements[j].get("type") == "circle" and aj < 0.006 * fit_area and not _inside_bbox(elements[j]["center"], u_box, pad=-1.0):
+                            continue
+                        bj = elements[j]["bbox"]
+                        if _inside_bbox(elements[j]["center"], u_box, pad=2.0) or _boxes_touch_or_overlap(bj, u_box, seam_tol):
+                            cand = [min(u_box[0], bj[0]), min(u_box[1], bj[1]), max(u_box[2], bj[2]), max(u_box[3], bj[3])]
+                            fits_existing = (cand == u_box) or (_inside_bbox(elements[j]["center"], u_box, pad=0.0) and aj <= ai * 0.95)
+                            if fits_existing or ((cand[2] - cand[0]) <= 0.65 * fit_vb[2] and (cand[3] - cand[1]) <= 0.96 * fit_vb[3]):
+                                assigned_nw[j] = True
+                                cluster.append(j)
+                                u_box = cand
+                                changed = True
+                cluster.sort()
+                clusters.append(cluster)
+
+            # Remaining small bokeh dots -> ambient_particles
+            for i in range(n):
+                if not assigned_nw[i]:
+                    assigned_nw[i] = True
+                    nw_meta[i].update({"role": "ambient_dot", "group": "ambient_particles", "phase": float(i) * 1.15})
+
+            multi_clusters = [c for c in clusters if len(c) >= 2]
+            is_card_grid = len(multi_clusters) >= 3 and all((_union_bbox(elements, c)[0][2] - _union_bbox(elements, c)[0][0]) <= 0.42 * fit_vb[2] for c in multi_clusters)
+            hero_cluster_idx = -1
+            if not is_card_grid and multi_clusters:
+                hero_cluster_idx = max(range(len(clusters)), key=lambda idx_c: (_union_bbox(elements, clusters[idx_c])[0][2] - _union_bbox(elements, clusters[idx_c])[0][0]) * (_union_bbox(elements, clusters[idx_c])[0][3] - _union_bbox(elements, clusters[idx_c])[0][1]))
+
+            card_r = 0
+            badge_r = 0
+            for c_idx, cluster in enumerate(clusters):
+                u_box, u_piv = _union_bbox(elements, cluster)
+                u_area = max(1.0, (u_box[2] - u_box[0]) * (u_box[3] - u_box[1]))
+                if is_card_grid and len(cluster) >= 2:
+                    gname = f"grid_card_{card_r}"
+                    delay = min(0.36, 0.06 + card_r * 0.04)
+                    for pos_c, m_idx in enumerate(cluster):
+                        nw_meta[m_idx].update({
+                            "role": "grid_card", "group": gname, "pivot": u_piv,
+                            "delay": delay, "hover_idx": card_r, "shadow": (pos_c == 0),
+                        })
+                    _assign_badge_gestures(elements, nw_meta, cluster, u_box, u_area, seam_tol=seam_tol, allow_burst=False)
+                    card_r += 1
+                elif c_idx == hero_cluster_idx:
+                    for m_idx in cluster:
+                        nw_meta[m_idx].update({"role": "screen_emblem", "group": "hero_cluster", "pivot": u_piv, "delay": 0.0, "shadow": True})
+                    _assign_badge_gestures(elements, nw_meta, cluster, u_box, u_area, seam_tol=seam_tol, allow_burst=False)
+                elif len(cluster) >= 2:
+                    gname = f"side_badge_{badge_r}"
+                    delay = 0.10 + badge_r * 0.05
+                    for pos_c, m_idx in enumerate(cluster):
+                        nw_meta[m_idx].update({"role": "side_badge", "group": gname, "pivot": u_piv, "delay": delay, "phase": 0.4 + badge_r * 1.5, "shadow": (pos_c == 0)})
+                    _assign_badge_gestures(elements, nw_meta, cluster, u_box, u_area, seam_tol=seam_tol, allow_burst=True)
+                    badge_r += 1
+                else:
+                    m_idx = cluster[0]
+                    nw_meta[m_idx].update({"role": "item", "group": f"item_{c_idx}", "pivot": u_piv, "delay": min(0.36, 0.05 + c_idx * 0.025)})
+
+            meta = nw_meta
+        else:
+            groups = []
+            hero_assigned = False
+            for i, el in enumerate(elements):
+                role_name = "detail"
+                delay = min(0.32, 0.03 + i * 0.04)
+                shadow = False
+                bob_y = 0.022
+                tilt_rot = 0.03
+                gestures: Dict[str, Dict[str, Any]] = {}
+                fc = el.get("fill_color", (0, 0, 0, 0))
+                el_cy = el.get("center", [cx_all, cy_all])[1]
+                is_warm_accent = fc[3] > 0.2 and fc[0] > 0.85 and fc[1] > 0.45 and fc[2] < 0.40
+                if not hero_assigned and el.get("area", 0.0) >= 0.14 * fit_area:
+                    role_name = "hero"
+                    delay = 0.0
+                    shadow = True
+                    hero_assigned = True
+                elif is_warm_accent and el_cy > cy_all + fit_vb[3] * 0.12:
+                    gestures[str(i)] = {"kind": "pulse", "amp": 0.14, "freq": 5.0}
+                elif el.get("type") == "circle" and el.get("area", 0.0) < 0.04 * fit_area:
+                    gestures[str(i)] = {"kind": "twinkle", "amp": 0.28, "freq": 3.0, "phase": float(i) * 1.1}
+
+                groups.append({
+                    "name": f"part_{i}",
+                    "role": role_name,
+                    "parent_group": "part_0" if (i > 0 and hero_assigned) else None,
+                    "elements": [i],
+                    "pivot": [cx_all, cy_all] if role_name == "hero" else list(el.get("center", [cx_all, cy_all])),
+                    "shadow": shadow,
+                    "enter_delay": delay,
+                    "enter_dur": 0.12,
+                    "hover_idx": -1,
+                    "bob_y": bob_y if role_name == "hero" else 0.0,
+                    "levitate_y": 0.0,
+                    "tilt_rot": tilt_rot if role_name == "hero" else 0.0,
+                    "breath": 0.0,
+                    "halo_ripple": (role_name == "hero"),
+                    "phase": float(i) * 0.7,
+                    "hover_lift": 0.0,
+                    "gestures": gestures,
+                })
+
+            return {
+                "scene_summary": f"Compact {n}-layer vector emblem with staggered entrance and floating accents",
+                "background": {"top_rgb": list(bg_top), "bottom_rgb": list(bg_bot)},
+                "fit_viewBox": fit_vb,
+                "flow_links": [],
+                "groups": groups,
+            }
 
     # Build grouped UI choreography plan preserving SVG painter order
     groups_map: Dict[str, Dict[str, Any]] = {}
@@ -1538,29 +2537,35 @@ def _build_default_choreography(parse_res: Dict[str, Any]) -> Dict[str, Any]:
                 "search_icon": "control_row",
                 "progress_bar": "progress_row",
                 "screen_emblem": "emblem",
+                "mascot": "emblem",
+                "orbital_ring": "emblem",
                 "side_badge": "floating_badge",
                 "side_badge_pulse": "floating_badge",
                 "grid_card": "card",
             }.get(role, "detail")
 
             is_grounded = bool(m.get("grounded", False))
+            is_mascot = (role == "mascot")
+            is_orbital = (role == "orbital_ring")
             groups_map[gname] = {
                 "name": gname,
                 "role": comp_role,
                 "parent_group": m["parent_group"],
                 "elements": [],
                 "pivot": list(m["pivot"]),
-                "shadow": bool(m["shadow"]) and not is_grounded,
+                "shadow": bool(m["shadow"]) and not is_grounded and not is_mascot and not is_orbital,
                 "grounded": is_grounded,
                 "enter_delay": round(float(m["delay"]), 3),
                 "enter_dur": 0.09 if comp_role in ("container", "chassis", "header", "control_row", "shadow_base") else 0.125,
                 "hover_idx": int(m["hover_idx"]),
-                "bob_y": (0.002 if is_grounded else 0.008) if comp_role == "container" else 0.0,
+                "bob_y": 0.014 if is_mascot else ((0.002 if is_grounded else 0.008) if comp_role == "container" else 0.0),
                 "levitate_y": 0.028 if comp_role == "floating_badge" else 0.0,
-                "tilt_rot": (0.042 if (int(gname.split("_")[-1]) % 2 == 0) else -0.042) if (comp_role == "floating_badge" and gname.split("_")[-1].isdigit()) else 0.0,
-                "breath": 0.025 if comp_role in ("backdrop", "emblem") else 0.0,
+                "tilt_rot": (0.010 if is_mascot else ((0.042 if (int(gname.split("_")[-1]) % 2 == 0) else -0.042) if (comp_role == "floating_badge" and gname.split("_")[-1].isdigit()) else 0.0)),
+                "spin_cycles": 1.0 if is_orbital else 0.0,
+                "breath": 0.012 if is_mascot else (0.0 if is_orbital else (0.025 if comp_role in ("backdrop", "emblem") else 0.0)),
+                "halo_ripple": (comp_role == "emblem" and not is_mascot and not is_orbital),
                 "phase": round(float(m["phase"]), 3),
-                "hover_lift": -0.026 if comp_role == "card" else 0.0,
+                "hover_lift": -0.026 if (comp_role == "card" and int(m["hover_idx"]) >= 0) else 0.0,
                 "gestures": {},
             }
 
@@ -1574,8 +2579,17 @@ def _build_default_choreography(parse_res: Dict[str, Any]) -> Dict[str, Any]:
             grp["gestures"][str(i)] = m["gesture"]
 
     ordered_groups = [groups_map[gn] for gn in group_order]
+    # Guarantee parent window container / chassis paint before split header bars even when header appears earlier in XML
+    if "main_window" in groups_map and "window_header" in groups_map:
+        idx_mw = next((k for k, gg in enumerate(ordered_groups) if gg["name"] == "main_window"), -1)
+        idx_hdr = next((k for k, gg in enumerate(ordered_groups) if gg["name"] == "window_header"), -1)
+        if 0 <= idx_hdr < idx_mw:
+            hdr_grp = ordered_groups.pop(idx_hdr)
+            idx_mw = next((k for k, gg in enumerate(ordered_groups) if gg["name"] == "main_window"), -1)
+            ordered_groups.insert(idx_mw + 1, hdr_grp)
+
     badges = [g for g in ordered_groups if g["role"] == "floating_badge"]
-    emblems = [g for g in ordered_groups if g["role"] == "emblem"]
+    emblems = [g for g in ordered_groups if g["role"] == "emblem" and not g["name"].startswith(("mascot_", "orbital_"))]
     default_links: List[Dict[str, Any]] = []
     if badges and emblems:
         default_links.append({"from": badges[0]["name"], "to": emblems[0]["name"], "rgb": [0.23, 0.51, 0.96]})
@@ -1742,8 +2756,8 @@ def _render_component_sight_images(
     return clean_bytes, buf.getvalue()
 
 
-def _draw_cairo_element_direct(cr: cairo.Context, el: Dict[str, Any]) -> None:
-    """Execute parsed vector path calls directly onto a PyCairo context."""
+def _trace_cairo_calls_direct(cr: cairo.Context, el: Dict[str, Any]) -> None:
+    """Trace parsed vector path calls directly onto a PyCairo context."""
     cr.new_sub_path()
     for cmd, args in el.get("calls", []):
         if cmd == "move_to":
@@ -1757,11 +2771,27 @@ def _draw_cairo_element_direct(cr: cairo.Context, el: Dict[str, Any]) -> None:
         elif cmd == "close_path":
             cr.close_path()
 
+
+def _draw_cairo_element_direct(cr: cairo.Context, el: Dict[str, Any]) -> None:
+    """Execute parsed vector path calls directly onto a PyCairo context."""
+    _trace_cairo_calls_direct(cr, el)
+
     fc = el.get("fill_color", (1.0, 1.0, 1.0, 1.0))
+    fg = el.get("fill_gradient")
     sc = el.get("stroke_color", (0.0, 0.0, 0.0, 0.0))
     sw = max(1.0, float(el.get("stroke_width", 1.5)))
     if fc[3] > 0.005:
-        cr.set_source_rgba(fc[0], fc[1], fc[2], fc[3])
+        if fg and fg.get("stops"):
+            coords = fg["coords"]
+            if fg["kind"] == "linear":
+                pat = cairo.LinearGradient(coords[0], coords[1], coords[2], coords[3])
+            else:
+                pat = cairo.RadialGradient(coords[0], coords[1], 0.0, coords[0], coords[1], max(1.0, coords[2]))
+            for off, sr, sg, sb, sa in fg["stops"]:
+                pat.add_color_stop_rgba(off, sr, sg, sb, sa)
+            cr.set_source(pat)
+        else:
+            cr.set_source_rgba(fc[0], fc[1], fc[2], fc[3])
         cr.fill_preserve()
     if sc[3] > 0.005:
         cr.set_line_width(sw)
@@ -1770,6 +2800,223 @@ def _draw_cairo_element_direct(cr: cairo.Context, el: Dict[str, Any]) -> None:
         cr.set_source_rgba(sc[0], sc[1], sc[2], sc[3])
         cr.stroke_preserve()
     cr.new_path()
+
+
+def _render_surface_sprite_dict(
+    elements: List[Dict[str, Any]],
+    elem_indices: List[int],
+    draw_fn: Any,
+    pad: float = 6.0,
+    max_dim: int = 440,
+) -> Optional[Dict[str, Any]]:
+    """Rasterize one or more SVG elements onto a padded transparent PyCairo PNG sprite."""
+    if not elem_indices:
+        return None
+    ub, _ = _union_bbox(elements, elem_indices)
+    max_sw = max(
+        (
+            float(elements[i].get("stroke_width", 1.5))
+            for i in elem_indices
+            if elements[i].get("stroke_color", (0, 0, 0, 0))[3] > 0.005
+        ),
+        default=0.0,
+    )
+    eff_pad = max(pad, max_sw * 1.5)
+    sx = float(ub[0]) - eff_pad
+    sy = float(ub[1]) - eff_pad
+    sw = max(2.0, (float(ub[2]) - float(ub[0])) + 2.0 * eff_pad)
+    sh = max(2.0, (float(ub[3]) - float(ub[1])) + 2.0 * eff_pad)
+    cap_scale = 6.0 if max(sw, sh) < 128.0 else 4.0
+    sc = min(max_dim / max(sw, sh), cap_scale)
+    px_w = max(2, int(round(sw * sc)))
+    px_h = max(2, int(round(sh * sc)))
+
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, px_w, px_h)
+    cr = cairo.Context(surf)
+    cr.scale(px_w / sw, px_h / sh)
+    cr.translate(-sx, -sy)
+    for ei in elem_indices:
+        draw_fn(cr, elements[ei])
+
+    buf = io.BytesIO()
+    surf.write_to_png(buf)
+    return {
+        "png_b64": base64.b64encode(buf.getvalue()).decode("ascii"),
+        "sx": round(sx, 3),
+        "sy": round(sy, 3),
+        "sw": round(sw, 3),
+        "sh": round(sh, 3),
+        "px_w": px_w,
+        "px_h": px_h,
+    }
+
+
+def _render_group_thumb_b64(elements: List[Dict[str, Any]], elem_indices: List[int], size: int = 56) -> str:
+    """Render a crisp 56x56 square transparent thumbnail PNG for Layer Panel previews."""
+    if not elem_indices:
+        return ""
+    ub, _ = _union_bbox(elements, elem_indices)
+    bw = max(2.0, float(ub[2]) - float(ub[0]))
+    bh = max(2.0, float(ub[3]) - float(ub[1]))
+    sc = (size - 8.0) / max(bw, bh)
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, size, size)
+    cr = cairo.Context(surf)
+    cr.translate(size * 0.5, size * 0.5)
+    cr.scale(sc, sc)
+    cr.translate(-(float(ub[0]) + bw * 0.5), -(float(ub[1]) + bh * 0.5))
+    for ei in elem_indices:
+        _draw_cairo_element_direct(cr, elements[ei])
+    buf = io.BytesIO()
+    surf.write_to_png(buf)
+    return base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def _build_stage_bundle(parse_res: Dict[str, Any], plan: Dict[str, Any]) -> Dict[str, Any]:
+    """Build lightweight pre-rendered PyCairo sprites + metadata for the 60 FPS Live Canvas Stage."""
+    elements = parse_res.get("elements", [])
+    fit_vb = plan.get("fit_viewBox") or parse_res.get("fit_viewBox") or parse_res.get("viewBox", [0.0, 0.0, 800.0, 450.0])
+    fh = max(1.0, float(fit_vb[3]))
+    groups = plan.get("groups", [])
+    max_dim = 440 if len(groups) <= 22 else 300
+
+    sprites: Dict[str, Dict[str, Any]] = {}
+    group_meta: Dict[str, Dict[str, Any]] = {}
+    group_order: List[str] = []
+
+    def _draw_mask(cr: cairo.Context, el: Dict[str, Any]) -> None:
+        _trace_cairo_calls_direct(cr, el)
+        cr.set_source_rgba(1.0, 1.0, 1.0, 1.0)
+        cr.fill()
+
+    def _draw_burst_stroke(cr: cairo.Context, el: Dict[str, Any]) -> None:
+        fc = el.get("fill_color", (0.2, 0.5, 0.95, 1.0))
+        _trace_cairo_calls_direct(cr, el)
+        cr.set_source_rgba(float(fc[0]), float(fc[1]), float(fc[2]), 1.0)
+        cr.set_line_width(max(1.5, fh * 0.008))
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.set_line_join(cairo.LINE_CAP_ROUND)
+        cr.stroke()
+
+    for gidx, g in enumerate(groups):
+        gname = str(g.get("name") or "")
+        role = str(g.get("role") or "detail")
+        group_order.append(gname)
+        elems = [int(e) for e in g.get("elements", []) if 0 <= int(e) < len(elements)]
+        if not elems:
+            group_meta[gname] = {
+                "bbox": [0.0, 0.0, 1.0, 1.0],
+                "pivot": list(g.get("pivot") or [0.0, 0.0]),
+                "thumb_b64": "",
+                "halo_bbox": [0.0, 0.0, 1.0, 1.0],
+                "halo_rgb": [0.23, 0.51, 0.96],
+                "draw_slots": [],
+            }
+            continue
+
+        ub, _ = _union_bbox(elements, elems)
+        first_el = elements[elems[0]]
+        first_fc = first_el.get("fill_color", (0.23, 0.51, 0.96, 1.0))
+        gestures = g.get("gestures") or {}
+        draw_slots: List[Dict[str, Any]] = []
+
+        if role == "particles":
+            for p_pos, ei in enumerate(elems):
+                sid = f"p_{ei}"
+                if sid not in sprites:
+                    sp = _render_surface_sprite_dict(elements, [ei], _draw_cairo_element_direct, pad=4.0, max_dim=160)
+                    if sp:
+                        sprites[sid] = sp
+                if sid in sprites:
+                    draw_slots.append({
+                        "kind": "particle",
+                        "elem_i": ei,
+                        "p_idx": p_pos,
+                        "sprite_id": sid,
+                        "bbox": [round(float(v), 2) for v in elements[ei]["bbox"]],
+                    })
+        else:
+            static_run: List[int] = []
+            slot_seq = 0
+
+            def _flush_static() -> None:
+                nonlocal static_run, slot_seq
+                if not static_run:
+                    return
+                sid = f"s_{gidx}_{slot_seq}"
+                slot_seq += 1
+                sp = _render_surface_sprite_dict(elements, static_run, _draw_cairo_element_direct, pad=6.0, max_dim=max_dim)
+                if sp:
+                    sprites[sid] = sp
+                    draw_slots.append({
+                        "kind": "static",
+                        "sprite_id": sid,
+                        "is_shadow_caster": False,
+                    })
+                static_run = []
+
+            for pos_in_grp, ei in enumerate(elems):
+                is_anim = str(ei) in gestures
+                is_shadow_first = (pos_in_grp == 0) and (bool(g.get("shadow")) or role == "card")
+                if is_anim or is_shadow_first:
+                    _flush_static()
+                    sid = f"e_{ei}"
+                    if sid not in sprites:
+                        sp = _render_surface_sprite_dict(elements, [ei], _draw_cairo_element_direct, pad=6.0, max_dim=max_dim)
+                        if sp:
+                            sprites[sid] = sp
+                    if sid in sprites:
+                        el = elements[ei]
+                        fc_i = el.get("fill_color", (1.0, 1.0, 1.0, 1.0))
+                        slot_entry: Dict[str, Any] = {
+                            "kind": "elem" if is_anim else "static",
+                            "elem_i": ei,
+                            "sprite_id": sid,
+                            "is_shadow_caster": bool(pos_in_grp == 0 and float(fc_i[3]) > 0.005),
+                            "bbox": [round(float(v), 2) for v in el["bbox"]],
+                            "center": [round(float(v), 2) for v in el["center"]],
+                            "rgb": [round(float(fc_i[0]), 3), round(float(fc_i[1]), 3), round(float(fc_i[2]), 3)],
+                        }
+                        if is_anim:
+                            gs = gestures[str(ei)]
+                            if gs.get("kind") == "clipped_rise" and gs.get("clip_from") is not None:
+                                cf = int(gs["clip_from"])
+                                if 0 <= cf < len(elements):
+                                    cid = f"clip_{cf}"
+                                    if cid not in sprites:
+                                        csp = _render_surface_sprite_dict(elements, [cf], _draw_mask, pad=6.0, max_dim=max_dim)
+                                        if csp:
+                                            sprites[cid] = csp
+                                    if cid in sprites:
+                                        slot_entry["clip_sprite_id"] = cid
+                                        slot_entry["clip_bbox"] = [round(float(v), 2) for v in elements[cf]["bbox"]]
+                            elif gs.get("kind") == "burst_ring":
+                                bid = f"burst_{ei}"
+                                if bid not in sprites:
+                                    bsp = _render_surface_sprite_dict(elements, [ei], _draw_burst_stroke, pad=8.0, max_dim=max_dim)
+                                    if bsp:
+                                        sprites[bid] = bsp
+                                if bid in sprites:
+                                    slot_entry["burst_sprite_id"] = bid
+                        draw_slots.append(slot_entry)
+                else:
+                    static_run.append(ei)
+            _flush_static()
+
+        group_meta[gname] = {
+            "bbox": [round(float(v), 2) for v in ub],
+            "pivot": [round(float(v), 2) for v in (g.get("pivot") or [0.0, 0.0])],
+            "thumb_b64": _render_group_thumb_b64(elements, elems, size=56),
+            "halo_bbox": [round(float(v), 2) for v in first_el["bbox"]],
+            "halo_rgb": [round(float(first_fc[0]), 3), round(float(first_fc[1]), 3), round(float(first_fc[2]), 3)],
+            "draw_slots": draw_slots,
+        }
+
+    return {
+        "fit_viewBox": [round(float(v), 3) for v in fit_vb],
+        "group_order": group_order,
+        "groups": group_meta,
+        "sprites": sprites,
+    }
 
 
 def _render_svg_sight_images(
@@ -1989,7 +3236,7 @@ def _sanitize_choreography_plan(
     }
     valid_gestures = {
         "wiggle", "pulse", "rise_loop", "clipped_rise", "peek_y",
-        "clip_fill", "stroke_draw", "burst_ring", "twinkle", "spin", "pop_dot",
+        "clip_fill", "wave_reveal", "shimmer_bar", "stroke_draw", "burst_ring", "twinkle", "spin", "pop_dot",
     }
 
     def _clamp(val: Any, lo: float, hi: float, default: float) -> float:
@@ -2008,8 +3255,10 @@ def _sanitize_choreography_plan(
         eh = max(1.0, eb[3] - eb[1])
         if kind == "clip_fill":
             if direction == "up":
-                return (eh / ew) >= 2.2 and eh >= 18.0
+                return (eh / ew) >= 1.25 and eh >= 12.0
             return (ew / eh) >= 3.2 and ew >= 18.0
+        if kind == "wave_reveal":
+            return ew >= 18.0
         if kind == "peek_y":
             if pos_in_grp == 0:
                 return False
@@ -2132,6 +3381,8 @@ def _sanitize_choreography_plan(
             "levitate_y": lev_y,
             "tilt_rot": tilt_rot,
             "breath": _clamp(rg.get("breath", 0.0), 0.0, 0.10, 0.0),
+            "spin_cycles": _clamp(rg.get("spin_cycles", 0.0), -4.0, 4.0, 0.0),
+            "halo_ripple": bool(rg.get("halo_ripple", False)) and not name.startswith(("mascot_", "orbital_")),
             "phase": _clamp(rg.get("phase", 0.0), -6.28, 6.28, 0.0),
             "hover_lift": _clamp(rg.get("hover_lift", 0.0), -0.06, 0.06, 0.0),
             "gestures": gestures,
@@ -2189,11 +3440,50 @@ def _sanitize_choreography_plan(
     return clean
 
 
+def _fclamp(val: Any, lo: float, hi: float, fallback: float) -> float:
+    """Safely parse and clamp a float value to [lo, hi], returning fallback on NaN/Inf/error."""
+    try:
+        v = float(val)
+        return fallback if (math.isnan(v) or math.isinf(v)) else max(lo, min(hi, v))
+    except Exception:
+        return fallback
+
+
+def _apply_card_wave_order(plan: Dict[str, Any], wave_order: Optional[str]) -> None:
+    """Reorder card hover wave indices cleanly or disable wave lift without affecting window/badge layers."""
+    order = str(wave_order or "").strip().lower()
+    if order not in ("off", "left_to_right", "right_to_left", "center_out", "simultaneous"):
+        return
+    plan["card_wave_order"] = order
+    card_groups = [g for g in plan.get("groups", []) if g.get("role") == "card"]
+    if not card_groups:
+        return
+    if order == "off":
+        for cg in card_groups:
+            cg["hover_lift"] = 0.0
+        return
+    if order == "simultaneous":
+        for cg in card_groups:
+            cg["hover_idx"] = 0
+        return
+    if order == "right_to_left":
+        card_groups.sort(key=lambda g: (-round(float(g["pivot"][1]) / 60.0), -float(g["pivot"][0])))
+    elif order == "center_out":
+        avg_x = sum(float(g["pivot"][0]) for g in card_groups) / len(card_groups)
+        avg_y = sum(float(g["pivot"][1]) for g in card_groups) / len(card_groups)
+        card_groups.sort(key=lambda g: math.hypot(float(g["pivot"][0]) - avg_x, float(g["pivot"][1]) - avg_y))
+    else:
+        card_groups.sort(key=lambda g: (round(float(g["pivot"][1]) / 60.0), float(g["pivot"][0])))
+    for r_i, cg in enumerate(card_groups):
+        cg["hover_idx"] = r_i
+
+
 def _apply_component_ai_directives(
     default_plan: Dict[str, Any],
     components: List[Dict[str, Any]],
     ai_json: Any,
     parse_res: Dict[str, Any],
+    allow_empty_links: bool = False,
 ) -> Dict[str, Any]:
     """
     Apply high-level Vision AI component directives (#C0..#Ck) on top of pre-rigged structural components.
@@ -2218,15 +3508,27 @@ def _apply_component_ai_directives(
         if ai_bg.get("bottom_hex") or ai_bg.get("bottom_rgb"):
             plan["background"]["bottom_rgb"] = list(_hex_to_rgb01(ai_bg.get("bottom_hex") or ai_bg.get("bottom_rgb"), tuple(plan["background"]["bottom_rgb"])))
 
-    cid_to_name = {c["id"]: c["name"] for c in components}
-    name_to_grp = {g["name"]: g for g in plan["groups"]}
-
     def _fclamp(val: Any, lo: float, hi: float, fallback: float) -> float:
         try:
             v = float(val)
             return fallback if (math.isnan(v) or math.isinf(v)) else max(lo, min(hi, v))
         except Exception:
             return fallback
+
+    cam_raw = ai_json.get("camera_motion")
+    if isinstance(cam_raw, dict):
+        plan["camera_motion"] = {
+            "zoom_amp": round(_fclamp(cam_raw.get("zoom_amp", 0.0), 0.0, 0.12, 0.0), 4),
+            "pan_x": round(_fclamp(cam_raw.get("pan_x", 0.0), -0.06, 0.06, 0.0), 4),
+            "pan_y": round(_fclamp(cam_raw.get("pan_y", 0.0), -0.06, 0.06, 0.0), 4),
+        }
+
+    wave_order = str(ai_json.get("card_wave_order") or "").strip().lower()
+    if wave_order in ("left_to_right", "right_to_left", "center_out", "simultaneous"):
+        _apply_card_wave_order(plan, wave_order)
+
+    cid_to_name = {c["id"]: c["name"] for c in components}
+    name_to_grp = {g["name"]: g for g in plan["groups"]}
 
     overrides = ai_json.get("component_overrides")
     if isinstance(overrides, dict):
@@ -2246,30 +3548,58 @@ def _apply_component_ai_directives(
                     grp["shadow"] = False
                     grp["bob_y"] = min(0.003, abs(grp.get("bob_y", 0.0)))
                     grp["tilt_rot"] = 0.0
+                    grp["sway_x"] = 0.0
 
-            if "enter_delay" in spec and role not in ("container", "chassis", "header", "backdrop", "shadow_base"):
-                grp["enter_delay"] = round(_fclamp(spec["enter_delay"], 0.0, 0.45, grp["enter_delay"]), 3)
-            if "enter_dur" in spec and role not in ("container", "chassis", "header", "backdrop", "shadow_base"):
-                grp["enter_dur"] = round(_fclamp(spec["enter_dur"], 0.07, 0.24, grp["enter_dur"]), 3)
-            if "shadow" in spec and not grp["grounded"]:
+            if "enter_delay" in spec and role not in ("container", "chassis", "header", "backdrop", "shadow_base") and not grp["name"].startswith("orbital_"):
+                max_delay = 0.05 if grp["name"].startswith("mascot_") else (0.14 if role in ("emblem", "hero") else 0.24)
+                grp["enter_delay"] = round(_fclamp(spec["enter_delay"], 0.0, max_delay, grp["enter_delay"]), 3)
+            if "enter_dur" in spec and role not in ("container", "chassis", "header", "backdrop", "shadow_base") and not grp["name"].startswith("orbital_"):
+                max_dur = 0.14 if grp["name"].startswith("mascot_") else 0.28
+                grp["enter_dur"] = round(_fclamp(spec["enter_dur"], 0.06, max_dur, grp["enter_dur"]), 3)
+            if "enter_from" in spec and role not in ("backdrop", "shadow_base", "chassis", "header") and not grp["name"].startswith("orbital_"):
+                ef = str(spec["enter_from"]).strip().lower()
+                if ef in ("zoom", "left", "right", "top", "bottom"):
+                    grp["enter_from"] = ef
+            if "shadow" in spec and not grp["grounded"] and not grp["name"].startswith(("mascot_", "orbital_")):
                 grp["shadow"] = bool(spec["shadow"])
-            if "levitate_y" in spec and not grp["grounded"] and role in ("floating_badge", "detail", "emblem"):
+            if "levitate_y" in spec and not grp["grounded"] and role in ("floating_badge", "detail", "emblem", "card") and not grp["name"].startswith(("mascot_", "orbital_")):
                 grp["levitate_y"] = _fclamp(spec["levitate_y"], -0.05, 0.05, grp["levitate_y"])
-            if "tilt_rot" in spec and not grp["grounded"]:
-                grp["tilt_rot"] = _fclamp(spec["tilt_rot"], -0.15, 0.15, grp["tilt_rot"])
+            if "sway_x" in spec and not grp["grounded"] and role not in ("backdrop", "shadow_base", "chassis", "header") and not grp["name"].startswith("orbital_"):
+                grp["sway_x"] = round(_fclamp(spec["sway_x"], -0.06, 0.06, grp.get("sway_x", 0.0)), 4)
+            if "tilt_rot" in spec and not grp["grounded"] and not grp["name"].startswith("orbital_"):
+                grp["tilt_rot"] = _fclamp(spec["tilt_rot"], -0.025 if grp["name"].startswith("mascot_") else -0.15, 0.025 if grp["name"].startswith("mascot_") else 0.15, grp["tilt_rot"])
+            if "spin_cycles" in spec and not grp["grounded"] and role in ("floating_badge", "emblem", "detail", "card") and not grp["name"].startswith("mascot_"):
+                sc_val = _fclamp(spec["spin_cycles"], -3.0, 3.0, grp.get("spin_cycles", 0.0))
+                grp["spin_cycles"] = float(round(sc_val)) if abs(sc_val) >= 0.4 else 0.0
+            if "breath" in spec and not grp["grounded"] and not grp["name"].startswith("orbital_"):
+                grp["breath"] = round(_fclamp(spec["breath"], 0.0, 0.10, grp.get("breath", 0.0)), 4)
             if "hover_lift" in spec and role == "card":
-                grp["hover_lift"] = _fclamp(spec["hover_lift"], -0.05, -0.01, grp["hover_lift"])
-            if "bob_y" in spec and not grp["grounded"]:
+                grp["hover_lift"] = _fclamp(spec["hover_lift"], -0.055, -0.005, grp["hover_lift"])
+            if "bob_y" in spec and not grp["grounded"] and not grp["name"].startswith("orbital_"):
                 grp["bob_y"] = _fclamp(spec["bob_y"], -0.04, 0.04, grp["bob_y"])
+            if "halo_ripple" in spec and role in ("emblem", "hero") and not grp["name"].startswith(("mascot_", "orbital_")):
+                grp["halo_ripple"] = bool(spec["halo_ripple"])
 
-            # Optional start/end timing tuning for progress bars / checkmarks / arrows
+            gmode = str(spec.get("gesture_mode") or "").strip().lower()
+            if gmode in ("wiggle", "pulse", "twinkle", "rise_loop", "none"):
+                for k_str, gspec in list((grp.get("gestures") or {}).items()):
+                    if gspec.get("kind") in ("wiggle", "pulse", "twinkle", "rise_loop"):
+                        if gmode == "none":
+                            del grp["gestures"][k_str]
+                        else:
+                            gspec["kind"] = gmode
+
+            # Optional timing, speed & softness tuning on inner bars/icons/checkmarks/arrows
             for k_str, gspec in (grp.get("gestures") or {}).items():
-                if "start_u" in spec and gspec.get("kind") in ("clip_fill", "stroke_draw", "burst_ring"):
+                kind = gspec.get("kind")
+                if "start_u" in spec and kind in ("clip_fill", "stroke_draw", "burst_ring", "wave_reveal"):
                     gspec["start_u"] = _fclamp(spec["start_u"], 0.05, 0.55, gspec.get("start_u", 0.14))
-                if "end_u" in spec and gspec.get("kind") == "clip_fill":
-                    gspec["end_u"] = _fclamp(spec["end_u"], 0.50, 0.90, gspec.get("end_u", 0.84))
-                if "freq" in spec and gspec.get("kind") in ("clipped_rise", "rise_loop", "peek_y", "pulse"):
-                    gspec["freq"] = _fclamp(spec["freq"], 1.0, 4.0, gspec.get("freq", 2.0))
+                if "end_u" in spec and kind in ("clip_fill", "wave_reveal"):
+                    gspec["end_u"] = _fclamp(spec["end_u"], 0.40, 0.90, gspec.get("end_u", 0.84))
+                if "freq" in spec and kind in ("clipped_rise", "rise_loop", "peek_y", "pulse", "shimmer_bar", "wiggle", "twinkle"):
+                    gspec["freq"] = round(_fclamp(spec["freq"], 0.5, 4.0, gspec.get("freq", 2.0)), 3)
+                if "amp" in spec and kind in ("wiggle", "pulse", "twinkle", "rise_loop", "peek_y"):
+                    gspec["amp"] = round(_fclamp(spec["amp"], 0.01, 0.16, gspec.get("amp", 0.06)), 4)
 
     raw_links = ai_json.get("flow_links")
     plan["flow_links"] = []
@@ -2281,39 +3611,146 @@ def _apply_component_ai_directives(
             dst = cid_to_name.get(str(fl.get("to")), str(fl.get("to")))
             if src in name_to_grp and dst in name_to_grp and src != dst:
                 dst_role = name_to_grp[dst]["role"]
-                if dst_role in ("floating_badge", "emblem"):
+                if dst_role in ("floating_badge", "emblem", "control_row", "card") and not dst.startswith(("mascot_", "orbital_")) and not src.startswith(("mascot_", "orbital_")):
                     c_rgb = list(_hex_to_rgb01(fl.get("color_hex"), (0.20, 0.52, 0.95)))
-                    plan["flow_links"].append({"from": src, "to": dst, "rgb": c_rgb})
-    if not plan["flow_links"] and default_plan.get("flow_links"):
+                    plan["flow_links"].append({
+                        "from": src,
+                        "to": dst,
+                        "rgb": c_rgb,
+                        "speed": round(_fclamp(fl.get("speed", 2.0), 0.5, 4.0, 2.0), 2),
+                    })
+    if not plan["flow_links"] and default_plan.get("flow_links") and not (allow_empty_links and isinstance(raw_links, list)):
         plan["flow_links"] = list(default_plan["flow_links"])
 
     return plan
 
 
+def _apply_prompt_director_hints(
+    plan: Dict[str, Any],
+    components: List[Dict[str, Any]],
+    user_prompt: str,
+) -> Dict[str, Any]:
+    """
+    Hybrid prompt interpreter: reinforces explicit motion directions from the user's Custom Prompt
+    (e.g., silky smooth tempo, fast bounce, slide entrance, camera push-in, spin, reverse wave, or no flow links)
+    whenever the LLM left default/generic values intact.
+    """
+    txt = (user_prompt or "").strip().lower()
+    if not txt:
+        return plan
+
+    import copy
+    plan = copy.deepcopy(plan)
+    groups = plan.get("groups", [])
+
+    # 1. Explicit flow-link mute instructions
+    if any(p in txt for p in ("no flow", "without flow", "off flow", "disable flow", "no beam", "no particle", "no line", "zero flow")):
+        plan["flow_links"] = []
+
+    # 2. Explicit camera zoom/push-in cues
+    if any(p in txt for p in ("zoom in", "camera push", "push in", "camera zoom", "cinematic zoom")):
+        cam = dict(plan.get("camera_motion") or {})
+        if abs(float(cam.get("zoom_amp", 0.0))) < 0.015:
+            cam["zoom_amp"] = 0.06
+        plan["camera_motion"] = cam
+
+    # 3. Reverse or simultaneous card wave cues
+    card_groups = [g for g in groups if g.get("role") == "card" and int(g.get("hover_idx", -1)) >= 0]
+    if card_groups:
+        if any(p in txt for p in ("right-to-left", "right to left", "reverse", "bottom to top", "ulto")):
+            _apply_card_wave_order(plan, "right_to_left")
+        elif any(p in txt for p in ("all together", "simultaneous", "at once", "ek সাথে", "eksathe")):
+            _apply_card_wave_order(plan, "simultaneous")
+
+    # 4. Slide entrance cues ("from left", "from right", "from bottom", "from top")
+    has_any_slide = any(g.get("enter_from", "zoom") != "zoom" for g in groups)
+    if not has_any_slide:
+        slide_dir = None
+        if "from bottom" in txt or "bottom up" in txt or "slide up" in txt:
+            slide_dir = "bottom"
+        elif "from left" in txt or "slide left" in txt:
+            slide_dir = "left"
+        elif "from right" in txt or "slide right" in txt:
+            slide_dir = "right"
+        elif "from top" in txt or "drop down" in txt:
+            slide_dir = "top"
+        if slide_dir:
+            for g in groups:
+                if g.get("role") in ("card", "floating_badge", "emblem") and not g["name"].startswith("orbital_"):
+                    g["enter_from"] = slide_dir
+
+    # 5. Spin request if AI didn't activate spin_cycles
+    if any(p in txt for p in ("spin", "rotate 360", "orbit", "ghur")):
+        if not any(abs(float(g.get("spin_cycles", 0.0))) >= 0.5 for g in groups):
+            for g in groups:
+                if g.get("role") in ("emblem", "floating_badge") and not g["name"].startswith(("mascot_", "orbital_")):
+                    g["spin_cycles"] = 1.0
+
+    # 6. Tempo / Smoothness enforcement ("smooth", "silky", "slow", "calm" vs "fast", "snappy", "bouncy", "energetic")
+    wants_smooth = any(p in txt for p in ("smooth", "smoth", "silky", "butter", "slow", "calm", "soft", "gentle", "velvet", "subtle", "weightless"))
+    wants_fast = any(p in txt for p in ("fast", "snappy", "energetic", "dramatic", "bouncy", "rapid", "quick", "bold"))
+    if wants_smooth and not wants_fast:
+        for g in groups:
+            role = g.get("role")
+            if role == "card":
+                g["enter_dur"] = max(float(g.get("enter_dur", 0.125)), 0.21)
+                g["hover_lift"] = max(float(g.get("hover_lift", -0.026)), -0.014)
+            elif role == "floating_badge":
+                g["enter_dur"] = max(float(g.get("enter_dur", 0.125)), 0.18)
+                g["levitate_y"] = min(float(g.get("levitate_y", 0.028)), 0.018)
+                g["tilt_rot"] = max(-0.022, min(0.022, float(g.get("tilt_rot", 0.0))))
+            for gs in (g.get("gestures") or {}).values():
+                if gs.get("kind") in ("wiggle", "pulse", "twinkle", "shimmer_bar"):
+                    gs["freq"] = min(float(gs.get("freq", 2.0)), 1.0)
+                    if "amp" in gs:
+                        gs["amp"] = min(float(gs["amp"]), 0.035)
+    elif wants_fast and not wants_smooth:
+        for g in groups:
+            role = g.get("role")
+            if role == "card":
+                g["enter_dur"] = min(float(g.get("enter_dur", 0.125)), 0.09)
+                g["hover_lift"] = min(float(g.get("hover_lift", -0.026)), -0.038)
+            elif role == "floating_badge":
+                g["levitate_y"] = max(float(g.get("levitate_y", 0.028)), 0.036)
+            for gs in (g.get("gestures") or {}).values():
+                if gs.get("kind") in ("wiggle", "pulse", "twinkle", "shimmer_bar", "clipped_rise"):
+                    gs["freq"] = max(float(gs.get("freq", 2.0)), 2.5)
+                    if "amp" in gs:
+                        gs["amp"] = max(float(gs["amp"]), 0.095)
+
+    return plan
+
+
 SVG_CHOREOGRAPHER_SYSTEM_PROMPT = """You are a senior Motion Graphics Director for RenderPy.
-You inspect TWO PNGs of an SVG artwork plus a compact Pre-Rigged Component Manifest (`C0..Ck`):
+You inspect TWO PNGs of an SVG artwork plus a compact Pre-Rigged Component Manifest (`C0..Ck`), AND carefully fulfill the user's `User Motion Direction` alongside clean structural choreography.
 - Image 1: Clean rendered visual.
 - Image 2: Annotated Component Box Map (`#C0`, `#C1`, ...) where every structural group, badge, card, progress bar, and icon is already safely pre-rigged.
 
-Your job is purely high-level storytelling choreography (you NEVER touch raw sub-element indices, so groups stay 100% intact):
-1. Look closely at Image 1 and write a concise 1-line `scene_summary` of what the scene truly depicts.
-2. Adjust background gradient colors (`top_hex`, `bottom_hex`) only if helpful.
-3. Tune `component_overrides` per component ID (`C0`, `C1`, ...):
-   - Set `"grounded": true` on planted surfaces (laptops, monitors, desks, bases) so they stay steady while floating badges/cards move.
-   - Set staggered `"enter_delay"` (`0.08..0.32`) and lively `"levitate_y"` (`0.025..0.036`) / `"tilt_rot"` (`+/-0.04`) on floating badges & icons.
-   - If the scene depicts a grid of cards, give subtle `"hover_lift"` (`-0.025..-0.032`) so cards cascade and wave smoothly.
-   - Tune `"start_u"` / `"end_u"` on progress bars or checkmarks (e.g. badge/progress finishes before checkmark verification).
-4. Optional `flow_links`: add ONLY between exterior source/target badges or icons (e.g. from a folder badge to a cloud upload badge/emblem, NEVER targeting a container window or cards).
+Your job is creative + story-driven motion direction (never break component element geometry):
+1. Look closely at Image 1 and write a concise 1-line `scene_summary` of what the scene depicts.
+2. Adjust background studio gradient colors (`top_hex`, `bottom_hex`) whenever mood/theme requests it.
+3. Optional `"camera_motion"`: `{"zoom_amp": 0.0..0.10, "pan_x": -0.05..0.05, "pan_y": -0.05..0.05}` for gentle push-in or pan when asked.
+4. Optional `"card_wave_order"`: `"left_to_right"` | `"right_to_left"` | `"center_out"` | `"simultaneous"`.
+5. Tune `component_overrides` per component ID (`C0`, `C1`, ...):
+   - `"grounded": true` keeps planted hardware/windows steady.
+   - `"enter_delay"` (`0.02..0.24`), `"enter_dur"` (`0.06..0.28` — longer for slow silky entrance), `"enter_from"`: `"zoom"` | `"left"` | `"right"` | `"top"` | `"bottom"` (slide-in directions!).
+   - `"levitate_y"` (`-0.05..0.05`), `"sway_x"` (`-0.06..0.06` for horizontal glide), `"tilt_rot"` (`-0.15..0.15`), `"spin_cycles"` (integer `-2..2` for smooth full loops), `"breath"` (`0.0..0.10`).
+   - `"hover_lift"` on cards (`-0.010..-0.016` silky gentle wave vs `-0.035..-0.050` energetic bounce).
+   - `"gesture_mode"`: `"wiggle"` | `"pulse"` | `"twinkle"` | `"rise_loop"` | `"none"` to change icon animation style safely.
+   - `"amp"` (`0.01..0.16`) & `"freq"` (`0.5..4.0` — e.g. `0.8..1.1` slow smooth vs `2.2..3.5` snappy).
+6. Optional `flow_links`: curved glowing particle streams (`{"from": "C4", "to": "C2", "color_hex": "#10b981", "speed": 2.0}`). Set `[]` if user wants no flow links. NEVER target main container windows or backdrops.
 
 Return ONLY valid JSON:
 {
   "scene_summary": "concise description of what you see in Image 1",
   "background": {"top_hex": "#...", "bottom_hex": "#..."},
+  "camera_motion": {"zoom_amp": 0.0, "pan_x": 0.0, "pan_y": 0.0},
+  "card_wave_order": "left_to_right",
   "component_overrides": {
     "C0": {"grounded": true, "enter_delay": 0.0},
-    "C4": {"enter_delay": 0.12, "levitate_y": 0.028, "tilt_rot": 0.04, "shadow": true}
+    "C4": {"enter_delay": 0.12, "enter_from": "left", "levitate_y": 0.028, "tilt_rot": 0.04, "shadow": true}
   },
-  "flow_links": [{"from": "C4", "to": "C2", "color_hex": "#3b82f6"}]
+  "flow_links": [{"from": "C4", "to": "C2", "color_hex": "#3b82f6", "speed": 2.0}]
 }
 """
 
@@ -2323,16 +3760,13 @@ You inspect:
 - Image 1: Original clean SVG visual.
 - Image 2: A 2x2 Contact Sheet showing 4 rendered timestamps (`t0` entrance, `t1` early loop, `t2` mid loop, `t3` late loop).
 
-Inspect critically across all 4 frames:
-1. Frame `t0`: Is the main window/screen solid white/clean (NOT grey mush or missing header)?
-2. Frames `t1 -> t2 -> t3`: Are icons inside badges/clouds (arrows, checkmarks, folder sheets) intact and clearly visible (never blank white circles or torn bars)? Do cards/bars/badges show unmistakable motion progression?
-3. Are stray particle dots kept off cards/text?
+CRITICAL: If an `Original User Motion Direction` is given below, STRICTLY preserve the user's requested background colors, slow/calm or fast tempo, slide directions, zoom, and flow link choices! NEVER overwrite the user's aesthetic style with generic defaults — only intervene if an element is broken, detached, or frozen.
 
 Return ONLY valid JSON:
-- If everything looks clean, solid, intact, and clearly animated:
+- If clean and faithful to the user's direction:
   {"passed": true, "issues": [], "component_overrides": null}
-- If anything looks stiff, broken, or poorly timed:
-  {"passed": false, "issues": ["short issue 1"], "component_overrides": { ...tuned overrides per #C0..#Ck... }, "flow_links": []}
+- Only if genuinely broken/frozen:
+  {"passed": false, "issues": ["short issue 1"], "component_overrides": { ...minimal surgical fix... }}
 """
 
 
@@ -2382,10 +3816,11 @@ def _direct_svg_choreography_with_vision(
         if not json_match:
             return default_plan, "structural-choreographer", clean_png
         ai_json = json.loads(json_match.group(0))
-        refined = _apply_component_ai_directives(default_plan, components, ai_json, parse_res)
+        refined = _apply_component_ai_directives(default_plan, components, ai_json, parse_res, allow_empty_links=bool(user_prompt.strip()))
+        refined = _apply_prompt_director_hints(refined, components, user_prompt)
         return refined, used_model, clean_png
     except Exception:
-        return default_plan, "structural-choreographer", clean_png
+        return _apply_prompt_director_hints(default_plan, components, user_prompt), "structural-choreographer", clean_png
 
 
 def _verify_and_heal_choreography(
@@ -2396,6 +3831,7 @@ def _verify_and_heal_choreography(
     duration: float,
     api_key: str = "",
     model: Optional[str] = None,
+    user_prompt: str = "",
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """
     Self-QA loop matching human frame verification:
@@ -2426,8 +3862,10 @@ def _verify_and_heal_choreography(
                 }
                 for c in components
             ]
+            dir_line = f"Original User Motion Direction: {user_prompt.strip()}\n" if user_prompt.strip() else ""
             qa_prompt = (
                 f"Scene: {plan.get('scene_summary')}\n"
+                f"{dir_line}"
                 f"Measured mid-video pixel change ratio: {motion_score:.4f} (below 0.010 means nearly static).\n"
                 f"Automated warnings: {json.dumps(warnings)}\n\n"
                 f"Active Components:\n{json.dumps(qa_summary)}"
@@ -2448,7 +3886,15 @@ def _verify_and_heal_choreography(
                 has_fix = isinstance(qa_res.get("component_overrides"), dict) or isinstance(qa_res.get("refined_plan"), dict)
                 if not ai_passed and has_fix:
                     fix_payload = qa_res.get("refined_plan") if isinstance(qa_res.get("refined_plan"), dict) else qa_res
-                    healed_plan = _apply_component_ai_directives(plan, components, fix_payload, parse_res)
+                    if user_prompt.strip() and isinstance(fix_payload, dict) and "component_overrides" in fix_payload:
+                        # Protect user-chosen background, camera motion, flow_links, and wave order from QA resets
+                        fix_payload = dict(fix_payload)
+                        fix_payload.pop("background", None)
+                        fix_payload.pop("camera_motion", None)
+                        fix_payload.pop("card_wave_order", None)
+                        fix_payload.pop("flow_links", None)
+                    healed_plan = _apply_component_ai_directives(plan, components, fix_payload, parse_res, allow_empty_links=bool(user_prompt.strip()))
+                    healed_plan = _apply_prompt_director_hints(healed_plan, components, user_prompt)
                     healed_code = _compile_choreography_script(parse_res, healed_plan, duration, 480, 270, 30)
                     new_score, _, new_warnings = _measure_frames_motion_and_contact_sheet(healed_code, duration)
                     plan = healed_plan
@@ -2530,6 +3976,21 @@ def _build_element_blocks(
         )
         px, py = pivot[0], pivot[1]
 
+        fg = el.get("fill_gradient")
+        if fg and fg.get("stops"):
+            coords = fg["coords"]
+            if fg["kind"] == "linear":
+                pat_init = f"            _pat = cairo.LinearGradient({coords[0]:.2f}, {coords[1]:.2f}, {coords[2]:.2f}, {coords[3]:.2f})"
+            else:
+                pat_init = f"            _pat = cairo.RadialGradient({coords[0]:.2f}, {coords[1]:.2f}, 0.0, {coords[0]:.2f}, {coords[1]:.2f}, {max(1.0, coords[2]):.2f})"
+            stops_lines = "\n".join(
+                f"            _pat.add_color_stop_rgba({off:.4f}, {sr:.3f}, {sg:.3f}, {sb:.3f}, {sa:.3f} * alpha)"
+                for off, sr, sg, sb, sa in fg["stops"]
+            )
+            fill_src_py = f"{pat_init}\n{stops_lines}\n            cr.set_source(_pat)"
+        else:
+            fill_src_py = f"            cr.set_source_rgba({fc[0]:.3f}, {fc[1]:.3f}, {fc[2]:.3f}, {fc[3]:.3f} * alpha)"
+
         block = f"""
 def _trace_elem_{idx}(cr):
     cr.new_sub_path()
@@ -2581,7 +4042,7 @@ def _draw_elem_{idx}(cr, mode='all', alpha=1.0, glow=False, scale=1.0, tx=0.0, t
             cr.stroke_preserve()
     if mode in ('fill', 'all') and not glow:
         if {fc[3]:.3f} > 0.005:
-            cr.set_source_rgba({fc[0]:.3f}, {fc[1]:.3f}, {fc[2]:.3f}, {fc[3]:.3f} * alpha)
+{fill_src_py}
             cr.fill_preserve()
         if mode == 'all' and {sc[3]:.3f} > 0.005:
             cr.set_line_width({sw})
@@ -2639,6 +4100,8 @@ def _compile_choreography_script(
     bg_bot = _hex_to_rgb01(plan.get("background", {}).get("bottom_rgb"), (0.54, 0.68, 0.99))
     groups_repr = repr(plan.get("groups", []))
     flow_links_repr = repr(plan.get("flow_links", []))
+    cam_cfg_repr = repr(plan.get("camera_motion") or {"zoom_amp": 0.0, "pan_x": 0.0, "pan_y": 0.0})
+    exit_fade_repr = repr(bool(plan.get("exit_fade", True)))
     scene_summary = str(plan.get("scene_summary") or "Choreographed SVG Vector Animation").replace('"""', "")
 
     script = f'''"""
@@ -2661,6 +4124,8 @@ _clip_traces = [{traces_list}]
 _ELEM_META = {elem_meta}
 _CHOREO_GROUPS = {groups_repr}
 _FLOW_LINKS = {flow_links_repr}
+_CAM_CFG = {cam_cfg_repr}
+_EXIT_FADE = {exit_fade_repr}
 _FIT_VB = ({fx:.3f}, {fy:.3f}, {fw:.3f}, {fh:.3f})
 
 
@@ -2693,7 +4158,7 @@ def _lifecycle(u: float, delay: float, dur: float, min_scale: float = 0.22) -> t
         p = (u - delay) / dur
         sc = max(min_scale, min_scale + (1.0 - min_scale) * _ease_out_back(p))
         return sc, _clamp01(p * 4.5)
-    if u >= 0.89:
+    if _EXIT_FADE and u >= 0.89:
         p = (u - 0.89) / 0.11
         e = _ease_io(p)
         return max(min_scale, 1.0 - 0.15 * e), max(0.0, 1.0 - e)
@@ -2701,6 +4166,8 @@ def _lifecycle(u: float, delay: float, dur: float, min_scale: float = 0.22) -> t
 
 
 def _eval_group_state(u: float, g: dict) -> dict:
+    if not g.get("visible", True):
+        return {{"sc": 1.0, "al": 0.0, "tx": 0.0, "ty": 0.0, "rot": 0.0, "wave": 0.0}}
     role = g.get("role", "detail")
     delay = float(g.get("enter_delay", 0.0))
     dur = float(g.get("enter_dur", 0.12))
@@ -2709,11 +4176,14 @@ def _eval_group_state(u: float, g: dict) -> dict:
     fw, fh = _FIT_VB[2], _FIT_VB[3]
 
     if role == "backdrop":
-        breath = float(g.get("breath", 0.025))
-        tilt = float(g.get("tilt_rot", 0.025)) or 0.025
+        breath = float(g["breath"]) if "breath" in g else 0.025
+        tilt = float(g["tilt_rot"]) if "tilt_rot" in g else 0.025
+        bob_amp = float(g.get("bob_y", 0.0)) + float(g.get("levitate_y", 0.0))
         sc = 1.0 + breath * math.sin(u * 2.0 * math.pi + phase)
-        rot = tilt * math.sin(u * 2.0 * math.pi + phase)
-        return {{"sc": sc, "al": 1.0, "tx": 0.0, "ty": 0.0, "rot": rot, "wave": 0.0}}
+        rot = tilt * math.sin(u * 2.0 * math.pi + phase) + u * 2.0 * math.pi * float(g.get("spin_cycles", 0.0))
+        tx = float(g.get("sway_x", 0.0)) * fw * math.sin(u * 2.0 * math.pi + phase)
+        ty = bob_amp * fh * math.sin(u * 2.0 * math.pi + phase)
+        return {{"sc": sc, "al": 1.0, "tx": tx, "ty": ty, "rot": rot, "wave": 0.0}}
 
     if role == "shadow_base":
         sc, al = _lifecycle(u, delay, dur, min_scale=0.72)
@@ -2731,8 +4201,16 @@ def _eval_group_state(u: float, g: dict) -> dict:
         sc, al = _lifecycle(u, delay, dur, min_scale=0.80)
         return {{"sc": sc, "al": al, "tx": 0.0, "ty": 0.0, "rot": 0.0, "wave": 0.0}}
 
-    min_sc = 0.80 if (grounded or role in ("container", "header", "hero")) else (0.65 if role == "progress_row" else 0.24)
-    sc, al = _lifecycle(u, delay, dur, min_scale=min_sc)
+    min_sc = (
+        0.80 if (grounded or role in ("container", "header", "hero") or g.get("name", "").startswith(("mascot_", "orbital_")))
+        else (0.65 if role == "progress_row" else (0.52 if role == "card" else 0.24))
+    )
+    enter_from = str(g.get("enter_from", "zoom")).lower()
+    if enter_from == "none":
+        sc = 1.0
+        al = max(0.0, 1.0 - _ease_io((u - 0.89) / 0.11)) if (_EXIT_FADE and u >= 0.89) else 1.0
+    else:
+        sc, al = _lifecycle(u, delay, dur, min_scale=min_sc)
     tx = 0.0
     bob_amp = float(g.get("bob_y", 0.0))
     if grounded:
@@ -2740,19 +4218,43 @@ def _eval_group_state(u: float, g: dict) -> dict:
     ty = bob_amp * fh * math.sin(u * 2.0 * math.pi + phase)
     if not grounded and abs(float(g.get("levitate_y", 0.0))) > 0.0001:
         ty += float(g.get("levitate_y", 0.0)) * fh * math.sin(u * 2.0 * math.pi + phase)
+    if not grounded and abs(float(g.get("sway_x", 0.0))) > 0.0001:
+        tx += float(g.get("sway_x", 0.0)) * fw * math.sin(u * 2.0 * math.pi + phase)
+
+    if enter_from in ("left", "right", "top", "bottom") and dur > 0.001:
+        slide_p = 1.0
+        if u < delay:
+            slide_p = 0.0
+        elif u < delay + dur:
+            slide_p = _ease_out_cubic((u - delay) / dur)
+        elif _EXIT_FADE and u >= 0.89:
+            slide_p = 1.0 - _ease_io((u - 0.89) / 0.11)
+        rem = 1.0 - slide_p
+        if abs(rem) > 0.001:
+            if enter_from == "left":
+                tx -= rem * 0.24 * fw
+            elif enter_from == "right":
+                tx += rem * 0.24 * fw
+            elif enter_from == "top":
+                ty -= rem * 0.24 * fh
+            elif enter_from == "bottom":
+                ty += rem * 0.24 * fh
+
     rot = 0.0 if grounded else float(g.get("tilt_rot", 0.0)) * math.sin(u * 2.0 * math.pi + phase)
-    if role == "emblem":
-        breath = float(g.get("breath", 0.022)) or 0.022
+    spin_cycles = float(g.get("spin_cycles", 0.0))
+    if not grounded and abs(spin_cycles) > 0.0001:
+        rot += u * 2.0 * math.pi * spin_cycles
+    breath = float(g.get("breath", 0.022 if role == "emblem" else 0.0)) if "breath" in g else (0.022 if role == "emblem" else 0.0)
+    if not grounded and abs(breath) > 0.0001:
         sc *= (1.0 + breath * math.sin(u * 2.0 * math.pi + phase))
 
     wave = 0.0
     hover_idx = int(g.get("hover_idx", -1))
-    if role == "card" and (hover_idx >= 0 or abs(float(g.get("hover_lift", 0.0))) > 0.0001):
-        idx_val = max(0, hover_idx)
-        wave = math.exp(-pow(((u * 1.25 - 0.28 - idx_val * 0.115) % 1.0) * 3.4, 2.0))
-        lift = float(g.get("hover_lift", -0.026)) or -0.026
+    lift = float(g["hover_lift"]) if "hover_lift" in g else -0.026
+    if role == "card" and hover_idx >= 0 and abs(lift) > 0.0001:
+        wave = math.exp(-pow(((u * 1.25 - 0.28 - hover_idx * 0.115) % 1.0) * 3.4, 2.0))
         ty += lift * fh * wave
-        sc *= (1.0 + 0.028 * wave)
+        sc *= (1.0 + min(0.035, abs(lift) * 1.1) * wave)
     return {{"sc": sc, "al": al, "tx": tx, "ty": ty, "rot": rot, "wave": wave}}
 
 
@@ -2773,6 +4275,7 @@ def _draw_clip_fill(cr: cairo.Context, elem_i: int, gspec: dict, u: float, al: f
     bh = max(1.0, by2 - by1)
     start_u = float(gspec.get("start_u", 0.14))
     end_u = max(start_u + 0.05, float(gspec.get("end_u", 0.84)))
+    hold_until = max(end_u, float(gspec.get("hold_until", end_u)))
     min_f = float(gspec.get("min_frac", 0.15))
     max_f = float(gspec.get("max_frac", 0.96))
 
@@ -2780,8 +4283,10 @@ def _draw_clip_fill(cr: cairo.Context, elem_i: int, gspec: dict, u: float, al: f
         frac = min_f
     elif u < end_u:
         frac = min_f + (max_f - min_f) * _ease_io((u - start_u) / (end_u - start_u))
+    elif u <= hold_until:
+        frac = max_f
     else:
-        reset_p = _clamp01((u - end_u) / max(0.04, 1.0 - end_u))
+        reset_p = _clamp01((u - hold_until) / max(0.04, 1.0 - hold_until))
         frac = max(min_f, max_f - (max_f - min_f) * reset_p)
 
     direction = gspec.get("direction", "right")
@@ -2806,6 +4311,35 @@ def _draw_clip_fill(cr: cairo.Context, elem_i: int, gspec: dict, u: float, al: f
         cr.set_source(pat)
         cr.rectangle(bx1, by1, bw * frac, bh)
         cr.fill()
+    cr.restore()
+
+
+def _draw_wave_reveal(cr: cairo.Context, elem_i: int, gspec: dict, u: float, al: float) -> None:
+    """Reveal area wave curves smoothly left-to-right with subtle loop hold and breathing."""
+    bx1, by1, bx2, by2 = _ELEM_META[elem_i][0:4]
+    bw = max(1.0, bx2 - bx1)
+    bh = max(1.0, by2 - by1)
+    start_u = float(gspec.get("start_u", 0.14))
+    end_u = max(start_u + 0.08, float(gspec.get("end_u", 0.54)))
+    hold_until = max(end_u, float(gspec.get("hold_until", 0.88)))
+    min_f = float(gspec.get("min_frac", 0.05))
+    if u < start_u:
+        frac = min_f
+    elif u < end_u:
+        frac = min_f + (1.0 - min_f) * _ease_io((u - start_u) / (end_u - start_u))
+    elif u <= hold_until:
+        frac = 1.0
+    else:
+        reset_p = _clamp01((u - hold_until) / max(0.04, 1.0 - hold_until))
+        frac = max(min_f, 1.0 - (1.0 - min_f) * reset_p)
+    breath_sy = 1.0 + (0.035 * math.sin(u * 4.0 * math.pi) if u >= end_u else 0.0)
+    cr.save()
+    cr.translate(bx1, by2)
+    cr.scale(1.0, breath_sy)
+    cr.translate(-bx1, -by2)
+    cr.rectangle(bx1 - 2.0, by1 - 6.0, bw * frac + 4.0, bh + 12.0)
+    cr.clip()
+    _element_drawers[elem_i](cr, mode='all', alpha=al)
     cr.restore()
 
 
@@ -2868,6 +4402,70 @@ def _draw_burst_ring(cr: cairo.Context, elem_i: int, gspec: dict, u: float, al: 
     cr.restore()
 
 
+def _draw_halo_ripple(cr: cairo.Context, pivot: list, elem_i: int, u: float, al: float) -> None:
+    """Soft dual-cycle radial pulse ring behind hero cloud/upload emblems."""
+    if not (0.14 <= u <= 0.90):
+        return
+    bx1, by1, bx2, by2 = _ELEM_META[elem_i][0:4]
+    base_r = max(8.0, max(bx2 - bx1, by2 - by1) * 0.44)
+    mr, mg, mb = _ELEM_META[elem_i][6], _ELEM_META[elem_i][7], _ELEM_META[elem_i][8]
+    cyc = (u * 2.0) % 1.0
+    rr = base_r * (0.94 + 0.68 * _ease_out_cubic(cyc))
+    fade = _clamp01((u - 0.14) * 8.0) * _clamp01((0.90 - u) * 8.0)
+    ra = (1.0 - cyc) * 0.18 * al * fade
+    if ra <= 0.005:
+        return
+    cr.save()
+    cr.set_source_rgba(mr, mg, mb, ra)
+    cr.set_line_width(max(1.5, base_r * 0.045 * (1.0 - cyc * 0.65)))
+    cr.arc(pivot[0], pivot[1], rr, 0.0, 2.0 * math.pi)
+    cr.stroke()
+    cr.restore()
+
+
+def _draw_shimmer_bar(cr: cairo.Context, elem_i: int, gspec: dict, u: float, al: float) -> None:
+    """Animate wide search inputs with a typing placeholder pill, and thin bars with a sleek gloss sheen."""
+    _element_drawers[elem_i](cr, mode='all', alpha=al)
+    bx1, by1, bx2, by2 = _ELEM_META[elem_i][0:4]
+    bw = max(2.0, bx2 - bx1)
+    bh = max(2.0, by2 - by1)
+    mr, mg, mb = _ELEM_META[elem_i][6], _ELEM_META[elem_i][7], _ELEM_META[elem_i][8]
+    freq = float(gspec.get("freq", 2.0))
+    gph = float(gspec.get("phase", 0.0))
+
+    cr.save()
+    _clip_traces[elem_i](cr)
+    cr.clip()
+    if bw >= bh * 3.2 and bh >= 16.0:
+        lum = 0.299 * mr + 0.587 * mg + 0.114 * mb
+        type_p = 0.5 - 0.5 * math.cos(u * 2.0 * freq * math.pi + gph)
+        pad_x = max(8.0, bw * 0.045)
+        bar_w = max(8.0, bw * (0.16 + 0.34 * type_p))
+        bar_h = max(3.5, bh * 0.22)
+        bar_y = by1 + (bh - bar_h) * 0.5
+        r_rad = min(bar_h * 0.5, bar_w * 0.5)
+        if lum >= 0.72:
+            cr.set_source_rgba(max(0.0, mr - 0.15), max(0.0, mg - 0.10), max(0.0, mb - 0.03), 0.72 * al)
+        else:
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.26 * al)
+        cr.new_sub_path()
+        cr.arc(bx1 + pad_x + bar_w - r_rad, bar_y + r_rad, r_rad, -0.5 * math.pi, 0.5 * math.pi)
+        cr.arc(bx1 + pad_x + r_rad, bar_y + r_rad, r_rad, 0.5 * math.pi, 1.5 * math.pi)
+        cr.close_path()
+        cr.fill()
+    else:
+        cyc = (u * freq + gph * 0.13) % 1.0
+        sh_x = bx1 - 18.0 + (bw + 36.0) * cyc
+        pat = cairo.LinearGradient(sh_x - 14.0, by1, sh_x + 14.0, by1)
+        pat.add_color_stop_rgba(0.0, 1.0, 1.0, 1.0, 0.0)
+        pat.add_color_stop_rgba(0.5, 1.0, 1.0, 1.0, 0.36 * al)
+        pat.add_color_stop_rgba(1.0, 1.0, 1.0, 1.0, 0.0)
+        cr.set_source(pat)
+        cr.rectangle(bx1, by1, bw, bh)
+        cr.fill()
+    cr.restore()
+
+
 def render(t: float) -> cairo.ImageSurface:
     surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)
     cr = cairo.Context(surface)
@@ -2881,9 +4479,13 @@ def render(t: float) -> cairo.ImageSurface:
 
     fx, fy, fw, fh = _FIT_VB
     fit_scale = min((W * 0.90) / fw, (H * 0.90) / fh)
+    _cam_wave = 0.5 - 0.5 * math.cos(u * 2.0 * math.pi)
+    _cam_sc = 1.0 + float(_CAM_CFG.get("zoom_amp", 0.0)) * _cam_wave
+    _cam_tx = float(_CAM_CFG.get("pan_x", 0.0)) * W * math.sin(u * 2.0 * math.pi)
+    _cam_ty = float(_CAM_CFG.get("pan_y", 0.0)) * H * math.sin(u * 2.0 * math.pi)
     cr.save()
-    cr.translate(W * 0.5, H * 0.5)
-    cr.scale(fit_scale, fit_scale)
+    cr.translate(W * 0.5 + _cam_tx, H * 0.5 + _cam_ty)
+    cr.scale(fit_scale * _cam_sc, fit_scale * _cam_sc)
     cr.translate(-(fx + fw * 0.5), -(fy + fh * 0.5))
 
     groups_by_name = {{g["name"]: g for g in _CHOREO_GROUPS}}
@@ -2891,6 +4493,8 @@ def render(t: float) -> cairo.ImageSurface:
     shadow_dy_val = max(2.2, fh * 0.014)
 
     for g in _CHOREO_GROUPS:
+        if not g.get("visible", True):
+            continue
         gname = g["name"]
         st = states[gname]
         al = st["al"]
@@ -2923,6 +4527,8 @@ def render(t: float) -> cairo.ImageSurface:
                 _element_drawers[elem_i](cr, mode='all', alpha=da * al, tx=dx, ty=dy)
         else:
             _apply_pivot_transform(cr, g["pivot"], st)
+            if g.get("halo_ripple") and g["elements"]:
+                _draw_halo_ripple(cr, g["pivot"], g["elements"][0], u, al)
             gestures = g.get("gestures") or {{}}
             has_shadow = bool(g.get("shadow"))
             wave = st["wave"]
@@ -2945,6 +4551,12 @@ def render(t: float) -> cairo.ImageSurface:
                     if kind == "clip_fill":
                         _draw_clip_fill(cr, elem_i, gspec, u, e_al)
                         continue
+                    elif kind == "wave_reveal":
+                        _draw_wave_reveal(cr, elem_i, gspec, u, e_al)
+                        continue
+                    elif kind == "shimmer_bar":
+                        _draw_shimmer_bar(cr, elem_i, gspec, u, e_al)
+                        continue
                     elif kind == "clipped_rise":
                         cf = gspec.get("clip_from")
                         if cf is not None:
@@ -2961,7 +4573,7 @@ def render(t: float) -> cairo.ImageSurface:
                         if u >= su + du:
                             e_sc = 1.0 + 0.04 * math.sin(u * 4.0 * math.pi)
                     elif kind == "wiggle":
-                        e_rot = amp * math.sin(u * 4.0 * math.pi + gph) * (0.50 + 0.50 * wave)
+                        e_rot = amp * math.sin(u * 2.0 * freq * math.pi + gph) * (0.50 + 0.50 * wave)
                     elif kind == "pulse":
                         e_sc = 1.0 + amp * (0.50 + 0.50 * wave) * math.sin(u * 2.0 * freq * math.pi + gph)
                     elif kind == "rise_loop":
@@ -2997,8 +4609,8 @@ def render(t: float) -> cairo.ImageSurface:
         cr.restore()
 
     # Optional group-to-group data transfer packets along curved arcs
-    if _FLOW_LINKS and 0.20 <= u <= 0.88:
-        link_fade = _clamp01((u - 0.20) * 8.0) * _clamp01((0.88 - u) * 8.0)
+    if _FLOW_LINKS and u >= 0.18 and (not _EXIT_FADE or u <= 0.88):
+        link_fade = _clamp01((u - 0.18) * 8.0) * (_clamp01((0.88 - u) * 8.0) if _EXIT_FADE else 1.0)
         for fl in _FLOW_LINKS:
             ga = groups_by_name.get(fl.get("from"))
             gb = groups_by_name.get(fl.get("to"))
@@ -3009,9 +4621,10 @@ def render(t: float) -> cairo.ImageSurface:
             mid_x = (p0[0] + p2[0]) * 0.5
             mid_y = min(p0[1], p2[1]) - fh * 0.14
             pr, pg, pb = fl.get("rgb", [0.20, 0.52, 0.95])
+            fl_spd = float(fl.get("speed", 2.0))
             dot_r = max(2.2, fh * 0.011)
             for pk in range(3):
-                tp = (u * 2.0 + pk * 0.33) % 1.0
+                tp = (u * fl_spd + pk * 0.33) % 1.0
                 omt = 1.0 - tp
                 px_k = omt * omt * p0[0] + 2.0 * omt * tp * mid_x + tp * tp * p2[0]
                 py_k = omt * omt * p0[1] + 2.0 * omt * tp * mid_y + tp * tp * p2[1]
@@ -3278,6 +4891,61 @@ Return ONLY executable Python code inside a ```python ``` markdown block. No con
 """
 
 
+def _finalize_choreography_response(
+    parse_res: Dict[str, Any],
+    plan: Dict[str, Any],
+    used_model: str,
+    effective_mode: str,
+    prompt_seed: str,
+    duration: float,
+    width: int,
+    height: int,
+    fps: int,
+    qa_report: Optional[Dict[str, Any]] = None,
+    include_sprites: bool = False,
+) -> Dict[str, Any]:
+    """Compile, validate, stamp, inspect, and package a choreographed SVG animation response."""
+    final_plan = plan
+    code = _compile_choreography_script(parse_res, final_plan, duration, width, height, fps)
+
+    val_err = _validate_script(code)
+    if val_err:
+        final_plan = _build_default_choreography(parse_res)
+        code = _compile_choreography_script(parse_res, final_plan, duration, width, height, fps)
+        used_model = "structural-choreographer"
+
+    choreography_summary = final_plan.get("scene_summary")
+    choreography_plan = _serialize_plan_for_ui(final_plan, parse_res, duration)
+    stage_bundle = _build_stage_bundle(parse_res, final_plan) if include_sprites else None
+
+    safe_mode = re.sub(r"[^a-zA-Z0-9_-]", "_", effective_mode)
+    upload_dir = os.path.join(tempfile.gettempdir(), "renderpy_studio_uploads")
+    os.makedirs(upload_dir, exist_ok=True)
+    uid = hashlib.sha1(f"{time.time_ns()}_{effective_mode}_{prompt_seed}".encode("utf-8")).hexdigest()[:8]
+    out_script = os.path.join(upload_dir, f"svg_motion_{safe_mode}_{int(duration)}s_{uid}.py")
+    with open(out_script, "w", encoding="utf-8") as fh:
+        fh.write(code)
+
+    bridge = RenderPyBridge()
+    meta = bridge.inspect_script(out_script)
+
+    return {
+        "success": True,
+        "script_path": out_script,
+        "code": code,
+        "metadata": meta,
+        "elements_count": parse_res.get("elements_count"),
+        "palette": parse_res.get("palette"),
+        "viewBox": parse_res.get("viewBox"),
+        "model_used": used_model,
+        "preset": effective_mode,
+        "choreography_summary": choreography_summary,
+        "choreography_plan": choreography_plan,
+        "stage_bundle": stage_bundle,
+        "qa_report": qa_report,
+    }
+
+
 def generate_svg_animation(
     svg_content: str,
     preset: str = "auto",
@@ -3290,7 +4958,6 @@ def generate_svg_animation(
     model: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Master entry point: Parse SVG, inspect & choreograph (Vision AI + Structural Engine), and validate."""
-    # 1. Parse SVG document
     parse_res = parse_svg_document(svg_content)
     if not parse_res.get("success"):
         return parse_res
@@ -3298,7 +4965,6 @@ def generate_svg_animation(
     if parse_res.get("elements_count", 0) == 0:
         return {"success": False, "error": "No drawable vector elements found in SVG."}
 
-    # 2. Decide: Classic Preset vs Hybrid Vision Choreography (auto / custom_ai / choreograph)
     classic_presets = ("outline_draw", "cyber_neon", "float_3d", "elastic_bounce", "ui_stagger")
     normalized_preset = (preset or "").strip() or "auto"
     use_choreographer = (
@@ -3307,15 +4973,11 @@ def generate_svg_animation(
         or normalized_preset not in classic_presets
     )
 
-    code: str = ""
-    used_model: str = "structural-choreographer"
-    choreography_summary: Optional[str] = None
-    qa_report: Optional[Dict[str, Any]] = None
-
     if use_choreographer:
         default_plan = _build_default_choreography(parse_res)
         key = (api_key or _get_api_key()).strip()
         clean_png: Optional[bytes] = None
+        used_model = "structural-choreographer"
         if key:
             plan, used_model, clean_png = _direct_svg_choreography_with_vision(
                 parse_res=parse_res,
@@ -3335,35 +4997,36 @@ def generate_svg_animation(
             duration=duration,
             api_key=key,
             model=model,
+            user_prompt=prompt,
         )
-        choreography_summary = plan.get("scene_summary")
-        code = _compile_choreography_script(parse_res, plan, duration, width, height, fps)
         effective_mode = "custom_ai" if prompt.strip() else "auto_choreography"
-    else:
-        used_model = "preset-engine"
-        effective_mode = normalized_preset
-        code = generate_svg_animation_code(parse_res, normalized_preset, duration, width, height, fps)
+        return _finalize_choreography_response(
+            parse_res=parse_res,
+            plan=plan,
+            used_model=used_model,
+            effective_mode=effective_mode,
+            prompt_seed=prompt,
+            duration=duration,
+            width=width,
+            height=height,
+            fps=fps,
+            qa_report=qa_report,
+            include_sprites=True,
+        )
 
-    # 3. Validate Generated Code
+    code = generate_svg_animation_code(parse_res, normalized_preset, duration, width, height, fps)
     val_err = _validate_script(code)
     if val_err:
-        if use_choreographer:
-            fallback_plan = _build_default_choreography(parse_res)
-            code = _compile_choreography_script(parse_res, fallback_plan, duration, width, height, fps)
-            used_model = "structural-choreographer"
-        else:
-            return {"success": False, "error": f"Generated preset script failed validation: {val_err}"}
+        return {"success": False, "error": f"Generated preset script failed validation: {val_err}"}
 
-    safe_mode = re.sub(r"[^a-zA-Z0-9_-]", "_", effective_mode)
-
-    # 4. Save to temporary script file
+    safe_mode = re.sub(r"[^a-zA-Z0-9_-]", "_", normalized_preset)
     upload_dir = os.path.join(tempfile.gettempdir(), "renderpy_studio_uploads")
     os.makedirs(upload_dir, exist_ok=True)
-    out_script = os.path.join(upload_dir, f"svg_motion_{safe_mode}_{int(duration)}s.py")
+    uid = hashlib.sha1(f"{time.time_ns()}_{normalized_preset}_{prompt}".encode("utf-8")).hexdigest()[:8]
+    out_script = os.path.join(upload_dir, f"svg_motion_{safe_mode}_{int(duration)}s_{uid}.py")
     with open(out_script, "w", encoding="utf-8") as fh:
         fh.write(code)
 
-    # 5. Inspect Script with Bridge for UI metadata
     bridge = RenderPyBridge()
     meta = bridge.inspect_script(out_script)
 
@@ -3375,8 +5038,149 @@ def generate_svg_animation(
         "elements_count": parse_res.get("elements_count"),
         "palette": parse_res.get("palette"),
         "viewBox": parse_res.get("viewBox"),
-        "model_used": used_model,
-        "preset": effective_mode,
-        "choreography_summary": choreography_summary,
-        "qa_report": qa_report,
+        "model_used": "preset-engine",
+        "preset": normalized_preset,
+        "choreography_summary": None,
+        "choreography_plan": None,
+        "qa_report": None,
     }
+
+
+def recompile_svg_animation(
+    svg_content: str,
+    choreography_plan: Dict[str, Any],
+    duration: float = 5.0,
+    width: int = 1920,
+    height: int = 1080,
+    fps: int = 30,
+) -> Dict[str, Any]:
+    """Recompile a PyCairo script from edited Layer/Animation Inspector parameters without calling an LLM."""
+    if not isinstance(choreography_plan, dict):
+        return {"success": False, "error": "choreography_plan must be an object."}
+
+    parse_res = parse_svg_document(svg_content)
+    if not parse_res.get("success"):
+        return parse_res
+    if parse_res.get("elements_count", 0) == 0:
+        return {"success": False, "error": "No drawable vector elements found in SVG."}
+
+    import copy
+    plan = copy.deepcopy(_build_default_choreography(parse_res))
+    if choreography_plan.get("scene_summary"):
+        plan["scene_summary"] = str(choreography_plan["scene_summary"])[:180]
+    plan["exit_fade"] = bool(choreography_plan.get("exit_fade", True))
+
+    bg_patch = choreography_plan.get("background")
+    if isinstance(bg_patch, dict):
+        if bg_patch.get("top_hex") or bg_patch.get("top_rgb"):
+            plan["background"]["top_rgb"] = list(_hex_to_rgb01(bg_patch.get("top_hex") or bg_patch.get("top_rgb"), tuple(plan["background"]["top_rgb"])))
+        if bg_patch.get("bottom_hex") or bg_patch.get("bottom_rgb"):
+            plan["background"]["bottom_rgb"] = list(_hex_to_rgb01(bg_patch.get("bottom_hex") or bg_patch.get("bottom_rgb"), tuple(plan["background"]["bottom_rgb"])))
+
+    cam_patch = choreography_plan.get("camera_motion")
+    if isinstance(cam_patch, dict):
+        plan["camera_motion"] = {
+            "zoom_amp": round(_fclamp(cam_patch.get("zoom_amp", 0.0), 0.0, 0.12, 0.0), 4),
+            "pan_x": round(_fclamp(cam_patch.get("pan_x", 0.0), -0.06, 0.06, 0.0), 4),
+            "pan_y": round(_fclamp(cam_patch.get("pan_y", 0.0), -0.06, 0.06, 0.0), 4),
+        }
+
+    name_to_grp = {g["name"]: g for g in plan["groups"]}
+    raw_groups = choreography_plan.get("groups")
+    if isinstance(raw_groups, list):
+        for pg in raw_groups:
+            if not isinstance(pg, dict):
+                continue
+            grp = name_to_grp.get(str(pg.get("name") or ""))
+            if not grp:
+                continue
+
+            if "visible" in pg:
+                grp["visible"] = bool(pg["visible"])
+            if "grounded" in pg and grp.get("role") not in ("chassis", "shadow_base"):
+                grp["grounded"] = bool(pg["grounded"])
+            if "shadow" in pg:
+                grp["shadow"] = bool(pg["shadow"]) and not grp.get("grounded", False)
+            if "halo_ripple" in pg and grp.get("role") in ("emblem", "hero", "floating_badge"):
+                grp["halo_ripple"] = bool(pg["halo_ripple"])
+
+            ent_delay = round(_fclamp(pg.get("enter_delay", grp.get("enter_delay", 0.0)), 0.0, 0.72, float(grp.get("enter_delay", 0.0))), 3)
+            ent_dur = round(_fclamp(pg.get("enter_dur", grp.get("enter_dur", 0.12)), 0.05, 0.40, float(grp.get("enter_dur", 0.12))), 3)
+            if ent_delay + ent_dur > 0.86:
+                ent_dur = max(0.05, round(0.86 - ent_delay, 3))
+            if ent_delay + ent_dur > 0.86:
+                ent_delay = max(0.0, round(0.86 - ent_dur, 3))
+            grp["enter_delay"] = ent_delay
+            grp["enter_dur"] = ent_dur
+
+            ef = str(pg.get("enter_from", grp.get("enter_from", "zoom"))).strip().lower()
+            if ef in ("none", "zoom", "left", "right", "top", "bottom"):
+                grp["enter_from"] = ef
+
+            grp["hover_lift"] = round(_fclamp(pg.get("hover_lift", grp.get("hover_lift", 0.0)), -0.06, 0.06, float(grp.get("hover_lift", 0.0))), 4)
+            grp["bob_y"] = round(_fclamp(pg.get("bob_y", grp.get("bob_y", 0.0)), -0.05, 0.05, float(grp.get("bob_y", 0.0))), 4)
+            grp["levitate_y"] = round(_fclamp(pg.get("levitate_y", grp.get("levitate_y", 0.0)), -0.06, 0.06, float(grp.get("levitate_y", 0.0))), 4)
+            grp["tilt_rot"] = round(_fclamp(pg.get("tilt_rot", grp.get("tilt_rot", 0.0)), -0.25, 0.25, float(grp.get("tilt_rot", 0.0))), 4)
+            grp["sway_x"] = round(_fclamp(pg.get("sway_x", grp.get("sway_x", 0.0)), -0.08, 0.08, float(grp.get("sway_x", 0.0))), 4)
+            grp["breath"] = round(_fclamp(pg.get("breath", grp.get("breath", 0.0)), 0.0, 0.10, float(grp.get("breath", 0.0))), 4)
+            grp["phase"] = round(_fclamp(pg.get("phase", grp.get("phase", 0.0)), -6.28, 6.28, float(grp.get("phase", 0.0))), 3)
+
+            sc_val = _fclamp(pg.get("spin_cycles", grp.get("spin_cycles", 0.0)), -3.0, 3.0, float(grp.get("spin_cycles", 0.0)))
+            grp["spin_cycles"] = float(round(sc_val)) if abs(sc_val) >= 0.4 else 0.0
+
+            pg_gests = pg.get("gestures")
+            existing_gests = grp.get("gestures") or {}
+            if isinstance(pg_gests, dict):
+                updated_gests: Dict[str, Dict[str, Any]] = {}
+                for k_str, gs in existing_gests.items():
+                    if k_str not in pg_gests or not isinstance(pg_gests[k_str], dict):
+                        continue
+                    edited_gs = pg_gests[k_str]
+                    merged = dict(gs)
+                    kind = str(edited_gs.get("kind", merged.get("kind", "wiggle"))).strip().lower()
+                    if kind in ("none", "wiggle", "pulse", "twinkle", "rise_loop", "clipped_rise", "peek_y", "clip_fill", "wave_reveal", "shimmer_bar", "stroke_draw", "burst_ring", "spin", "pop_dot"):
+                        merged["kind"] = kind
+                    merged["freq"] = round(_fclamp(edited_gs.get("freq", merged.get("freq", 1.5)), 0.3, 4.0, float(merged.get("freq", 1.5))), 3)
+                    merged["amp"] = round(_fclamp(edited_gs.get("amp", merged.get("amp", 0.04)), 0.0, 0.16, float(merged.get("amp", 0.04))), 4)
+                    if "start_u" in edited_gs:
+                        merged["start_u"] = round(_fclamp(edited_gs.get("start_u"), 0.04, 0.65, float(merged.get("start_u", 0.14))), 3)
+                    if "end_u" in edited_gs:
+                        merged["end_u"] = round(_fclamp(edited_gs.get("end_u"), 0.35, 0.88, float(merged.get("end_u", 0.84))), 3)
+                    updated_gests[k_str] = merged
+                grp["gestures"] = updated_gests
+
+    if choreography_plan.get("card_wave_order"):
+        _apply_card_wave_order(plan, choreography_plan.get("card_wave_order"))
+
+    if "flow_links" in choreography_plan:
+        raw_links = choreography_plan.get("flow_links")
+        plan["flow_links"] = []
+        if isinstance(raw_links, list):
+            for fl in raw_links[:6]:
+                if not isinstance(fl, dict):
+                    continue
+                src = str(fl.get("from") or "")
+                dst = str(fl.get("to") or "")
+                if src in name_to_grp and dst in name_to_grp and src != dst:
+                    dst_role = name_to_grp[dst].get("role")
+                    if dst_role in ("floating_badge", "emblem", "control_row", "card"):
+                        c_rgb = list(_hex_to_rgb01(fl.get("color_hex") or fl.get("rgb"), (0.20, 0.52, 0.95)))
+                        plan["flow_links"].append({
+                            "from": src,
+                            "to": dst,
+                            "rgb": c_rgb,
+                            "speed": round(_fclamp(fl.get("speed", 2.0), 0.3, 4.0, 2.0), 2),
+                        })
+
+    return _finalize_choreography_response(
+        parse_res=parse_res,
+        plan=plan,
+        used_model="inspector-edit",
+        effective_mode="custom_ai",
+        prompt_seed=f"inspector_{len(plan['groups'])}",
+        duration=duration,
+        width=width,
+        height=height,
+        fps=fps,
+        qa_report=None,
+    )
