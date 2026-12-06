@@ -28,10 +28,40 @@ import { HiSparkles } from 'react-icons/hi';
 import TaskDeliverablesViewer from './TaskDeliverablesViewer';
 import AgenticBlueprintViewer from './AgenticBlueprintViewer';
 import MarketplaceSubmissions from './MarketplaceSubmissions';
+import { useAuth } from '../context/AuthContext';
 import { downloadFile } from '../utils/fileDownloader';
 
 const rawApiBase = import.meta.env.VITE_API_BASE_URL || '';
 const API_BASE = rawApiBase.replace(/\/+$/, '');
+
+const toAssetUrl = (path) => {
+  if (!path || typeof path !== 'string') return '';
+  const trimmed = path.trim();
+  if (!trimmed) return '';
+  return /^https?:\/\//i.test(trimmed) ? trimmed : `${API_BASE}/${trimmed.replace(/^\/+/, '')}`;
+};
+
+const normalizeImageList = (raw) => {
+  if (!raw) return [];
+  let arr = [];
+  if (Array.isArray(raw)) {
+    arr = raw;
+  } else if (typeof raw === 'string') {
+    const t = raw.trim();
+    if (!t) return [];
+    if (t.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(t);
+        arr = Array.isArray(parsed) ? parsed : [t];
+      } catch {
+        arr = [t];
+      }
+    } else {
+      arr = [t];
+    }
+  }
+  return arr.map(toAssetUrl).filter(Boolean);
+};
 
 // ── JSON & Spec Viewer Helpers ───────────────────────────────────────────────
 const isColorHex = (str) => typeof str === 'string' && /^#([0-9A-F]{3}){1,2}$/i.test(str);
@@ -129,6 +159,7 @@ const DescriptionRenderer = ({ htmlContent }) => {
 };
 
 const TaskDetailsModal = ({ isOpen, onClose, taskId, initialTask = null }) => {
+  const { currentUser } = useAuth();
   const [task, setTask] = useState(initialTask);
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState('deliverables'); // 'deliverables' | 'instructions' | 'marketplace' | 'blueprint' | 'audit' | 'timeline'
@@ -369,22 +400,30 @@ const TaskDetailsModal = ({ isOpen, onClose, taskId, initialTask = null }) => {
                 {activeTab === 'deliverables' && (
                   <div className="space-y-6">
                     {/* Visual Work Image Preview */}
-                    {task.visual_image && (
-                      <div className="p-4 rounded-2xl bg-dark-900 border border-dark-700/80 space-y-3">
-                        <h4 className="text-xs font-bold text-emerald-400 uppercase tracking-wider flex items-center gap-2">
-                          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                          Designer Uploaded Work Preview
-                        </h4>
-                        <div className="max-w-md rounded-xl overflow-hidden border border-emerald-500/30 bg-dark-950">
-                          <img
-                            src={`${API_BASE}${task.visual_image}`}
-                            alt="Designer Work"
-                            className="w-full max-h-72 object-contain cursor-pointer hover:opacity-90 transition-opacity"
-                            onClick={() => setSelectedImage(`${API_BASE}${task.visual_image}`)}
-                          />
+                    {(() => {
+                      const visualImgs = normalizeImageList(task.visual_image);
+                      if (visualImgs.length === 0) return null;
+                      return (
+                        <div className="p-4 rounded-2xl bg-dark-900 border border-dark-700/80 space-y-3">
+                          <h4 className="text-xs font-bold text-emerald-400 uppercase tracking-wider flex items-center gap-2">
+                            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                            Designer Uploaded Work Preview
+                          </h4>
+                          <div className="flex flex-wrap gap-3">
+                            {visualImgs.map((imgUrl, idx) => (
+                              <div key={idx} className="max-w-md rounded-xl overflow-hidden border border-emerald-500/30 bg-dark-950">
+                                <img
+                                  src={imgUrl}
+                                  alt={`Designer Work ${idx + 1}`}
+                                  className="w-full max-h-72 object-contain cursor-pointer hover:opacity-90 transition-opacity"
+                                  onClick={() => setSelectedImage(imgUrl)}
+                                />
+                              </div>
+                            ))}
+                          </div>
                         </div>
-                      </div>
-                    )}
+                      );
+                    })()}
 
                     {/* Task Deliverables Component */}
                     <div className="p-5 rounded-2xl bg-dark-900 border border-dark-700/80">
@@ -421,34 +460,45 @@ const TaskDetailsModal = ({ isOpen, onClose, taskId, initialTask = null }) => {
                           <FiCheckSquare className="text-brand-400" /> Task Checklists
                         </h4>
                         <div className="space-y-2">
-                          {task.checklists.map((chk, idx) => (
-                            <div key={idx} className="flex items-center gap-2.5 text-xs text-white/80 p-2.5 rounded-xl bg-dark-950 border border-dark-700/60">
-                              <span className={`w-4 h-4 rounded-md flex items-center justify-center text-[10px] font-bold ${chk.completed ? 'bg-emerald-500 text-white' : 'bg-dark-800 text-white/40 border border-dark-700'}`}>
-                                {chk.completed ? '✓' : ''}
-                              </span>
-                              <span className={chk.completed ? 'line-through text-white/40' : ''}>
-                                {chk.text || chk.label || chk}
-                              </span>
-                            </div>
-                          ))}
+                          {task.checklists.map((chk, idx) => {
+                            const isDone = Boolean(chk?.is_completed || chk?.completed || chk?.done || chk?.checked);
+                            const label = typeof chk === 'string' ? chk : (chk.title || chk.text || chk.label || '');
+                            return (
+                              <div key={idx} className="flex items-center gap-2.5 text-xs text-white/80 p-2.5 rounded-xl bg-dark-950 border border-dark-700/60">
+                                <span className={`w-4 h-4 rounded-md flex items-center justify-center text-[10px] font-bold ${isDone ? 'bg-emerald-500 text-white' : 'bg-dark-800 text-white/40 border border-dark-700'}`}>
+                                  {isDone ? '✓' : ''}
+                                </span>
+                                <span className={isDone ? 'line-through text-white/40' : ''}>
+                                  {label}
+                                </span>
+                              </div>
+                            );
+                          })}
                         </div>
                       </div>
                     )}
 
                     {/* Reference Images */}
-                    {task.ref_image && (
-                      <div className="p-5 rounded-2xl bg-dark-900 border border-dark-700/80 space-y-3">
-                        <h4 className="text-xs font-bold text-white uppercase tracking-wider">Reference Images & Mockups</h4>
-                        <div className="flex flex-wrap gap-3">
-                          <img
-                            src={`${API_BASE}${task.ref_image}`}
-                            alt="Reference"
-                            className="w-32 h-32 rounded-xl object-cover border border-dark-700 cursor-pointer hover:border-brand-500 transition-all"
-                            onClick={() => setSelectedImage(`${API_BASE}${task.ref_image}`)}
-                          />
+                    {(() => {
+                      const refImgs = normalizeImageList(task.ref_image);
+                      if (refImgs.length === 0) return null;
+                      return (
+                        <div className="p-5 rounded-2xl bg-dark-900 border border-dark-700/80 space-y-3">
+                          <h4 className="text-xs font-bold text-white uppercase tracking-wider">Reference Images & Mockups</h4>
+                          <div className="flex flex-wrap gap-3">
+                            {refImgs.map((imgUrl, idx) => (
+                              <img
+                                key={idx}
+                                src={imgUrl}
+                                alt={`Reference ${idx + 1}`}
+                                className="w-32 h-32 rounded-xl object-cover border border-dark-700 cursor-pointer hover:border-brand-500 transition-all"
+                                onClick={() => setSelectedImage(imgUrl)}
+                              />
+                            ))}
+                          </div>
                         </div>
-                      </div>
-                    )}
+                      );
+                    })()}
                   </div>
                 )}
 
@@ -457,10 +507,11 @@ const TaskDetailsModal = ({ isOpen, onClose, taskId, initialTask = null }) => {
                   <div className="space-y-4">
                     <MarketplaceSubmissions
                       taskId={task.task_id || task.id}
-                      taskTitle={task.title}
-                      categoryName={task.category}
-                      previewImageUrl={task.visual_image || task.final_image_url}
-                      onSubmissionSuccess={() => fetchTaskDetails(task.task_id || task.id)}
+                      userId={task.user_id || task.staff_user_id}
+                      employeeId={task.employee_id}
+                      addedBy={currentUser?.id}
+                      addedByRole={currentUser?.roles?.includes('developer') ? 'developer' : (currentUser?.roles?.[0] || 'reviewer')}
+                      canManage={true}
                     />
                   </div>
                 )}

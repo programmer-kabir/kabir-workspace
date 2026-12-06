@@ -8,6 +8,7 @@ $allowed_origins = [
     'https://audit.creativecomputeracademy.com',
     'https://student.creativecomputeracademy.com',
     'https://review.creativecomputeracademy.com',
+    'https://teamlead.creativecomputeracademy.com',
     'https://creativecomputeracademy.com',
     'https://www.creativecomputeracademy.com',
     'http://localhost:5173',

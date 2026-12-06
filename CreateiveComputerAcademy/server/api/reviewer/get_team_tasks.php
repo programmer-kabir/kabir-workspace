@@ -5,6 +5,7 @@
 
 require_once __DIR__ . '/../../config/cors.php';
 require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/../../config/storage.php';
 require_once __DIR__ . '/team_lead_guard.php';
 
 $rawInput = @file_get_contents('php://input');
@@ -19,6 +20,8 @@ $leaderId = (int)$leader['id'];
 if ($leader['is_admin_or_dev'] && !empty($_GET['reviewer_user_id'])) {
     $leaderId = (int)$_GET['reviewer_user_id'];
 }
+
+$completedLimit = isset($_GET['completed_limit']) ? max(0, (int)$_GET['completed_limit']) : 60;
 
 $today = date('Y-m-d');
 $nowTime = date('H:i:s');
@@ -128,9 +131,12 @@ try {
             t.visual_image,
             t.submission_link,
             t.submitted_at,
+            t.reviewed_by,
             t.reviewed_at,
+            t.rejected_by,
             t.rejected_at,
             t.rejection_reason,
+            t.rejection_image,
             t.total_time_spent,
             t.timer_status,
             t.created_by,
@@ -140,6 +146,7 @@ try {
             t.child_category_id,
             t.custom_credit,
             t.creation_mode,
+            t.is_self_created,
             t.department_id,
             t.created_at,
             t.updated_at,
@@ -155,7 +162,9 @@ try {
             u.profile_picture AS staff_avatar,
             e.designation AS staff_designation,
             d.name AS department_name,
-            creator.name AS created_by_name
+            creator.name AS created_by_name,
+            (SELECT name FROM users WHERE id = t.reviewed_by LIMIT 1) AS reviewed_by_name,
+            (SELECT name FROM users WHERE id = t.rejected_by LIMIT 1) AS rejected_by_name
          FROM tasks t
          INNER JOIN employees e ON t.assigned_to = e.id
          INNER JOIN users u ON e.user_id = u.id
@@ -181,6 +190,7 @@ try {
     $deliveriesByTask = [];
     $marketplaceByTask = [];
     $commentCountByTask = [];
+    $blueprintsByTask = [];
 
     if (!empty($taskIds)) {
         $tPlaceholders = implode(',', array_fill(0, count($taskIds), '?'));
@@ -199,26 +209,34 @@ try {
 
         try {
             $delStmt = $db->prepare(
-                "SELECT task_id, final_file_url, final_image_url, fix_notes
+                "SELECT task_id, final_file_url, final_image_url, storage_provider, fix_notes
                  FROM task_final_deliveries
                  WHERE task_id IN ($tPlaceholders)"
             );
             $delStmt->execute($taskIds);
             foreach ($delStmt->fetchAll(PDO::FETCH_ASSOC) as $dl) {
-                $deliveriesByTask[(int)$dl['task_id']] = $dl;
+                $deliveriesByTask[(int)$dl['task_id']] = function_exists('formatFinalDelivery')
+                    ? formatFinalDelivery($dl)
+                    : $dl;
             }
         } catch (Throwable $e) {}
 
         try {
             $subStmt = $db->prepare(
-                "SELECT id, task_id, file_url, file_name, file_type, submitted_at
+                "SELECT id, task_id, file_type, file_name, file_url, file_key, storage_provider,
+                        file_size, file_ext, mime_type,
+                        (file_type = 'preview') AS is_image,
+                        (file_type = 'video') AS is_video,
+                        created_at
                  FROM task_submissions
                  WHERE task_id IN ($tPlaceholders)
                  ORDER BY id ASC"
             );
             $subStmt->execute($taskIds);
             foreach ($subStmt->fetchAll(PDO::FETCH_ASSOC) as $s) {
-                $submissionsByTask[(int)$s['task_id']][] = $s;
+                $submissionsByTask[(int)$s['task_id']][] = function_exists('formatSubmissionItem')
+                    ? formatSubmissionItem($s)
+                    : $s;
             }
         } catch (Throwable $e) {}
 
@@ -256,7 +274,37 @@ try {
                 $commentCountByTask[(int)$cm['task_id']] = (int)$cm['cnt'];
             }
         } catch (Throwable $e) {}
+
+        try {
+            $bvStmt = $db->prepare(
+                "SELECT id, task_id, variant_name, ai_model_used, is_active, blueprint_json, created_at
+                 FROM task_blueprint_variants
+                 WHERE task_id IN ($tPlaceholders)
+                 ORDER BY is_active DESC, id ASC"
+            );
+            $bvStmt->execute($taskIds);
+            foreach ($bvStmt->fetchAll(PDO::FETCH_ASSOC) as $bv) {
+                $tidBv = (int)$bv['task_id'];
+                $bv['blueprint_data'] = !empty($bv['blueprint_json']) ? json_decode($bv['blueprint_json'], true) : null;
+                $bv['is_active'] = (int)$bv['is_active'] === 1;
+                $blueprintsByTask[$tidBv][] = $bv;
+            }
+        } catch (Throwable $e) {}
     }
+
+    $parseMediaList = function ($val) {
+        if (is_array($val)) {
+            return array_values(array_filter($val, fn($x) => is_string($x) && trim($x) !== ''));
+        }
+        if (!is_string($val) || trim($val) === '') {
+            return [];
+        }
+        $decoded = json_decode($val, true);
+        if (is_array($decoded)) {
+            return array_values(array_filter($decoded, fn($x) => is_string($x) && trim($x) !== ''));
+        }
+        return [trim($val)];
+    };
 
     $counts = [
         'all' => 0,
@@ -268,56 +316,13 @@ try {
         'unassigned' => 0,
     ];
     $activeLoadByUser = [];
+    $completedIncluded = 0;
+    $hasMoreCompleted = false;
 
     $tasks = [];
     foreach ($rawTasks as $row) {
         $tid = (int)$row['task_id'];
         $uid = (int)$row['user_id'];
-
-        if (isset($row['custom_credit']) && $row['custom_credit'] !== null && (int)$row['custom_credit'] > 0) {
-            $row['credit'] = (int)$row['custom_credit'];
-            $row['is_custom_credit'] = true;
-        } elseif (!empty($row['child_credit']) && (int)$row['child_credit'] > 0) {
-            $row['credit'] = (int)$row['child_credit'];
-            $row['is_custom_credit'] = false;
-        } elseif (!empty($row['sub_credit']) && (int)$row['sub_credit'] > 0) {
-            $row['credit'] = (int)$row['sub_credit'];
-            $row['is_custom_credit'] = false;
-        } elseif (!empty($row['main_credit']) && (int)$row['main_credit'] > 0) {
-            $row['credit'] = (int)$row['main_credit'];
-            $row['is_custom_credit'] = false;
-        } else {
-            $row['credit'] = 5;
-            $row['is_custom_credit'] = false;
-        }
-
-        $row['checklists'] = (!empty($row['checklists']) && is_string($row['checklists']))
-            ? (json_decode($row['checklists'], true) ?: [])
-            : [];
-        $row['ref_links'] = (!empty($row['ref_links']) && is_string($row['ref_links']))
-            ? (json_decode($row['ref_links'], true) ?: [])
-            : [];
-        $row['ref_image'] = (!empty($row['ref_image']) && is_string($row['ref_image']))
-            ? (json_decode($row['ref_image'], true) ?: [])
-            : [];
-        $row['visual_image'] = (!empty($row['visual_image']) && is_string($row['visual_image']))
-            ? (json_decode($row['visual_image'], true) ?: [])
-            : [];
-        $rv = $reviewsByTask[$tid] ?? null;
-        $dl = $deliveriesByTask[$tid] ?? null;
-        $row['review_rating'] = $rv['rating'] ?? null;
-        $row['review_feedback'] = $rv['feedback_notes'] ?? null;
-        $row['review_tags'] = ($rv && !empty($rv['tags']) && is_string($rv['tags']))
-            ? (json_decode($rv['tags'], true) ?: [])
-            : [];
-        $row['final_file_url'] = $dl['final_file_url'] ?? null;
-        $row['final_image_url'] = $dl['final_image_url'] ?? null;
-        $row['delivery_fix_notes'] = $dl['fix_notes'] ?? null;
-
-        $row['submissions'] = $submissionsByTask[$tid] ?? [];
-        $row['marketplace_summary'] = $marketplaceByTask[$tid] ?? ['total' => 0, 'approved' => 0, 'pending' => 0, 'rejected' => 0];
-        $row['comments_count'] = $commentCountByTask[$tid] ?? 0;
-        $row['can_edit'] = !in_array($row['status'], ['Completed', 'In Review'], true);
 
         $counts['all']++;
         switch ($row['status']) {
@@ -343,6 +348,56 @@ try {
                 $counts['unassigned']++;
                 break;
         }
+
+        if ($row['status'] === 'Completed' && $completedLimit > 0 && $completedIncluded >= $completedLimit) {
+            $hasMoreCompleted = true;
+            continue;
+        }
+        if ($row['status'] === 'Completed') {
+            $completedIncluded++;
+        }
+
+        if (isset($row['custom_credit']) && $row['custom_credit'] !== null && (int)$row['custom_credit'] > 0) {
+            $row['credit'] = (int)$row['custom_credit'];
+            $row['is_custom_credit'] = true;
+        } elseif (!empty($row['child_credit']) && (int)$row['child_credit'] > 0) {
+            $row['credit'] = (int)$row['child_credit'];
+            $row['is_custom_credit'] = false;
+        } elseif (!empty($row['sub_credit']) && (int)$row['sub_credit'] > 0) {
+            $row['credit'] = (int)$row['sub_credit'];
+            $row['is_custom_credit'] = false;
+        } elseif (!empty($row['main_credit']) && (int)$row['main_credit'] > 0) {
+            $row['credit'] = (int)$row['main_credit'];
+            $row['is_custom_credit'] = false;
+        } else {
+            $row['credit'] = 5;
+            $row['is_custom_credit'] = false;
+        }
+
+        $row['category_credit'] = $row['credit'];
+
+        $row['checklists'] = (!empty($row['checklists']) && is_string($row['checklists']))
+            ? (json_decode($row['checklists'], true) ?: [])
+            : [];
+        $row['ref_links'] = $parseMediaList($row['ref_links'] ?? null);
+        $row['ref_image'] = $parseMediaList($row['ref_image'] ?? null);
+        $row['visual_image'] = $parseMediaList($row['visual_image'] ?? null);
+        $row['blueprint_variants'] = $blueprintsByTask[$tid] ?? [];
+        $rv = $reviewsByTask[$tid] ?? null;
+        $dl = $deliveriesByTask[$tid] ?? null;
+        $row['review_rating'] = $rv['rating'] ?? null;
+        $row['review_feedback'] = $rv['feedback_notes'] ?? null;
+        $row['review_tags'] = ($rv && !empty($rv['tags']) && is_string($rv['tags']))
+            ? (json_decode($rv['tags'], true) ?: [])
+            : [];
+        $row['final_file_url'] = $dl['final_file_url'] ?? null;
+        $row['final_image_url'] = $dl['final_image_url'] ?? null;
+        $row['delivery_fix_notes'] = $dl['fix_notes'] ?? null;
+
+        $row['submissions'] = $submissionsByTask[$tid] ?? [];
+        $row['marketplace_summary'] = $marketplaceByTask[$tid] ?? ['total' => 0, 'approved' => 0, 'pending' => 0, 'rejected' => 0];
+        $row['comments_count'] = $commentCountByTask[$tid] ?? 0;
+        $row['can_edit'] = !in_array($row['status'], ['Completed', 'In Review'], true);
 
         $tasks[] = $row;
     }
@@ -383,7 +438,9 @@ try {
         'leader_id' => $leaderId,
         'team' => $teamMembers,
         'tasks' => $tasks,
-        'counts' => $counts
+        'counts' => $counts,
+        'has_more_completed' => $hasMoreCompleted,
+        'completed_limit' => $completedLimit
     ]);
 } catch (Throwable $e) {
     http_response_code(500);

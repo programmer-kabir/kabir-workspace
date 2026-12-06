@@ -153,7 +153,7 @@ const Dashboard = () => {
             <span>Team Attendance</span>
           </button>
           <button
-            onClick={() => navigate('/pending')}
+            onClick={() => navigate('/team-tasks?status=In%20Review')}
             className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-brand-600 via-brand-500 to-indigo-600 !text-white font-bold text-xs shadow-lg shadow-brand-500/25 hover:shadow-brand-500/40 hover:scale-[1.02] active:scale-95 transition-all cursor-pointer"
           >
             <FiEye size={15} className="text-white shrink-0" />
@@ -185,14 +185,14 @@ const Dashboard = () => {
           value={stats?.in_review ?? 0}
           sub="Action needed"
           color="purple"
-          onClick={() => navigate('/pending')}
+          onClick={() => navigate('/team-tasks?status=In%20Review')}
         />
         <StatCard
           icon={FiClock}
           label="Tasks In Progress"
           value={stats?.in_progress ?? 0}
           color="yellow"
-          onClick={() => navigate('/pending')}
+          onClick={() => navigate('/team-tasks?status=In%20Progress')}
         />
       </div>
 

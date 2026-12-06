@@ -74,21 +74,32 @@ try {
     $deadlineTime = (!empty($data->deadline_time) && $data->deadline_time !== '') ? trim((string)$data->deadline_time) : null;
     $categoryNameLog = !empty($data->category) ? trim((string)$data->category) : 'General';
 
-    // Checklists as normalized JSON array
+    // Checklists as normalized JSON array (compatible with both title/is_completed and text/completed)
     $checklistsArr = [];
     if (isset($data->checklists)) {
         $decoded = is_string($data->checklists) ? json_decode($data->checklists, true) : json_decode(json_encode($data->checklists), true);
         if (is_array($decoded)) {
             foreach ($decoded as $idx => $item) {
-                if (is_string($item) && trim($item) !== '') {
-                    $checklistsArr[] = ['id' => 'chk_' . ($idx + 1), 'text' => trim($item), 'completed' => false];
-                } elseif (is_array($item) && !empty(trim((string)($item['text'] ?? $item['label'] ?? '')))) {
-                    $checklistsArr[] = [
-                        'id' => !empty($item['id']) ? (string)$item['id'] : ('chk_' . ($idx + 1)),
-                        'text' => trim((string)($item['text'] ?? $item['label'])),
-                        'completed' => !empty($item['completed']) || !empty($item['done']) || !empty($item['checked'])
-                    ];
+                $itemId = (is_array($item) && !empty($item['id'])) ? (string)$item['id'] : ('chk_' . ($idx + 1));
+                $itemText = is_string($item)
+                    ? trim($item)
+                    : trim((string)($item['title'] ?? $item['text'] ?? $item['label'] ?? ''));
+                if ($itemText === '') {
+                    continue;
                 }
+                $isDone = is_array($item) && (
+                    !empty($item['is_completed']) ||
+                    !empty($item['completed']) ||
+                    !empty($item['done']) ||
+                    !empty($item['checked'])
+                );
+                $checklistsArr[] = [
+                    'id' => $itemId,
+                    'title' => $itemText,
+                    'text' => $itemText,
+                    'is_completed' => $isDone,
+                    'completed' => $isDone
+                ];
             }
         }
     }

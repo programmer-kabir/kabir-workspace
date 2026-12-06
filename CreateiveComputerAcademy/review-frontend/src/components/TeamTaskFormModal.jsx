@@ -59,7 +59,16 @@ export default function TeamTaskFormModal({
     axios.get(`${API_BASE}api/categories/get_categories.php`)
       .then((res) => {
         if (res.data?.status === 'success') {
-          setCategories(res.data.flat || res.data.data || res.data.categories || []);
+          const payload = res.data.data;
+          const list =
+            (Array.isArray(res.data.raw) && res.data.raw) ||
+            (Array.isArray(payload?.raw) && payload.raw) ||
+            (Array.isArray(payload?.tree) && payload.tree) ||
+            (Array.isArray(res.data.flat) && res.data.flat) ||
+            (Array.isArray(payload) && payload) ||
+            (Array.isArray(res.data.categories) && res.data.categories) ||
+            [];
+          setCategories(list);
         }
       })
       .catch(() => {});
@@ -81,11 +90,19 @@ export default function TeamTaskFormModal({
       setDeadlineTime(initialTask.deadline_time ? String(initialTask.deadline_time).slice(0, 5) : '');
       setChecklists(
         Array.isArray(initialTask.checklists)
-          ? initialTask.checklists.map((c, idx) => ({
-              id: c.id || `chk_${idx + 1}`,
-              text: typeof c === 'string' ? c : (c.text || c.label || ''),
-              completed: Boolean(c.completed || c.done || c.checked),
-            })).filter(c => c.text)
+          ? initialTask.checklists.map((c, idx) => {
+              const txt = typeof c === 'string' ? c : (c.title || c.text || c.label || '');
+              const done = typeof c === 'object' && c !== null
+                ? Boolean(c.is_completed || c.completed || c.done || c.checked)
+                : false;
+              return {
+                id: c?.id || `chk_${idx + 1}`,
+                title: txt,
+                text: txt,
+                is_completed: done,
+                completed: done,
+              };
+            }).filter(c => c.text)
           : []
       );
       setRefLinks(Array.isArray(initialTask.ref_links) ? initialTask.ref_links : []);
@@ -109,13 +126,19 @@ export default function TeamTaskFormModal({
     setNewRefLink('');
   }, [isOpen, initialTask, preselectedUserId, teamMembers]);
 
-  // Flatten helper if nested categories are returned
+  // Flatten helper if nested categories are returned (deduped by id+level)
   const flatCategories = useMemo(() => {
     const out = [];
+    const seen = new Set();
     const walk = (list) => {
       if (!Array.isArray(list)) return;
       for (const item of list) {
-        out.push(item);
+        if (!item || typeof item !== 'object') continue;
+        const key = `${item.level || ''}_${item.id}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          out.push(item);
+        }
         if (Array.isArray(item.children)) walk(item.children);
         if (Array.isArray(item.subcategories)) walk(item.subcategories);
       }
@@ -133,9 +156,24 @@ export default function TeamTaskFormModal({
     [flatCategories, categoryId]
   );
   const childCategories = useMemo(
-    () => flatCategories.filter(c => String(c.parent_id) === String(subcategoryId) && (c.level === 'child' || !c.level)),
-    [flatCategories, subcategoryId]
+    () => flatCategories.filter(c =>
+      (String(c.parent_id) === String(subcategoryId) && (c.level === 'child' || !c.level)) ||
+      (!subcategoryId && String(c.parent_id) === String(categoryId) && c.level === 'child')
+    ),
+    [flatCategories, categoryId, subcategoryId]
   );
+
+  const normalizeDefaultChecklists = (list) =>
+    list.map((txt, idx) => {
+      const label = typeof txt === 'string' ? txt : (txt.title || txt.text || txt.label || '');
+      return {
+        id: `chk_${idx + 1}`,
+        title: label,
+        text: label,
+        is_completed: false,
+        completed: false,
+      };
+    }).filter(c => c.text);
 
   // Auto-fill checklist & default credit when choosing category in Create mode
   const handleSelectMainCategory = (val) => {
@@ -145,11 +183,7 @@ export default function TeamTaskFormModal({
     if (!isEditMode) {
       const cat = flatCategories.find(c => String(c.id) === String(val));
       if (cat && Array.isArray(cat.default_checklists) && cat.default_checklists.length > 0) {
-        setChecklists(cat.default_checklists.map((txt, idx) => ({
-          id: `chk_${idx + 1}`,
-          text: typeof txt === 'string' ? txt : (txt.text || txt.label || ''),
-          completed: false,
-        })).filter(c => c.text));
+        setChecklists(normalizeDefaultChecklists(cat.default_checklists));
       }
     }
   };
@@ -160,11 +194,7 @@ export default function TeamTaskFormModal({
     if (!isEditMode) {
       const cat = flatCategories.find(c => String(c.id) === String(val));
       if (cat && Array.isArray(cat.default_checklists) && cat.default_checklists.length > 0) {
-        setChecklists(cat.default_checklists.map((txt, idx) => ({
-          id: `chk_${idx + 1}`,
-          text: typeof txt === 'string' ? txt : (txt.text || txt.label || ''),
-          completed: false,
-        })).filter(c => c.text));
+        setChecklists(normalizeDefaultChecklists(cat.default_checklists));
       }
     }
   };
@@ -174,11 +204,7 @@ export default function TeamTaskFormModal({
     if (!isEditMode) {
       const cat = flatCategories.find(c => String(c.id) === String(val));
       if (cat && Array.isArray(cat.default_checklists) && cat.default_checklists.length > 0) {
-        setChecklists(cat.default_checklists.map((txt, idx) => ({
-          id: `chk_${idx + 1}`,
-          text: typeof txt === 'string' ? txt : (txt.text || txt.label || ''),
-          completed: false,
-        })).filter(c => c.text));
+        setChecklists(normalizeDefaultChecklists(cat.default_checklists));
       }
     }
   };
@@ -206,7 +232,7 @@ export default function TeamTaskFormModal({
   const handleAddChecklist = () => {
     const t = newChecklistText.trim();
     if (!t) return;
-    setChecklists(prev => [...prev, { id: `chk_${Date.now()}`, text: t, completed: false }]);
+    setChecklists(prev => [...prev, { id: `chk_${Date.now()}`, title: t, text: t, is_completed: false, completed: false }]);
     setNewChecklistText('');
   };
 
@@ -417,7 +443,7 @@ export default function TeamTaskFormModal({
               <select
                 value={childCategoryId}
                 onChange={(e) => handleSelectChildCategory(e.target.value)}
-                disabled={!subcategoryId}
+                disabled={!subcategoryId && childCategories.length === 0}
                 className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white text-xs outline-none focus:border-brand-500 disabled:opacity-40"
               >
                 <option value="">-- Optional --</option>
@@ -524,8 +550,8 @@ export default function TeamTaskFormModal({
               <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
                 {checklists.map((chk, idx) => (
                   <div key={chk.id || idx} className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-white/5 border border-white/5 text-xs">
-                    <span className={`truncate ${chk.completed ? 'line-through text-emerald-400' : 'text-white/80'}`}>
-                      {chk.completed ? '✓ ' : `${idx + 1}. `}{chk.text}
+                    <span className={`truncate ${(chk.is_completed || chk.completed) ? 'line-through text-emerald-400' : 'text-white/80'}`}>
+                      {(chk.is_completed || chk.completed) ? '✓ ' : `${idx + 1}. `}{chk.title || chk.text}
                     </span>
                     <button
                       type="button"

@@ -108,10 +108,15 @@ try {
     $oldCheckedById = [];
     $oldCheckedByText = [];
     foreach ($oldChecklists as $oc) {
-        $isDone = is_array($oc) && (!empty($oc['completed']) || !empty($oc['done']) || !empty($oc['checked']));
+        $isDone = is_array($oc) && (
+            !empty($oc['is_completed']) ||
+            !empty($oc['completed']) ||
+            !empty($oc['done']) ||
+            !empty($oc['checked'])
+        );
         if ($isDone) {
             if (!empty($oc['id'])) $oldCheckedById[(string)$oc['id']] = true;
-            $normText = strtolower(trim((string)($oc['text'] ?? $oc['label'] ?? '')));
+            $normText = strtolower(trim((string)($oc['title'] ?? $oc['text'] ?? $oc['label'] ?? '')));
             if ($normText !== '') $oldCheckedByText[$normText] = true;
         }
     }
@@ -122,16 +127,24 @@ try {
         if (is_array($decoded)) {
             foreach ($decoded as $idx => $item) {
                 $itemId = is_array($item) && !empty($item['id']) ? (string)$item['id'] : ('chk_' . ($idx + 1));
-                $itemText = is_string($item) ? trim($item) : trim((string)($item['text'] ?? $item['label'] ?? ''));
+                $itemText = is_string($item) ? trim($item) : trim((string)($item['title'] ?? $item['text'] ?? $item['label'] ?? ''));
                 if ($itemText === '') continue;
 
                 $norm = strtolower($itemText);
                 $wasDone = isset($oldCheckedById[$itemId]) || isset($oldCheckedByText[$norm]);
-                $explicitDone = is_array($item) && (!empty($item['completed']) || !empty($item['done']) || !empty($item['checked']));
+                $explicitDone = is_array($item) && (
+                    !empty($item['is_completed']) ||
+                    !empty($item['completed']) ||
+                    !empty($item['done']) ||
+                    !empty($item['checked'])
+                );
+                $finalDone = $explicitDone || $wasDone;
                 $checklistsArr[] = [
                     'id' => $itemId,
+                    'title' => $itemText,
                     'text' => $itemText,
-                    'completed' => $explicitDone || $wasDone
+                    'is_completed' => $finalDone,
+                    'completed' => $finalDone
                 ];
             }
         }

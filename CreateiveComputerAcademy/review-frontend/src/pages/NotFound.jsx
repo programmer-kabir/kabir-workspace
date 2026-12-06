@@ -22,9 +22,8 @@ const NotFound = () => {
 
   const quickLinks = [
     { label: 'Dashboard', path: '/', icon: <FiHome className="w-4 h-4" /> },
-    { label: 'Pending Reviews', path: '/pending', icon: <FiClock className="w-4 h-4" /> },
+    { label: 'Team Tasks & QA', path: '/team-tasks', icon: <FiClock className="w-4 h-4" /> },
     { label: 'Completed Reviews', path: '/completed', icon: <FiCheckCircle className="w-4 h-4" /> },
-    { label: 'Rejected Reviews', path: '/rejected', icon: <FiXCircle className="w-4 h-4" /> },
     { label: 'Leaderboard', path: '/leaderboard', icon: <FiAward className="w-4 h-4" /> },
     { label: 'Team List', path: '/team', icon: <FiUsers className="w-4 h-4" /> },
   ];

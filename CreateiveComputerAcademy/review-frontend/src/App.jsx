@@ -1,4 +1,4 @@
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import ProtectedRoute from './routes/ProtectedRoute';
@@ -8,9 +8,7 @@ import Dashboard from './pages/Dashboard';
 import TeamList from './pages/TeamList';
 import StaffReview from './pages/StaffReview';
 import Leaderboard from './pages/Leaderboard';
-import PendingReviews from './pages/PendingReviews';
 import CompletedReviews from './pages/CompletedReviews';
-import RejectedReviews from './pages/RejectedReviews';
 import Profile from './pages/Profile';
 import Settings from './pages/Settings';
 import Reports from './pages/Reports';
@@ -21,6 +19,13 @@ import TeamTasks from './pages/TeamTasks';
 import TeamMarketplace from './pages/TeamMarketplace';
 import TeamAttendanceReport from './pages/TeamAttendanceReport';
 import NotFound from './pages/NotFound';
+
+const TeamTaskRedirect = ({ status }) => {
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  params.set('status', status);
+  return <Navigate to={`/team-tasks?${params.toString()}`} replace />;
+};
 
 function App() {
   return (
@@ -48,11 +53,7 @@ function App() {
             </ProtectedRoute>
           } />
 
-          <Route path="/pending" element={
-            <ProtectedRoute>
-              <ReviewerLayout><PendingReviews /></ReviewerLayout>
-            </ProtectedRoute>
-          } />
+          <Route path="/pending" element={<TeamTaskRedirect status="In Review" />} />
 
           <Route path="/completed" element={
             <ProtectedRoute>
@@ -60,11 +61,7 @@ function App() {
             </ProtectedRoute>
           } />
 
-          <Route path="/rejected" element={
-            <ProtectedRoute>
-              <ReviewerLayout><RejectedReviews /></ReviewerLayout>
-            </ProtectedRoute>
-          } />
+          <Route path="/rejected" element={<TeamTaskRedirect status="Rejected" />} />
 
           <Route path="/team" element={
             <ProtectedRoute>

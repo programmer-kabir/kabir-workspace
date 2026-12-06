@@ -213,9 +213,9 @@ const Credits = () => {
     const desc = (tx?.description || '').toLowerCase();
 
     if (type.includes('rejection') || desc.includes('rejection') || desc.includes('reject')) {
-      navigate(`/rejected?taskId=${taskId}`, { state: { taskId } });
+      navigate(`/team-tasks?status=Rejected&taskId=${taskId}`, { state: { taskId } });
     } else if (type.includes('pending') || desc.includes('pending')) {
-      navigate(`/pending?taskId=${taskId}`, { state: { taskId } });
+      navigate(`/team-tasks?status=In%20Review&taskId=${taskId}`, { state: { taskId } });
     } else {
       navigate(`/completed?taskId=${taskId}`, { state: { taskId } });
     }
