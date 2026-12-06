@@ -107,12 +107,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     rgroup.add_argument(
         "--format", dest="output_format", default=None,
-        choices = ["mp4", "webm", "mov", "png"],
-        help = "Output container or PNG sequence (default: mp4)",
+        choices = ["mp4", "webm", "mov", "png", "gif"],
+        help = "Output container, GIF, or PNG sequence (default: mp4)",
     )
     rgroup.add_argument(
         "--transparent", action="store_true", default=None,
-        help = "Preserve alpha channel (supported with --format webm, mov, png)",
+        help = "Preserve alpha channel (supported with --format webm, mov, png, gif)",
     )
     rgroup.add_argument(
         "--audio", metavar="PATH", default=None,
@@ -218,6 +218,8 @@ def _resolve_codec(explicit_codec: Optional[str], output_format: str) -> str:
         return "libvpx-vp9"
     if output_format == "mov":
         return "prores_ks"
+    if output_format == "gif":
+        return "gif"
     return "libx264"
 
 

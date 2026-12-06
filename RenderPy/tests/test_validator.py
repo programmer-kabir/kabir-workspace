@@ -123,3 +123,24 @@ class TestPreflightValidator:
         config = make_config(output_path=tempfile.gettempdir())
         report = PreflightValidator().validate(script, config, dry_run=False)
         assert report.has_io_errors is True
+
+    def test_gif_allows_transparent_and_warns_audio(self):
+        script = load_minimal()
+        with tempfile.TemporaryDirectory() as td:
+            wav_path = os.path.join(td, "track.wav")
+            with open(wav_path, "wb") as fh:
+                fh.write(b"RIFF")
+            out_gif = os.path.join(td, "anim.gif")
+            config = make_config(
+                width=321,
+                height=181,
+                output_format="gif",
+                codec="gif",
+                transparent=True,
+                audio_path=wav_path,
+                output_path=out_gif,
+            )
+            report = PreflightValidator().validate(script, config, dry_run=True)
+            non_ffmpeg = [i for i in report.errors() if "FFMPEG" not in i.code]
+            assert len(non_ffmpeg) == 0
+            assert any(w.code == "AUDIO_IGNORED_FOR_GIF" for w in report.warnings())

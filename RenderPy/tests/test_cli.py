@@ -128,6 +128,27 @@ class TestFullRender:
         not _has_ffmpeg,
         reason="FFmpeg not available",
     )
+    def test_gif_transparent_export(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, "alpha.gif")
+            result = run(
+                fixture("minimal_script.py"),
+                "--format", "gif",
+                "--transparent",
+                "--end-frame", "4",
+                "--output", out,
+                timeout=120,
+            )
+            assert result.returncode == 0
+            assert os.path.isfile(out)
+            with open(out, "rb") as fh:
+                hdr = fh.read(6)
+            assert hdr in (b"GIF87a", b"GIF89a")
+
+    @pytest.mark.skipif(
+        not _has_ffmpeg,
+        reason="FFmpeg not available",
+    )
     def test_frame_error_recovery_completes(self):
         """Script that errors on frame 5 should still complete."""
         with tempfile.TemporaryDirectory() as td:
@@ -200,6 +221,27 @@ class TestFullRender:
         not _has_ffmpeg,
         reason="FFmpeg not available",
     )
+    def test_gif_transparent_export(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, "alpha.gif")
+            result = run(
+                fixture("minimal_script.py"),
+                "--format", "gif",
+                "--transparent",
+                "--end-frame", "4",
+                "--output", out,
+                timeout=120,
+            )
+            assert result.returncode == 0
+            assert os.path.isfile(out)
+            with open(out, "rb") as fh:
+                hdr = fh.read(6)
+            assert hdr in (b"GIF87a", b"GIF89a")
+
+    @pytest.mark.skipif(
+        not _has_ffmpeg,
+        reason="FFmpeg not available",
+    )
     def test_webm_transparent_and_audio_muxing(self):
         import wave
         with tempfile.TemporaryDirectory() as td:
@@ -223,6 +265,27 @@ class TestFullRender:
             assert result.returncode == 0
             assert os.path.isfile(out)
             assert os.path.getsize(out) > 0
+
+    @pytest.mark.skipif(
+        not _has_ffmpeg,
+        reason="FFmpeg not available",
+    )
+    def test_gif_transparent_export(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, "alpha.gif")
+            result = run(
+                fixture("minimal_script.py"),
+                "--format", "gif",
+                "--transparent",
+                "--end-frame", "4",
+                "--output", out,
+                timeout=120,
+            )
+            assert result.returncode == 0
+            assert os.path.isfile(out)
+            with open(out, "rb") as fh:
+                hdr = fh.read(6)
+            assert hdr in (b"GIF87a", b"GIF89a")
 
 
 class TestPhase3And4Commands:

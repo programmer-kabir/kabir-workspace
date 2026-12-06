@@ -9,12 +9,30 @@ import {
   Code,
   CheckCircle2,
   AlertCircle,
+  Copy,
+  RotateCcw,
+  Sliders,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Loader2,
+  XCircle,
+  Film,
+  Palette,
+  History,
+  Trash2,
+  ChevronDown,
+  Layers,
+  Package,
 } from 'lucide-react';
-import { studioApi } from '../services/api';
+import { studioApi, AgentAction, SavedIconRecord, StockBundleMeta, triggerBrowserBlobDownload } from '../services/api';
 import { SystemInfo } from '../types/pywebview';
+import { useStudioAgent } from '../context/StudioAgentContext';
 
 interface IconAnimatorStudioProps {
   systemInfo?: SystemInfo | null;
+  isActive?: boolean;
+  isAgentChatOpen?: boolean;
+  onVideoSaved?: () => void;
 }
 
 interface RiggedLayer {
@@ -41,6 +59,8 @@ interface QueueItem {
   aiCustomCss: string;
   aiSeoTitle: string;
   aiSeoKeywords: string;
+  seoLocked?: boolean;
+  source?: string;
 }
 
 const DEFAULT_PET_CARE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1366 768">
@@ -64,12 +84,18 @@ function sanitizeAiCss(rawCss: string): string {
     .trim();
 }
 
-export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
+export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = ({
+  isActive = false,
+  isAgentChatOpen = false,
+  onVideoSaved,
+}) => {
+  const { updateSummary, registerIconAdapter, setGlobalRender } = useStudioAgent();
   // Batch Queue
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [activeIndex, setActiveIndex] = useState<number>(0);
   const [autoAi, setAutoAi] = useState<boolean>(true);
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
 
   // Styling & Options
   const [primaryColor, setPrimaryColor] = useState<string>('#0F766E');
@@ -88,24 +114,42 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
   const [isAiGenerating, setIsAiGenerating] = useState<boolean>(false);
   const [isRecording, setIsRecording] = useState<boolean>(false);
   const [recordingProgress, setRecordingProgress] = useState<number>(0);
+  const [batchStatus, setBatchStatus] = useState<{
+    current: number;
+    total: number;
+    name: string;
+  } | null>(null);
+  const [exportedPack, setExportedPack] = useState<{
+    packName: string;
+    items: StockBundleMeta[];
+  } | null>(null);
+  const [isDownloadingBundle, setIsDownloadingBundle] = useState<boolean>(false);
+  const batchCancelRef = useRef<boolean>(false);
   const [showPasteModal, setShowPasteModal] = useState<boolean>(false);
   const [pasteModalName, setPasteModalName] = useState<string>('');
   const [pasteModalNiche, setPasteModalNiche] = useState<string>('');
   const [pasteModalSvg, setPasteModalSvg] = useState<string>('');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [iconHistory, setIconHistory] = useState<SavedIconRecord[]>([]);
+  const [showHistoryDrawer, setShowHistoryDrawer] = useState<boolean>(false);
 
   // Render Result State
   const [completedVideoPath, setCompletedVideoPath] = useState<string | null>(null);
+  const [completedVideoId, setCompletedVideoId] = useState<string | null>(null);
   const [showVideoOnStage, setShowVideoOnStage] = useState<boolean>(false);
   const [renderError, setRenderError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const previewContainerRef = useRef<HTMLDivElement>(null);
   const pollIntervalRef = useRef<any>(null);
+  const activeJobIdRef = useRef<string | null>(null);
   const toastTimerRef = useRef<any>(null);
   const queueRef = useRef<QueueItem[]>([]);
   const activeItemIdRef = useRef<string | null>(null);
   const initializedRef = useRef<boolean>(false);
+  const isHydratedRef = useRef<boolean>(false);
+  const saveWsTimerRef = useRef<any>(null);
+  const historySyncTimerRef = useRef<any>(null);
 
   useEffect(() => {
     queueRef.current = queue;
@@ -120,7 +164,6 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
     };
   }, []);
 
-  // Toast Notification Helper
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -129,7 +172,35 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
     }, 2600);
   }, []);
 
-  // Copy to Clipboard Helper
+  const persistIconRecord = useCallback(async (item: QueueItem, overrides?: Partial<SavedIconRecord>) => {
+    try {
+      const live = iconLiveRef.current;
+      const res = await studioApi.upsertIconHistory({
+        id: item.id,
+        name: item.name,
+        niche: item.niche,
+        svg_content: item.rawSvg,
+        primary_color: overrides?.primary_color || item.primaryColor,
+        secondary_color: overrides?.secondary_color || item.secondaryColor,
+        bg_mode: (overrides?.bg_mode || live.bgMode) as 'white' | 'dark' | 'chroma' | 'alpha',
+        preset: (overrides?.preset || live.preset) as SavedIconRecord['preset'],
+        speed: overrides?.speed ?? live.speed,
+        resolution: (overrides?.resolution || live.resolution) as '1080p' | '4k',
+        ai_concept: item.aiConcept,
+        ai_custom_css: item.aiCustomCss,
+        seo_title: overrides?.seo_title ?? (item.aiSeoTitle || live.seoTitle),
+        seo_keywords: overrides?.seo_keywords ?? (item.aiSeoKeywords || live.seoKeywords),
+        source: overrides?.source || item.source || 'upload',
+      });
+      if (res.success && res.icon) {
+        const saved = res.icon;
+        setIconHistory((prev) => [saved, ...prev.filter((x) => x.id !== saved.id)].slice(0, 60));
+      }
+    } catch {
+      // non-fatal background history sync
+    }
+  }, []);
+
   const copyToClipboard = (text: string, msg: string) => {
     navigator.clipboard.writeText(text);
     showToast(msg);
@@ -144,7 +215,6 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
       const svgEl = doc.querySelector('svg');
       if (parserError || !svgEl) return null;
 
-      // Measure accurate tight bounding box using an off-screen rendered clone
       const sandbox = document.createElement('div');
       sandbox.style.cssText =
         'position:fixed;left:-9999px;top:-9999px;width:1000px;height:1000px;visibility:hidden;pointer-events:none;';
@@ -177,7 +247,6 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
         document.body.removeChild(sandbox);
       }
 
-      // Extract <style> CSS fill classes if present
       const classFills: Record<string, string> = {};
       Array.from(svgEl.querySelectorAll('style')).forEach((st) => {
         const cssText = st.textContent || '';
@@ -189,7 +258,6 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
         }
       });
 
-      // Extract all drawable vector elements in DOM order
       const shapeSelector = 'path, circle, rect, ellipse, polygon, polyline';
       const rawShapes = Array.from(svgEl.querySelectorAll(shapeSelector)).filter((el) => {
         return !el.closest('defs, clipPath, mask');
@@ -230,7 +298,6 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
         cloned.removeAttribute('fill');
         if ((cloned as any).style) (cloned as any).style.fill = '';
 
-        // Exact path length for stroke-draw animations
         let length = 600;
         try {
           const tempSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -269,11 +336,12 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
     }
   };
 
-  // Run AI Director directly against a QueueItem object (eliminates stale closure bugs)
+  // Run AI Director directly against a QueueItem object
   const runAiDirectorForItem = async (targetItem: QueueItem, customUserDirection = '') => {
     if (!targetItem) return;
 
     setIsAiGenerating(true);
+    iconLiveRef.current.isAiGenerating = true;
     setRenderError(null);
     setShowVideoOnStage(false);
 
@@ -289,13 +357,16 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
         const nextNiche = res.detectedNiche || targetItem.niche;
         const nextConcept = res.motionConcept || res.motion_description || 'Custom AI motion choreography';
         const nextCss = sanitizeAiCss(res.customCss || '');
-        const nextTitle = res.shutterstockTitle || res.shutterstock_title || `${nextName} Icon Animation, 4K Seamless Loop`;
+        const nextTitle =
+          res.shutterstockTitle || res.shutterstock_title || `${nextName} Icon Animation, 4K Seamless Loop`;
         const kwList = res.shutterstockKeywords || res.keywords || [];
         const nextKeywords = kwList.slice(0, 48).join(', ');
         const rawPrimary = res.primaryColorHex || res.suggested_primary_color || '';
         const rawSecondary = res.secondaryColorHex || res.suggested_cutout_color || '';
         const nextPrimary = /^#[0-9A-Fa-f]{6}$/.test(rawPrimary) ? rawPrimary.toUpperCase() : targetItem.primaryColor;
-        const nextSecondary = /^#[0-9A-Fa-f]{6}$/.test(rawSecondary) ? rawSecondary.toUpperCase() : targetItem.secondaryColor;
+        const nextSecondary = /^#[0-9A-Fa-f]{6}$/.test(rawSecondary)
+          ? rawSecondary.toUpperCase()
+          : targetItem.secondaryColor;
 
         const roleMap = new Map<string, 'primary' | 'cutout'>();
         if (Array.isArray(res.layerRoles)) {
@@ -329,6 +400,7 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
               aiCustomCss: nextCss,
               aiSeoTitle: nextTitle,
               aiSeoKeywords: nextKeywords,
+              seoLocked: false,
             };
           });
           queueRef.current = updated;
@@ -343,6 +415,17 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
           setSeoKeywords(nextKeywords);
         }
 
+        const updatedTarget = queueRef.current.find((it) => it.id === targetItem.id);
+        if (updatedTarget && updatedTarget.source !== 'default') {
+          persistIconRecord(updatedTarget, {
+            primary_color: nextPrimary,
+            secondary_color: nextSecondary,
+            preset: 'ai-custom',
+            seo_title: nextTitle,
+            seo_keywords: nextKeywords,
+          });
+        }
+
         showToast(`AI animated "${nextName}"!`);
       } else {
         throw new Error(res.error || 'AI Director unavailable');
@@ -352,16 +435,17 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
       setPreset('stagger-pop');
     } finally {
       setIsAiGenerating(false);
+      iconLiveRef.current.isAiGenerating = false;
     }
   };
 
-  // Add SVG item to queue
   const addSvgToQueue = async (
     name: string,
     niche: string,
     rawSvgText: string,
     selectAfter = true,
-    triggerAi = true
+    triggerAi = true,
+    opts?: { saveHistory?: boolean; source?: string }
   ) => {
     const rigged = parseAndRigSVG(rawSvgText);
     if (!rigged) {
@@ -370,8 +454,9 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
     }
 
     const currentLen = queueRef.current.length;
+    const itemSource = opts?.source || 'upload';
     const newItem: QueueItem = {
-      id: `item_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      id: `ico_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       name: name || `Icon ${currentLen + 1}`,
       niche: niche || 'Business & Medical',
       rawSvg: rawSvgText,
@@ -382,6 +467,7 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
       aiCustomCss: '',
       aiSeoTitle: '',
       aiSeoKeywords: '',
+      source: itemSource,
     };
 
     const nextQueue = [...queueRef.current, newItem];
@@ -395,22 +481,167 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
       setShowVideoOnStage(false);
     }
 
+    if (opts?.saveHistory !== false) {
+      persistIconRecord(newItem, { source: itemSource });
+    }
+
     if (triggerAi && autoAi) {
       await runAiDirectorForItem(newItem, stylePrompt.trim());
     }
   };
 
-  // Initialize with User's Pet Care SVG and automatically run AI Director (like HTML DOMContentLoaded)
   useEffect(() => {
-    if (!initializedRef.current) {
-      initializedRef.current = true;
-      addSvgToQueue('Pet Care Medical Cross', 'Veterinary & Animal Clinic', DEFAULT_PET_CARE_SVG, true, true);
-    }
+    if (initializedRef.current) return;
+    initializedRef.current = true;
+
+    (async () => {
+      try {
+        const [wsRes, histRes] = await Promise.all([
+          studioApi.getWorkspaceState(),
+          studioApi.listIconHistory(),
+        ]);
+        const histIcons = histRes.success && Array.isArray(histRes.icons) ? histRes.icons : [];
+        setIconHistory(histIcons);
+
+        const savedLab = wsRes.success ? wsRes.state?.icon_lab : null;
+        if (savedLab && Array.isArray(savedLab.queue) && savedLab.queue.length > 0) {
+          const restored: QueueItem[] = [];
+          for (const rawItem of savedLab.queue) {
+            const rigged = parseAndRigSVG(rawItem.rawSvg);
+            if (!rigged) continue;
+            restored.push({
+              id: rawItem.id || `ico_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              name: rawItem.name || 'Saved Icon',
+              niche: rawItem.niche || 'Vector Graphic',
+              rawSvg: rawItem.rawSvg,
+              rigged,
+              primaryColor: rawItem.primaryColor || '#0F766E',
+              secondaryColor: rawItem.secondaryColor || '#FFFFFF',
+              aiConcept: rawItem.aiConcept || 'Restored from saved workspace.',
+              aiCustomCss: rawItem.aiCustomCss || '',
+              aiSeoTitle: rawItem.aiSeoTitle || '',
+              aiSeoKeywords: rawItem.aiSeoKeywords || '',
+              seoLocked: Boolean(rawItem.seoLocked),
+              source: rawItem.source || 'upload',
+            });
+          }
+
+          if (restored.length > 0) {
+            const foundIdx = savedLab.activeItemId
+              ? restored.findIndex((x) => x.id === savedLab.activeItemId)
+              : 0;
+            const safeIdx = foundIdx >= 0 ? foundIdx : 0;
+            const activeRec = restored[safeIdx];
+
+            queueRef.current = restored;
+            iconLiveRef.current.queue = restored;
+            setQueue(restored);
+            activeItemIdRef.current = activeRec.id;
+            setActiveIndex(safeIdx);
+            iconLiveRef.current.activeIndex = safeIdx;
+
+            setPrimaryColor(activeRec.primaryColor);
+            setSecondaryColor(activeRec.secondaryColor);
+            iconLiveRef.current.primaryColor = activeRec.primaryColor;
+            iconLiveRef.current.secondaryColor = activeRec.secondaryColor;
+
+            if (savedLab.bgMode) {
+              setBgMode(savedLab.bgMode);
+              iconLiveRef.current.bgMode = savedLab.bgMode;
+            }
+            if (savedLab.preset) {
+              setPreset(savedLab.preset);
+              iconLiveRef.current.preset = savedLab.preset;
+            }
+            if (typeof savedLab.speed === 'number') {
+              setSpeed(savedLab.speed);
+              iconLiveRef.current.speed = savedLab.speed;
+            }
+            if (savedLab.resolution) {
+              setResolution(savedLab.resolution);
+              iconLiveRef.current.resolution = savedLab.resolution;
+            }
+            if (typeof savedLab.autoAi === 'boolean') {
+              setAutoAi(savedLab.autoAi);
+            }
+            if (typeof savedLab.stylePrompt === 'string') {
+              setStylePrompt(savedLab.stylePrompt);
+            }
+            if (activeRec.aiSeoTitle) {
+              setSeoTitle(activeRec.aiSeoTitle);
+              iconLiveRef.current.seoTitle = activeRec.aiSeoTitle;
+            }
+            if (activeRec.aiSeoKeywords) {
+              setSeoKeywords(activeRec.aiSeoKeywords);
+              iconLiveRef.current.seoKeywords = activeRec.aiSeoKeywords;
+            }
+            isHydratedRef.current = true;
+            return;
+          }
+        }
+
+        if (histIcons.length > 0) {
+          const ordered = [...histIcons.slice(0, 8)].reverse();
+          const restored: QueueItem[] = [];
+          for (const rec of ordered) {
+            const rigged = parseAndRigSVG(rec.svg_content);
+            if (!rigged) continue;
+            restored.push({
+              id: rec.id,
+              name: rec.name,
+              niche: rec.niche,
+              rawSvg: rec.svg_content,
+              rigged,
+              primaryColor: rec.primary_color || '#0F766E',
+              secondaryColor: rec.secondary_color || '#FFFFFF',
+              aiConcept: rec.ai_concept || 'Loaded from icon history.',
+              aiCustomCss: rec.ai_custom_css || '',
+              aiSeoTitle: rec.seo_title || '',
+              aiSeoKeywords: rec.seo_keywords || '',
+              seoLocked: Boolean(rec.seo_title || rec.seo_keywords),
+              source: rec.source || 'upload',
+            });
+          }
+          if (restored.length > 0) {
+            const newestRec = histIcons[0];
+            const safeIdx = restored.length - 1;
+            queueRef.current = restored;
+            iconLiveRef.current.queue = restored;
+            setQueue(restored);
+            activeItemIdRef.current = restored[safeIdx].id;
+            setActiveIndex(safeIdx);
+            iconLiveRef.current.activeIndex = safeIdx;
+            setPrimaryColor(newestRec.primary_color || '#0F766E');
+            setSecondaryColor(newestRec.secondary_color || '#FFFFFF');
+            setBgMode(newestRec.bg_mode || 'white');
+            setPreset(newestRec.preset || 'stagger-pop');
+            setSpeed(newestRec.speed || 1.0);
+            setResolution(newestRec.resolution || '1080p');
+            if (newestRec.seo_title) setSeoTitle(newestRec.seo_title);
+            if (newestRec.seo_keywords) setSeoKeywords(newestRec.seo_keywords);
+            isHydratedRef.current = true;
+            return;
+          }
+        }
+      } catch {
+        // fallback cleanly to default sample
+      }
+
+      isHydratedRef.current = true;
+      await addSvgToQueue(
+        'Pet Care Medical Cross',
+        'Veterinary & Animal Clinic',
+        DEFAULT_PET_CARE_SVG,
+        true,
+        true,
+        { saveHistory: false, source: 'default' }
+      );
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const activeItem = queue[activeIndex] || queue[0];
 
-  // Sync palette & preset when switching active item in queue
   const handleSelectQueueItem = (idx: number) => {
     const item = queueRef.current[idx] || queue[idx];
     setActiveIndex(idx);
@@ -421,14 +652,23 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
 
     if (item.primaryColor) setPrimaryColor(item.primaryColor);
     if (item.secondaryColor) setSecondaryColor(item.secondaryColor);
+    if (item.seoLocked) {
+      if (item.aiSeoTitle) setSeoTitle(item.aiSeoTitle);
+      if (item.aiSeoKeywords) setSeoKeywords(item.aiSeoKeywords);
+    }
     if (item.aiCustomCss) {
       setPreset('ai-custom');
     }
   };
 
-  // Sync Shutterstock SEO Title & 48 Keywords
   useEffect(() => {
     if (!activeItem) return;
+
+    if (activeItem.seoLocked) {
+      if (activeItem.aiSeoTitle) setSeoTitle(activeItem.aiSeoTitle);
+      if (activeItem.aiSeoKeywords) setSeoKeywords(activeItem.aiSeoKeywords);
+      return;
+    }
 
     if (preset === 'ai-custom' && activeItem.aiSeoTitle && activeItem.aiSeoKeywords) {
       setSeoTitle(activeItem.aiSeoTitle);
@@ -439,7 +679,7 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
     const presetDescriptions: Record<string, string> = {
       'ai-custom': 'AI Animated Motion Graphic Loop',
       'stagger-pop': 'Sequential Pop-In Motion Graphic Loop',
-      'heartbeat': 'Rhythmic Heartbeat Pulse Loader Loop',
+      heartbeat: 'Rhythmic Heartbeat Pulse Loader Loop',
       'float-tilt': 'Playful Floating Character Animation Loop',
       'stroke-draw': 'Minimalist Line Art Stroke Reveal Loop',
     };
@@ -473,9 +713,160 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
 
     const uniqueKeywords = Array.from(new Set(stockKeywords)).slice(0, 48);
     setSeoKeywords(uniqueKeywords.join(', '));
-  }, [activeIndex, activeItem?.name, activeItem?.niche, activeItem?.aiSeoTitle, activeItem?.aiSeoKeywords, preset, bgMode]);
+  }, [activeIndex, activeItem?.name, activeItem?.niche, activeItem?.aiSeoTitle, activeItem?.aiSeoKeywords, activeItem?.seoLocked, preset, bgMode]);
 
-  // Generate Dynamic CSS Animation Keyframes matching HTML exactly
+  const iconLiveRef = useRef({
+    isActive,
+    queue,
+    activeIndex,
+    primaryColor,
+    secondaryColor,
+    bgMode,
+    preset,
+    speed,
+    resolution,
+    seoTitle,
+    seoKeywords,
+    isAiGenerating,
+    isRecording,
+    renderError,
+  });
+
+  iconLiveRef.current = {
+    isActive,
+    queue,
+    activeIndex,
+    primaryColor,
+    secondaryColor,
+    bgMode,
+    preset,
+    speed,
+    resolution,
+    seoTitle,
+    seoKeywords,
+    isAiGenerating,
+    isRecording,
+    renderError,
+  };
+
+  const buildIconLabSnapshot = useCallback(() => {
+    const cur = iconLiveRef.current;
+    const active = cur.queue[cur.activeIndex] || cur.queue[0];
+    return {
+      icon_lab: {
+        queue: cur.queue.slice(-40).map((it) => ({
+          id: it.id,
+          name: it.name,
+          niche: it.niche,
+          rawSvg: it.rawSvg,
+          primaryColor: it.primaryColor,
+          secondaryColor: it.secondaryColor,
+          aiConcept: it.aiConcept,
+          aiCustomCss: it.aiCustomCss,
+          aiSeoTitle: it.aiSeoTitle,
+          aiSeoKeywords: it.aiSeoKeywords,
+          seoLocked: it.seoLocked,
+          source: it.source,
+        })),
+        activeItemId: active?.id || null,
+        bgMode: cur.bgMode,
+        preset: cur.preset,
+        speed: cur.speed,
+        resolution: cur.resolution,
+        autoAi,
+        stylePrompt,
+      },
+    };
+  }, [autoAi, stylePrompt]);
+
+  useEffect(() => {
+    if (!isHydratedRef.current) return;
+    if (saveWsTimerRef.current) clearTimeout(saveWsTimerRef.current);
+    saveWsTimerRef.current = setTimeout(() => {
+      studioApi.saveWorkspaceState(buildIconLabSnapshot());
+    }, 450);
+
+    const curItem = iconLiveRef.current.queue[iconLiveRef.current.activeIndex];
+    if (curItem && curItem.source && curItem.source !== 'default') {
+      if (historySyncTimerRef.current) clearTimeout(historySyncTimerRef.current);
+      historySyncTimerRef.current = setTimeout(() => {
+        persistIconRecord(curItem);
+      }, 900);
+    }
+    return () => {
+      if (saveWsTimerRef.current) clearTimeout(saveWsTimerRef.current);
+      if (historySyncTimerRef.current) clearTimeout(historySyncTimerRef.current);
+    };
+  }, [
+    queue,
+    activeIndex,
+    primaryColor,
+    secondaryColor,
+    bgMode,
+    preset,
+    speed,
+    resolution,
+    autoAi,
+    stylePrompt,
+    seoTitle,
+    seoKeywords,
+    buildIconLabSnapshot,
+    persistIconRecord,
+  ]);
+
+  useEffect(() => {
+    const flushOnLeave = () => {
+      if (!isHydratedRef.current) return;
+      studioApi.saveWorkspaceState(buildIconLabSnapshot(), true);
+    };
+    window.addEventListener('pagehide', flushOnLeave);
+    return () => {
+      window.removeEventListener('pagehide', flushOnLeave);
+    };
+  }, [buildIconLabSnapshot]);
+
+  const activeIconId = activeItem?.id || 'empty';
+  const activeIconAssetKey = `icon:${activeIconId}`;
+
+  useEffect(() => {
+    if (!isActive) return;
+    updateSummary({
+      mode: 'icon_animator',
+      specs: {
+        duration: 5.0,
+        width: resolution === '4k' ? 3840 : 1920,
+        height: resolution === '4k' ? 2160 : 1080,
+        fps: 30,
+        format: bgMode === 'alpha' ? 'webm' : 'mp4',
+        preset,
+      },
+      selectedLayerKey: activeIconId,
+      selectedLayerLabel: activeItem?.name,
+      hasSvg: Boolean(activeItem?.rawSvg),
+      hasStage: Boolean(activeItem?.rigged),
+      hasScript: Boolean(activeItem?.rigged),
+      isRendering: isRecording,
+      isGenerating: isAiGenerating,
+      errorText: renderError,
+      assetKey: activeIconAssetKey,
+      iconName: activeItem?.name,
+    });
+  }, [
+    isActive,
+    activeIconId,
+    activeItem?.name,
+    activeItem?.rawSvg,
+    activeItem?.rigged,
+    resolution,
+    bgMode,
+    preset,
+    isRecording,
+    isAiGenerating,
+    renderError,
+    activeIconAssetKey,
+    updateSummary,
+  ]);
+
   const generateAnimationCSS = (scopeSelector = '') => {
     if (!activeItem?.rigged) return '';
 
@@ -605,7 +996,6 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
     return css;
   };
 
-  // Build complete self-contained SVG string
   const buildStandaloneSVG = (forPreview = false) => {
     if (!activeItem?.rigged) return '';
     const scope = forPreview ? '#live-stage-svg' : '';
@@ -626,12 +1016,10 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
 </svg>`;
   };
 
-  // Re-render live stage preview
   const refreshPreview = () => {
     setShowVideoOnStage(false);
     if (previewContainerRef.current) {
       previewContainerRef.current.innerHTML = '';
-      // Force reflow before injecting so CSS animations restart cleanly on Replay
       void previewContainerRef.current.offsetWidth;
       previewContainerRef.current.innerHTML = buildStandaloneSVG(true);
     }
@@ -643,40 +1031,40 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
     }
   }, [activeIndex, activeItem, preset, primaryColor, secondaryColor, speed, showVideoOnStage]);
 
-  // Export Stock Video via RenderPy Multi-Core PyCairo Engine (MP4 for solid bg, WebM with Alpha for transparent)
   const exportStockVideo = async () => {
-    if (!activeItem?.rawSvg || isRecording) return;
+    const live = iconLiveRef.current;
+    const exportItem = live.queue[live.activeIndex] || live.queue[0];
+    if (!exportItem?.rawSvg || live.isRecording) return;
     setIsRecording(true);
+    iconLiveRef.current.isRecording = true;
     setRecordingProgress(0);
     setRenderError(null);
 
     try {
-      const backendBackdrop = bgMode === 'chroma' ? 'chroma_green' : bgMode;
-      const backendPreset = preset.replace('-', '_');
-      const w = resolution === '4k' ? 3840 : 1920;
-      const h = resolution === '4k' ? 2160 : 1080;
-      const exportFormat = bgMode === 'alpha' ? 'webm' : 'mp4';
+      const backendBackdrop = live.bgMode === 'chroma' ? 'chroma_green' : live.bgMode;
+      const backendPreset = live.preset.replace('-', '_');
+      const w = live.resolution === '4k' ? 3840 : 1920;
+      const h = live.resolution === '4k' ? 2160 : 1080;
+      const exportFormat = live.bgMode === 'alpha' ? 'webm' : 'mp4';
 
-      // 1. Compile PyCairo animation script
       const pkg = await studioApi.generate_icon_factory_script({
-        svg_content: activeItem.rawSvg,
+        svg_content: exportItem.rawSvg,
         preset: backendPreset,
         backdrop: backendBackdrop,
-        primary_color: primaryColor,
-        secondary_color: secondaryColor,
+        primary_color: live.primaryColor,
+        secondary_color: live.secondaryColor,
         duration: 5.0,
         width: w,
         height: h,
         fps: 30,
-        name_hint: activeItem.name,
-        speed,
+        name_hint: exportItem.name,
+        speed: live.speed,
       });
 
       if (!pkg.success || !pkg.script_path) {
         throw new Error(pkg.error || 'Failed to generate PyCairo stock script.');
       }
 
-      // 2. Start Turbo multi-core render
       const renderRes = await studioApi.start_render({
         script_path: pkg.script_path,
         duration: 5.0,
@@ -684,33 +1072,57 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
         height: h,
         fps: 30,
         format: exportFormat,
-        transparent: bgMode === 'alpha',
+        transparent: live.bgMode === 'alpha',
         preset: 'fast',
         force: true,
+        title: `${exportItem.name} (${live.resolution.toUpperCase()} Stock)`,
+        source_mode: 'icon',
+        svg_content: exportItem.rawSvg,
       });
 
       if (!renderRes.success) {
         throw new Error(renderRes.error || 'Render initialization failed.');
       }
 
-      // 3. Poll progress
+      const jobId = renderRes.job_id;
+      activeJobIdRef.current = jobId || null;
+      setGlobalRender({
+        active: true,
+        percent: 0,
+        mode: 'icon_animator',
+        label: exportItem.name,
+      });
+
       if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
       pollIntervalRef.current = setInterval(async () => {
         try {
-          const status = await studioApi.get_render_status();
+          const status = await studioApi.get_render_status(jobId);
           if (status.progress) {
-            setRecordingProgress(Math.round(status.progress.percent ?? 0));
+            const pct = Math.round(status.progress.percent ?? 0);
+            setRecordingProgress(pct);
+            setGlobalRender({
+              active: true,
+              percent: pct,
+              mode: 'icon_animator',
+              label: exportItem.name,
+            });
           }
           if (!status.running) {
             clearInterval(pollIntervalRef.current);
+            activeJobIdRef.current = null;
             setIsRecording(false);
+            iconLiveRef.current.isRecording = false;
+            setGlobalRender(null);
             if (status.error) {
               setRenderError(status.error);
             } else {
-              const outPath = status.result?.output_path || renderRes.output_path;
+              const outPath = status.result?.output_path || renderRes.output_path || '';
+              const vidId = status.video_id || status.result?.video_id || renderRes.video_id || null;
               setCompletedVideoPath(outPath);
+              setCompletedVideoId(vidId);
               setShowVideoOnStage(true);
-              showToast(`Exported ${resolution.toUpperCase()} Stock Video!`);
+              onVideoSaved?.();
+              showToast(`Exported ${live.resolution.toUpperCase()} Stock Video & saved to My Videos!`);
             }
           }
         } catch (e: any) {
@@ -719,11 +1131,566 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
       }, 350);
     } catch (err: any) {
       setIsRecording(false);
+      iconLiveRef.current.isRecording = false;
+      setGlobalRender(null);
       setRenderError(err?.message || 'Stock video export failed.');
     }
   };
 
-  // File Upload Handlers
+  const runSequentialIconJobs = async (
+    tasks: Array<{
+      item: QueueItem;
+      backdrop: 'white' | 'dark' | 'chroma' | 'alpha';
+      titleSuffix: string;
+      label: string;
+      selectQueueIndex?: number;
+    }>,
+    packName: string,
+    completionNoun: string
+  ) => {
+    const live = iconLiveRef.current;
+    if (tasks.length === 0 || live.isRecording || live.isAiGenerating) return;
+
+    batchCancelRef.current = false;
+    setIsRecording(true);
+    iconLiveRef.current.isRecording = true;
+    setRecordingProgress(0);
+    setRenderError(null);
+    setExportedPack(null);
+
+    const completedMeta: StockBundleMeta[] = [];
+    const backendPreset = live.preset.replace('-', '_');
+    const w = live.resolution === '4k' ? 3840 : 1920;
+    const h = live.resolution === '4k' ? 2160 : 1080;
+
+    try {
+      for (let idx = 0; idx < tasks.length; idx++) {
+        if (batchCancelRef.current) break;
+        const t = tasks[idx];
+        const backendBackdrop = t.backdrop === 'chroma' ? 'chroma_green' : t.backdrop;
+        const exportFormat = t.backdrop === 'alpha' ? 'webm' : 'mp4';
+
+        setBatchStatus({ current: idx + 1, total: tasks.length, name: t.label });
+        setRecordingProgress(0);
+        if (typeof t.selectQueueIndex === 'number') {
+          setActiveIndex(t.selectQueueIndex);
+          activeItemIdRef.current = t.item.id;
+          setPrimaryColor(t.item.primaryColor);
+          setSecondaryColor(t.item.secondaryColor);
+        }
+        setGlobalRender({
+          active: true,
+          percent: 0,
+          mode: 'icon_animator',
+          label: `Batch ${idx + 1}/${tasks.length}: ${t.label}`,
+        });
+
+        const pkg = await studioApi.generate_icon_factory_script({
+          svg_content: t.item.rawSvg,
+          preset: backendPreset,
+          backdrop: backendBackdrop,
+          primary_color: t.item.primaryColor,
+          secondary_color: t.item.secondaryColor,
+          duration: 5.0,
+          width: w,
+          height: h,
+          fps: 30,
+          name_hint: t.item.name,
+          speed: live.speed,
+        });
+
+        if (!pkg.success || !pkg.script_path) {
+          throw new Error(pkg.error || `Failed to compile ${t.label}.`);
+        }
+
+        const clipTitle = `${t.item.name} (${t.titleSuffix})`;
+        const renderRes = await studioApi.start_render({
+          script_path: pkg.script_path,
+          duration: 5.0,
+          width: w,
+          height: h,
+          fps: 30,
+          format: exportFormat,
+          transparent: t.backdrop === 'alpha',
+          preset: 'fast',
+          force: true,
+          title: clipTitle,
+          source_mode: 'icon',
+          svg_content: t.item.rawSvg,
+        });
+
+        if (!renderRes.success || !renderRes.job_id) {
+          throw new Error(renderRes.error || `Failed to start render for ${t.label}.`);
+        }
+
+        activeJobIdRef.current = renderRes.job_id;
+
+        const jobResult = await new Promise<{ ok: boolean; error?: string; outPath?: string; vidId?: string | null }>((resolve) => {
+          const timer = setInterval(async () => {
+            if (batchCancelRef.current) {
+              clearInterval(timer);
+              resolve({ ok: false, error: 'Batch export cancelled.' });
+              return;
+            }
+            try {
+              const st = await studioApi.get_render_status(renderRes.job_id);
+              if (st.progress) {
+                const pct = Math.round(st.progress.percent ?? 0);
+                setRecordingProgress(pct);
+                setGlobalRender({
+                  active: true,
+                  percent: pct,
+                  mode: 'icon_animator',
+                  label: `Batch ${idx + 1}/${tasks.length}: ${t.label}`,
+                });
+              }
+              if (!st.running) {
+                clearInterval(timer);
+                if (st.error) {
+                  resolve({ ok: false, error: st.error });
+                } else {
+                  resolve({
+                    ok: true,
+                    outPath: st.result?.output_path || renderRes.output_path || '',
+                    vidId: st.video_id || st.result?.video_id || renderRes.video_id || null,
+                  });
+                }
+              }
+            } catch (err: any) {
+              clearInterval(timer);
+              resolve({ ok: false, error: err?.message || 'Status polling error.' });
+            }
+          }, 350);
+        });
+
+        if (!jobResult.ok) {
+          if (batchCancelRef.current) break;
+          throw new Error(jobResult.error || `Render failed for ${t.label}.`);
+        }
+
+        setCompletedVideoPath(jobResult.outPath || null);
+        setCompletedVideoId(jobResult.vidId || null);
+        setShowVideoOnStage(true);
+        if (jobResult.vidId) {
+          completedMeta.push({
+            video_id: jobResult.vidId,
+            title: t.item.aiSeoTitle || clipTitle,
+            keywords: t.item.aiSeoKeywords || seoKeywords,
+            category: t.item.niche || 'Technology',
+            backdrop: t.backdrop,
+          });
+        }
+        onVideoSaved?.();
+      }
+
+      if (completedMeta.length > 0) {
+        setExportedPack({ packName, items: completedMeta });
+      }
+      if (!batchCancelRef.current) {
+        showToast(`${completionNoun} ${completedMeta.length}/${tasks.length} videos to My Videos!`);
+      }
+    } catch (err: any) {
+      setRenderError(err?.message || 'Batch export failed.');
+    } finally {
+      activeJobIdRef.current = null;
+      setIsRecording(false);
+      iconLiveRef.current.isRecording = false;
+      setBatchStatus(null);
+      setGlobalRender(null);
+    }
+  };
+
+  const exportAllQueueItems = async () => {
+    const live = iconLiveRef.current;
+    const tasks = live.queue.map((item, idx) => ({
+      item,
+      backdrop: live.bgMode,
+      titleSuffix: `${live.resolution.toUpperCase()} Stock`,
+      label: item.name,
+      selectQueueIndex: idx,
+    }));
+    await runSequentialIconJobs(tasks, 'icon_batch_pack', 'Batch exported');
+  };
+
+  const exportAllBackdropsPack = async () => {
+    const live = iconLiveRef.current;
+    const item = live.queue[live.activeIndex] || live.queue[0];
+    if (!item) return;
+    const syncedItem: QueueItem = {
+      ...item,
+      primaryColor: live.primaryColor,
+      secondaryColor: live.secondaryColor,
+      aiSeoTitle: seoTitle || item.aiSeoTitle,
+      aiSeoKeywords: seoKeywords || item.aiSeoKeywords,
+    };
+    const backdrops: Array<{ mode: 'white' | 'dark' | 'chroma' | 'alpha'; label: string }> = [
+      { mode: 'white', label: 'White BG' },
+      { mode: 'dark', label: 'Dark BG' },
+      { mode: 'chroma', label: 'Green Screen' },
+      { mode: 'alpha', label: 'Alpha WebM' },
+    ];
+    const tasks = backdrops.map((b) => ({
+      item: syncedItem,
+      backdrop: b.mode,
+      titleSuffix: `${live.resolution.toUpperCase()} ${b.label}`,
+      label: `${syncedItem.name} (${b.label})`,
+    }));
+    await runSequentialIconJobs(
+      tasks,
+      `${syncedItem.name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_4x_stock_pack`,
+      '4-Backdrop Pack exported'
+    );
+  };
+
+  const handleDownloadPackZip = async () => {
+    if (!exportedPack || exportedPack.items.length === 0 || isDownloadingBundle) return;
+    setIsDownloadingBundle(true);
+    setRenderError(null);
+    try {
+      const res = await studioApi.download_stock_bundle({
+        video_ids: exportedPack.items.map((x) => x.video_id),
+        pack_name: exportedPack.packName,
+        metadata: exportedPack.items,
+      });
+      if (!res.success || !res.blob) {
+        setRenderError(res.error || 'Could not build Stock ZIP archive.');
+        return;
+      }
+      triggerBrowserBlobDownload(res.blob, res.filename || `${exportedPack.packName}.zip`);
+      showToast('Downloaded Stock ZIP + Shutterstock & Adobe Stock CSVs!');
+    } finally {
+      setIsDownloadingBundle(false);
+    }
+  };
+
+  useEffect(() => {
+    const adapter = {
+      getContext: () => {
+        const s = iconLiveRef.current;
+        const item = s.queue[s.activeIndex] || s.queue[0];
+        return {
+          mode: 'icon_animator',
+          has_svg: Boolean(item?.rawSvg),
+          has_stage: Boolean(item?.rigged),
+          has_script: Boolean(item?.rigged),
+          specs: {
+            duration: 5.0,
+            width: s.resolution === '4k' ? 3840 : 1920,
+            height: s.resolution === '4k' ? 2160 : 1080,
+            fps: 30,
+            format: s.bgMode === 'alpha' ? 'webm' : 'mp4',
+            preset: s.preset,
+          },
+          icon_state: {
+            name: item?.name || 'Untitled Icon',
+            niche: item?.niche || '',
+            primary_color: s.primaryColor,
+            secondary_color: s.secondaryColor,
+            bg_mode: s.bgMode,
+            preset: s.preset,
+            speed: s.speed,
+            resolution: s.resolution,
+            seo_title: s.seoTitle,
+            seo_keywords: s.seoKeywords,
+            queue_count: s.queue.length,
+          },
+          error_text: s.renderError,
+        };
+      },
+
+      captureSnapshot: () => {
+        const s = iconLiveRef.current;
+        return {
+          activeIndex: s.activeIndex,
+          primaryColor: s.primaryColor,
+          secondaryColor: s.secondaryColor,
+          bgMode: s.bgMode,
+          preset: s.preset,
+          speed: s.speed,
+          resolution: s.resolution,
+          seoTitle: s.seoTitle,
+          seoKeywords: s.seoKeywords,
+          queue: JSON.parse(JSON.stringify(s.queue)),
+        };
+      },
+
+      restoreSnapshot: (snap: any) => {
+        if (!snap) return;
+        if (Array.isArray(snap.queue)) {
+          queueRef.current = snap.queue;
+          setQueue(snap.queue);
+          iconLiveRef.current.queue = snap.queue;
+        }
+        if (typeof snap.activeIndex === 'number') {
+          setActiveIndex(snap.activeIndex);
+          iconLiveRef.current.activeIndex = snap.activeIndex;
+          const restoredItem = Array.isArray(snap.queue)
+            ? snap.queue[snap.activeIndex] || snap.queue[0]
+            : undefined;
+          activeItemIdRef.current = restoredItem?.id || null;
+        }
+        if (typeof snap.primaryColor === 'string') {
+          setPrimaryColor(snap.primaryColor);
+          iconLiveRef.current.primaryColor = snap.primaryColor;
+        }
+        if (typeof snap.secondaryColor === 'string') {
+          setSecondaryColor(snap.secondaryColor);
+          iconLiveRef.current.secondaryColor = snap.secondaryColor;
+        }
+        if (snap.bgMode) {
+          setBgMode(snap.bgMode);
+          iconLiveRef.current.bgMode = snap.bgMode;
+        }
+        if (snap.preset) {
+          setPreset(snap.preset);
+          iconLiveRef.current.preset = snap.preset;
+        }
+        if (typeof snap.speed === 'number') {
+          setSpeed(snap.speed);
+          iconLiveRef.current.speed = snap.speed;
+        }
+        if (snap.resolution) {
+          setResolution(snap.resolution);
+          iconLiveRef.current.resolution = snap.resolution;
+        }
+        if (typeof snap.seoTitle === 'string') {
+          setSeoTitle(snap.seoTitle);
+          iconLiveRef.current.seoTitle = snap.seoTitle;
+        }
+        if (typeof snap.seoKeywords === 'string') {
+          setSeoKeywords(snap.seoKeywords);
+          iconLiveRef.current.seoKeywords = snap.seoKeywords;
+        }
+        setShowVideoOnStage(false);
+      },
+
+      applyImmediateActions: (actions: AgentAction[]): { notice?: string; assetKey?: string } => {
+        const s = iconLiveRef.current;
+        if (s.isAiGenerating || s.isRecording) {
+          return { notice: 'Icon Lab is busy AI-directing or exporting; please wait for completion.' };
+        }
+        const notices: string[] = [];
+        let targetIdx = s.activeIndex;
+        let nextPrimary = s.primaryColor;
+        let nextSecondary = s.secondaryColor;
+        let nextSeoTitle = s.seoTitle;
+        let nextSeoKeywords = s.seoKeywords;
+        let nextSeoLocked: boolean | undefined;
+        let createdAssetKey: string | undefined;
+
+        for (const act of actions) {
+          if (act.type === 'create_svg_asset') {
+            const p = act.payload || {};
+            const svgText = String(p.svg_content || '').trim();
+            const rigged = parseAndRigSVG(svgText);
+            if (!rigged) {
+              notices.push('Generated SVG lacked valid vector geometry.');
+              continue;
+            }
+            const itemName = String(p.name || 'Custom Vector Icon').trim();
+            const itemNiche = String(p.niche || 'Vector Motion Graphic').trim();
+
+            if (typeof p.primary_color === 'string') {
+              nextPrimary = p.primary_color;
+              setPrimaryColor(nextPrimary);
+              iconLiveRef.current.primaryColor = nextPrimary;
+            }
+            if (typeof p.secondary_color === 'string') {
+              nextSecondary = p.secondary_color;
+              setSecondaryColor(nextSecondary);
+              iconLiveRef.current.secondaryColor = nextSecondary;
+            }
+            if (typeof p.bg_mode === 'string') {
+              const bm = p.bg_mode as 'white' | 'dark' | 'chroma' | 'alpha';
+              setBgMode(bm);
+              iconLiveRef.current.bgMode = bm;
+            }
+            const requestedPreset = typeof p.preset === 'string' ? p.preset : 'stagger-pop';
+            const nextPreset = (
+              requestedPreset === 'ai-custom' ? 'stagger-pop' : requestedPreset
+            ) as 'stagger-pop' | 'heartbeat' | 'float-tilt' | 'stroke-draw';
+            setPreset(nextPreset);
+            iconLiveRef.current.preset = nextPreset;
+
+            if (typeof p.speed === 'number') {
+              setSpeed(p.speed);
+              iconLiveRef.current.speed = p.speed;
+            }
+            if (p.resolution === '1080p' || p.resolution === '4k') {
+              setResolution(p.resolution);
+              iconLiveRef.current.resolution = p.resolution;
+            }
+            if (typeof p.seo_title === 'string' && p.seo_title.trim()) {
+              nextSeoTitle = p.seo_title.trim();
+              setSeoTitle(nextSeoTitle);
+              iconLiveRef.current.seoTitle = nextSeoTitle;
+              nextSeoLocked = true;
+            }
+            if (typeof p.seo_keywords === 'string' && p.seo_keywords.trim()) {
+              nextSeoKeywords = p.seo_keywords.trim();
+              setSeoKeywords(nextSeoKeywords);
+              iconLiveRef.current.seoKeywords = nextSeoKeywords;
+              nextSeoLocked = true;
+            }
+
+            const newId =
+              typeof p.icon_id === 'string' && p.icon_id.trim()
+                ? p.icon_id.trim()
+                : `ico_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+            const newItem: QueueItem = {
+              id: newId,
+              name: itemName,
+              niche: itemNiche,
+              rawSvg: svgText,
+              rigged,
+              primaryColor: nextPrimary,
+              secondaryColor: nextSecondary,
+              aiConcept: 'Vector icon synthesized by RenderPy Copilot.',
+              aiCustomCss: '',
+              aiSeoTitle: nextSeoLocked ? nextSeoTitle : '',
+              aiSeoKeywords: nextSeoLocked ? nextSeoKeywords : '',
+              seoLocked: Boolean(nextSeoLocked),
+              source: 'copilot',
+            };
+
+            const nextQueue = [...queueRef.current, newItem];
+            queueRef.current = nextQueue;
+            iconLiveRef.current.queue = nextQueue;
+            setQueue(nextQueue);
+            targetIdx = nextQueue.length - 1;
+            activeItemIdRef.current = newItem.id;
+            setActiveIndex(targetIdx);
+            iconLiveRef.current.activeIndex = targetIdx;
+            createdAssetKey = `icon:${newItem.id}`;
+            setShowVideoOnStage(false);
+            notices.push(`Created & loaded "${itemName}" icon animation preview.`);
+            studioApi.saveWorkspaceState(buildIconLabSnapshot());
+            studioApi.listIconHistory().then((hr) => {
+              if (hr.success && Array.isArray(hr.icons)) setIconHistory(hr.icons);
+            });
+          } else if (act.type === 'update_icon_style') {
+            const p = act.payload || {};
+            if (typeof p.primary_color === 'string') {
+              nextPrimary = p.primary_color;
+              setPrimaryColor(nextPrimary);
+              iconLiveRef.current.primaryColor = nextPrimary;
+            }
+            if (typeof p.secondary_color === 'string') {
+              nextSecondary = p.secondary_color;
+              setSecondaryColor(nextSecondary);
+              iconLiveRef.current.secondaryColor = nextSecondary;
+            }
+            if (typeof p.bg_mode === 'string') {
+              const bm = p.bg_mode as 'white' | 'dark' | 'chroma' | 'alpha';
+              setBgMode(bm);
+              iconLiveRef.current.bgMode = bm;
+            }
+            if (typeof p.preset === 'string') {
+              const pr = p.preset as 'ai-custom' | 'stagger-pop' | 'heartbeat' | 'float-tilt' | 'stroke-draw';
+              setPreset(pr);
+              iconLiveRef.current.preset = pr;
+            }
+            if (typeof p.speed === 'number') {
+              setSpeed(p.speed);
+              iconLiveRef.current.speed = p.speed;
+            }
+            if (p.resolution === '1080p' || p.resolution === '4k') {
+              setResolution(p.resolution);
+              iconLiveRef.current.resolution = p.resolution;
+            }
+            setShowVideoOnStage(false);
+            notices.push('Updated Icon Lab style & preset.');
+          } else if (act.type === 'update_icon_seo') {
+            const p = act.payload || {};
+            if (typeof p.seo_title === 'string') {
+              nextSeoTitle = p.seo_title;
+              setSeoTitle(nextSeoTitle);
+              iconLiveRef.current.seoTitle = nextSeoTitle;
+              nextSeoLocked = true;
+            }
+            if (typeof p.seo_keywords === 'string') {
+              nextSeoKeywords = p.seo_keywords;
+              setSeoKeywords(nextSeoKeywords);
+              iconLiveRef.current.seoKeywords = nextSeoKeywords;
+              nextSeoLocked = true;
+            }
+            notices.push('Updated Microstock SEO metadata.');
+          } else if (act.type === 'set_specs') {
+            const p = act.payload || {};
+            if (typeof p.width === 'number' && p.width >= 3840) {
+              setResolution('4k');
+              iconLiveRef.current.resolution = '4k';
+            } else if (typeof p.width === 'number') {
+              setResolution('1080p');
+              iconLiveRef.current.resolution = '1080p';
+            }
+            if (p.format === 'webm') {
+              setBgMode('alpha');
+              iconLiveRef.current.bgMode = 'alpha';
+            }
+            notices.push('Synced Icon Lab export resolution.');
+          }
+        }
+
+        if (queueRef.current.length > 0) {
+          const updated = queueRef.current.map((it, idx) =>
+            idx === targetIdx
+              ? {
+                  ...it,
+                  primaryColor: nextPrimary,
+                  secondaryColor: nextSecondary,
+                  ...(nextSeoLocked
+                    ? {
+                        seoLocked: true,
+                        aiSeoTitle: nextSeoTitle,
+                        aiSeoKeywords: nextSeoKeywords,
+                      }
+                    : {}),
+                }
+              : it
+          );
+          queueRef.current = updated;
+          iconLiveRef.current.queue = updated;
+          setQueue(updated);
+        }
+
+        return { notice: notices.join(' ') || undefined, assetKey: createdAssetKey };
+      },
+
+      executeConfirmedAction: async (action: AgentAction): Promise<{ ok: boolean; notice?: string }> => {
+        const s = iconLiveRef.current;
+        if (s.isAiGenerating || s.isRecording) {
+          return { ok: false, notice: 'Icon Lab is already generating or exporting.' };
+        }
+        if (action.type === 'start_render') {
+          await exportStockVideo();
+          return { ok: true, notice: 'Started Icon Lab stock video export.' };
+        }
+        return { ok: false, notice: 'Unsupported Icon Lab confirmation action.' };
+      },
+    };
+
+    registerIconAdapter(adapter);
+    return () => registerIconAdapter(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [registerIconAdapter]);
+
+  const handleCancelRender = async () => {
+    try {
+      batchCancelRef.current = true;
+      await studioApi.cancel_render(activeJobIdRef.current || undefined);
+      if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
+      activeJobIdRef.current = null;
+      setIsRecording(false);
+      iconLiveRef.current.isRecording = false;
+      setBatchStatus(null);
+      setGlobalRender(null);
+      setRenderError('Stock render cancelled.');
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
   const handleFileList = (files: FileList | null) => {
     if (!files || files.length === 0) return;
     const svgFiles = Array.from(files).filter(
@@ -746,413 +1713,576 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
     });
   };
 
+  const PRESET_CARDS: Array<{
+    id: 'ai-custom' | 'stagger-pop' | 'heartbeat' | 'float-tilt' | 'stroke-draw';
+    name: string;
+    desc: string;
+    badge?: string;
+  }> = [
+    {
+      id: 'ai-custom',
+      name: 'AI Bespoke Motion',
+      badge: 'AI',
+      desc: activeItem?.aiCustomCss
+        ? activeItem.aiConcept
+        : 'Per-layer motion choreographed by Gemini AI for this icon.',
+    },
+    {
+      id: 'stagger-pop',
+      name: 'Sequential Layer Pop',
+      desc: 'Base shape lands first, inner cutout elements pop sequentially.',
+    },
+    {
+      id: 'heartbeat',
+      name: 'Heartbeat & Glow Pulse',
+      desc: 'Double-beat rhythmic pulse ideal for health & UI loaders.',
+    },
+    {
+      id: 'float-tilt',
+      name: 'Playful Float & Tilt',
+      desc: 'Gentle levitation with subtle character rock and inner bounce.',
+    },
+    {
+      id: 'stroke-draw',
+      name: 'Vector Stroke Reveal',
+      desc: 'Self-drawing outline reveal that fills into solid vector shapes.',
+    },
+  ];
+
+  const resolutionLabel = resolution === '4k' ? '3840×2160' : '1920×1080';
+  const exportExtLabel = bgMode === 'alpha' ? 'WebM Alpha' : 'MP4';
+
+  const seoKeywordCount = seoKeywords
+    .split(',')
+    .map((k) => k.trim())
+    .filter(Boolean).length;
+
+  useEffect(() => {
+    const syncCompactSidebar = () => {
+      if (window.innerWidth < 1280) {
+        setIsSidebarCollapsed(Boolean(isAgentChatOpen));
+      } else {
+        setIsSidebarCollapsed(false);
+      }
+    };
+    syncCompactSidebar();
+    window.addEventListener('resize', syncCompactSidebar);
+    return () => window.removeEventListener('resize', syncCompactSidebar);
+  }, [isAgentChatOpen]);
+
   return (
-    <div className="bg-slate-50 text-slate-900 rounded-2xl shadow-xl overflow-hidden border border-slate-200 select-text">
+    <div className="flex flex-col lg:flex-row lg:h-[calc(100vh-3.5rem)] lg:overflow-hidden w-full select-text">
       <style>{`
         .checkerboard-pattern {
-          background-color: #f8fafc;
+          background-color: #1e293b;
           background-image:
-            linear-gradient(45deg, #e2e8f0 25%, transparent 25%),
-            linear-gradient(-45deg, #e2e8f0 25%, transparent 25%),
-            linear-gradient(45deg, transparent 75%, #e2e8f0 75%),
-            linear-gradient(-45deg, transparent 75%, #e2e8f0 75%);
+            linear-gradient(45deg, #334155 25%, transparent 25%),
+            linear-gradient(-45deg, #334155 25%, transparent 25%),
+            linear-gradient(45deg, transparent 75%, #334155 75%),
+            linear-gradient(-45deg, transparent 75%, #334155 75%);
           background-size: 20px 20px;
           background-position: 0 0, 0 10px, 10px -10px, -10px 0;
         }
       `}</style>
 
-      {/* Top Navigation Header (Exact match to HTML) */}
-      <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 relative z-10">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-teal-600 text-white flex items-center justify-center shadow-sm shrink-0">
-            <Play className="w-5 h-5 fill-current" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-base sm:text-lg font-bold text-slate-900 leading-tight">
-                AI SVG Animation Factory
-              </h1>
-              <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-indigo-100 text-indigo-800">
-                Gemini AI Auto-Choreography
-              </span>
-            </div>
-            <p className="text-xs text-slate-500">
-              Drop or paste any SVG &bull; AI writes custom motion keyframes, colors &amp; Shutterstock SEO
-            </p>
-          </div>
-        </div>
+      <input
+        ref={fileInputRef}
+        id="icon-lab-file-upload"
+        name="iconSvgFiles"
+        type="file"
+        accept=".svg,image/svg+xml"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          handleFileList(e.target.files);
+          e.target.value = '';
+        }}
+      />
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={isAiGenerating}
-            onClick={() => activeItem && runAiDirectorForItem(activeItem, stylePrompt.trim())}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white bg-gradient-to-r from-indigo-600 via-purple-600 to-teal-600 rounded-xl hover:opacity-95 active:scale-[0.99] transition shadow-sm disabled:opacity-50"
-          >
-            <Sparkles className="w-4 h-4" />
-            <span>{isAiGenerating ? 'AI Animating...' : 'AI Magic Animate'}</span>
-          </button>
-
-          <label className="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-semibold text-teal-700 bg-teal-50 border border-teal-200 rounded-xl hover:bg-teal-100 cursor-pointer transition">
-            <Upload className="w-4 h-4" />
-            <span>Upload SVGs</span>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".svg,image/svg+xml"
-              multiple
-              className="hidden"
-              onChange={(e) => {
-                handleFileList(e.target.files);
-                e.target.value = '';
-              }}
-            />
-          </label>
-
-          <button
-            type="button"
-            onClick={() => setShowPasteModal(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 transition"
-          >
-            <Code className="w-4 h-4 text-slate-500" />
-            <span>Paste SVG</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={isRecording}
-            onClick={exportStockVideo}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800 active:scale-[0.99] transition shadow-sm disabled:opacity-50"
-          >
-            <svg className="w-4 h-4 text-rose-400" fill="currentColor" viewBox="0 0 24 24">
-              <circle cx="12" cy="12" r="6" />
-            </svg>
-            <span>{isRecording ? 'Rendering Video...' : 'Export Stock Video'}</span>
-          </button>
-        </div>
-      </header>
-
-      {/* Main Workspace (Exact 3-5-4 Grid) */}
-      <main className="max-w-7xl w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left Sidebar: Batch Queue & AI Director (3 cols) */}
-        <section className="lg:col-span-3 flex flex-col gap-5">
-          {/* Dropzone & Queue */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">Batch Icon Queue</h2>
-              <label className="flex items-center gap-1.5 text-[11px] font-medium text-indigo-600 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={autoAi}
-                  onChange={(e) => setAutoAi(e.target.checked)}
-                  className="rounded text-indigo-600 focus:ring-indigo-500"
-                />
-                <span>Auto-AI</span>
-              </label>
+      {/* ── LEFT OPTIONS SIDEBAR (Matches AI / SVG / Script Studio) ── */}
+      {!isSidebarCollapsed && (
+        <aside
+          aria-label="Icon Lab Options Sidebar"
+          className="w-full lg:w-[320px] xl:w-[372px] shrink-0 border-b lg:border-b-0 lg:border-r border-white/[0.08] bg-slate-950/65 backdrop-blur-2xl flex flex-col lg:h-full"
+        >
+          {/* Sidebar Header */}
+          <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] px-4 py-3 shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-tr from-sky-500 to-indigo-500 text-slate-950 shadow-md shadow-sky-500/20">
+                <Sparkles className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-xs font-extrabold text-white truncate">Icon Animation Lab</h2>
+                <p className="text-[10px] text-slate-400 truncate">Microstock Rigging &amp; Controls</p>
+              </div>
             </div>
 
-            <div
-              onClick={() => fileInputRef.current?.click()}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setIsDragOver(true);
-              }}
-              onDragLeave={() => setIsDragOver(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setIsDragOver(false);
-                handleFileList(e.dataTransfer.files);
-              }}
-              className={`border-2 border-dashed rounded-xl p-3 text-center transition cursor-pointer mb-3 ${
-                isDragOver
-                  ? 'border-teal-500 bg-teal-50/40'
-                  : 'border-slate-200 hover:border-teal-500 bg-slate-50/50'
-              }`}
+            <button
+              type="button"
+              onClick={() => setIsSidebarCollapsed(true)}
+              title="Collapse options sidebar for wider stage"
+              className="rounded-lg border border-white/10 bg-white/[0.04] p-1.5 text-slate-400 hover:bg-white/10 hover:text-white transition"
             >
-              <p className="text-xs font-medium text-slate-600">
-                Drag &amp; drop <span className="text-teal-600 font-semibold">.svg</span> files here
-              </p>
-              <p className="text-[11px] text-slate-400 mt-0.5">Auto-rigs layers &amp; triggers AI motion</p>
-            </div>
+              <PanelLeftClose className="h-4 w-4" />
+            </button>
+          </div>
 
-            <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-              {queue.map((item, idx) => {
-                const isActive = idx === activeIndex;
-                return (
-                  <div
-                    key={item.id}
-                    onClick={() => handleSelectQueueItem(idx)}
-                    className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border text-left cursor-pointer transition ${
-                      isActive ? 'border-teal-600 bg-teal-50/70' : 'border-slate-200 hover:border-slate-300 bg-white'
+          {/* Scrollable Controls Body */}
+          <div className="flex-1 overflow-y-auto p-4 space-y-5">
+            {/* 1. Batch Queue & Dropzone */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                  Batch Icon Queue ({queue.length})
+                </span>
+                <label
+                  htmlFor="icon-lab-auto-ai"
+                  className="flex items-center gap-1.5 text-[11px] font-semibold text-sky-300 cursor-pointer"
+                >
+                  <input
+                    id="icon-lab-auto-ai"
+                    name="autoAi"
+                    type="checkbox"
+                    checked={autoAi}
+                    onChange={(e) => setAutoAi(e.target.checked)}
+                    className="rounded border-white/20 bg-slate-900 text-sky-400 focus:ring-sky-500"
+                  />
+                  <span>Auto-AI</span>
+                </label>
+              </div>
+
+              <div
+                onClick={() => fileInputRef.current?.click()}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDragOver(true);
+                }}
+                onDragLeave={() => setIsDragOver(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDragOver(false);
+                  handleFileList(e.dataTransfer.files);
+                }}
+                className={`cursor-pointer rounded-xl border-2 border-dashed p-3.5 text-center transition ${
+                  isDragOver
+                    ? 'border-sky-400 bg-sky-500/15'
+                    : 'border-sky-500/30 hover:border-sky-400 bg-sky-950/15'
+                }`}
+              >
+                <p className="text-xs font-bold text-white">
+                  Drop <span className="text-sky-400">.svg</span> icons or click to upload
+                </p>
+                <p className="text-[10px] text-slate-400 mt-0.5">Auto-rigs layers &amp; triggers AI motion</p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="flex items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-white/[0.08] transition"
+                >
+                  <Upload className="h-3.5 w-3.5 text-sky-400" />
+                  <span>Upload SVGs</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowPasteModal(true)}
+                  className="flex items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-white/[0.08] transition"
+                >
+                  <Code className="h-3.5 w-3.5 text-indigo-400" />
+                  <span>Paste SVG</span>
+                </button>
+              </div>
+
+              {/* Saved Icon History Drawer */}
+              <div className="rounded-xl border border-white/[0.08] bg-white/[0.02]">
+                <button
+                  type="button"
+                  onClick={() => setShowHistoryDrawer((prev) => !prev)}
+                  className="w-full flex items-center justify-between px-3 py-2 text-[11px] font-bold text-slate-200 hover:text-white transition"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <History className="h-3.5 w-3.5 text-sky-400" />
+                    <span>Saved Icon History ({iconHistory.length})</span>
+                  </span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 text-slate-400 transition-transform ${
+                      showHistoryDrawer ? 'rotate-180' : ''
                     }`}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0 p-1">
+                  />
+                </button>
+
+                {showHistoryDrawer && (
+                  <div className="border-t border-white/[0.07] p-2 space-y-1.5 max-h-48 overflow-y-auto">
+                    {iconHistory.length === 0 ? (
+                      <p className="py-2 text-center text-[10px] text-slate-400">
+                        Uploaded or Copilot-generated icons save here automatically.
+                      </p>
+                    ) : (
+                      iconHistory.map((rec) => (
                         <div
-                          className="w-full h-full flex items-center justify-center"
-                          dangerouslySetInnerHTML={{
-                            __html: `<svg viewBox="${item.rigged.viewBox}" class="w-full h-full"><style>.q_${item.id} [data-role="primary"]{fill:${item.primaryColor};}.q_${item.id} [data-role="cutout"]{fill:${item.secondaryColor};}</style><g class="q_${item.id}">${item.rigged.layers
-                              .map((l) => l.outerHTML)
-                              .join('')}</g></svg>`,
+                          key={rec.id}
+                          onClick={() => {
+                            const existingIdx = queueRef.current.findIndex((q) => q.id === rec.id);
+                            if (existingIdx >= 0) {
+                              handleSelectQueueItem(existingIdx);
+                              setBgMode(rec.bg_mode || 'white');
+                              setPreset(rec.preset || 'stagger-pop');
+                              setSpeed(rec.speed || 1.0);
+                              setResolution(rec.resolution || '1080p');
+                              showToast(`Loaded "${rec.name}" from history!`);
+                              return;
+                            }
+                            const rigged = parseAndRigSVG(rec.svg_content);
+                            if (!rigged) {
+                              showToast('Saved icon SVG could not be parsed.');
+                              return;
+                            }
+                            const loadedItem: QueueItem = {
+                              id: rec.id,
+                              name: rec.name,
+                              niche: rec.niche,
+                              rawSvg: rec.svg_content,
+                              rigged,
+                              primaryColor: rec.primary_color || '#0F766E',
+                              secondaryColor: rec.secondary_color || '#FFFFFF',
+                              aiConcept: rec.ai_concept || 'Loaded from saved history.',
+                              aiCustomCss: rec.ai_custom_css || '',
+                              aiSeoTitle: rec.seo_title || '',
+                              aiSeoKeywords: rec.seo_keywords || '',
+                              seoLocked: Boolean(rec.seo_title || rec.seo_keywords),
+                              source: rec.source || 'upload',
+                            };
+                            const nextQueue = [...queueRef.current, loadedItem];
+                            queueRef.current = nextQueue;
+                            const targetIdx = nextQueue.length - 1;
+                            setQueue(nextQueue);
+                            activeItemIdRef.current = loadedItem.id;
+                            setActiveIndex(targetIdx);
+                            setPrimaryColor(loadedItem.primaryColor);
+                            setSecondaryColor(loadedItem.secondaryColor);
+                            setBgMode(rec.bg_mode || 'white');
+                            setPreset(rec.preset || 'stagger-pop');
+                            setSpeed(rec.speed || 1.0);
+                            setResolution(rec.resolution || '1080p');
+                            if (rec.seo_title) setSeoTitle(rec.seo_title);
+                            if (rec.seo_keywords) setSeoKeywords(rec.seo_keywords);
+                            setShowVideoOnStage(false);
+                            showToast(`Loaded "${rec.name}" from history!`);
                           }}
-                        />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold text-slate-900 truncate">{item.name}</div>
-                        <div className="text-[11px] text-slate-500 truncate">
-                          {item.rigged.layers.length} layers &bull; {item.niche}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-slate-900/60 px-2.5 py-1.5 cursor-pointer hover:border-sky-400/40 transition"
+                        >
+                          <div className="min-w-0 flex-1 flex items-center gap-2">
+                            <span
+                              className="h-3 w-3 rounded-full shrink-0 border border-white/20"
+                              style={{ backgroundColor: rec.primary_color || '#0F766E' }}
+                            />
+                            <div className="min-w-0">
+                              <p className="text-[11px] font-semibold text-white truncate">{rec.name}</p>
+                              <p className="text-[9px] text-slate-400 truncate">
+                                {rec.preset} &bull; {rec.bg_mode} &bull; {rec.source === 'copilot' ? 'Copilot' : 'Saved'}
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            title="Delete saved icon"
+                            onClick={async (e) => {
+                              e.stopPropagation();
+                              const del = await studioApi.deleteIconHistory(rec.id);
+                              if (del.success) {
+                                setIconHistory((prev) => prev.filter((x) => x.id !== rec.id));
+                              }
+                            }}
+                            className="rounded p-1 text-slate-400 hover:bg-rose-500/20 hover:text-rose-300 transition shrink-0"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
                         </div>
-                      </div>
-                    </div>
-                    {queue.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          const filtered = queue.filter((_, i) => i !== idx);
-                          queueRef.current = filtered;
-                          setQueue(filtered);
-                          if (activeIndex >= filtered.length) {
-                            const nextIdx = Math.max(0, filtered.length - 1);
-                            setActiveIndex(nextIdx);
-                            activeItemIdRef.current = filtered[nextIdx]?.id || null;
-                          }
-                        }}
-                        className="text-slate-400 hover:text-rose-600 p-1"
-                        title="Remove"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
+                      ))
                     )}
                   </div>
-                );
-              })}
-            </div>
-          </div>
+                )}
+              </div>
 
-          {/* AI Motion Director Prompt */}
-          <div className="bg-white rounded-2xl border border-indigo-200 p-4 shadow-sm bg-gradient-to-b from-indigo-50/40 to-white">
-            <div className="flex items-center gap-1.5 mb-2">
-              <span className="w-2 h-2 rounded-full bg-indigo-600"></span>
-              <h2 className="text-xs font-bold uppercase tracking-wider text-indigo-900">AI Motion Director</h2>
+              <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                {queue.map((item, idx) => {
+                  const isActive = idx === activeIndex;
+                  return (
+                    <div
+                      key={item.id}
+                      onClick={() => handleSelectQueueItem(idx)}
+                      className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border text-left cursor-pointer transition ${
+                        isActive
+                          ? 'border-sky-400/60 bg-sky-500/15 shadow-sm'
+                          : 'border-white/[0.08] bg-white/[0.02] hover:border-white/20'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-8 h-8 rounded-lg bg-slate-900 border border-white/10 flex items-center justify-center shrink-0 p-1">
+                          <div
+                            className="w-full h-full flex items-center justify-center"
+                            dangerouslySetInnerHTML={{
+                              __html: `<svg viewBox="${item.rigged.viewBox}" class="w-full h-full"><style>.q_${item.id} [data-role="primary"]{fill:${item.primaryColor};}.q_${item.id} [data-role="cutout"]{fill:${item.secondaryColor};}</style><g class="q_${item.id}">${item.rigged.layers
+                                .map((l) => l.outerHTML)
+                                .join('')}</g></svg>`,
+                            }}
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-white truncate">{item.name}</div>
+                          <div className="text-[10px] text-slate-400 truncate">
+                            {item.rigged.layers.length} layers &bull; {item.niche}
+                          </div>
+                        </div>
+                      </div>
+                      {queue.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const filtered = queue.filter((_, i) => i !== idx);
+                            queueRef.current = filtered;
+                            setQueue(filtered);
+                            if (activeIndex >= filtered.length) {
+                              const nextIdx = Math.max(0, filtered.length - 1);
+                              setActiveIndex(nextIdx);
+                              activeItemIdRef.current = filtered[nextIdx]?.id || null;
+                            }
+                          }}
+                          className="text-slate-400 hover:text-rose-400 p-1"
+                          title="Remove from queue"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-            <p className="text-xs text-slate-600 mb-3 leading-relaxed">
-              {activeItem?.aiCustomCss
-                ? `AI Choreography: ${activeItem.aiConcept}`
-                : activeItem?.aiConcept || 'Analyzing icon geometry to engineer commercial motion...'}
-            </p>
-            <div className="space-y-2">
+
+            {/* 2. AI Motion Director */}
+            <div className="pt-4 border-t border-white/[0.08] space-y-2.5">
+              <div className="flex items-center justify-between">
+                <label
+                  htmlFor="icon-lab-ai-vibe"
+                  className="text-[11px] font-bold uppercase tracking-wider text-sky-300 flex items-center gap-1.5"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>AI Motion Director</span>
+                </label>
+                {activeItem?.aiCustomCss && (
+                  <span className="rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-[9px] font-bold text-emerald-300">
+                    Active
+                  </span>
+                )}
+              </div>
+
+              <p className="text-[11px] text-slate-400 leading-relaxed line-clamp-2">
+                {activeItem?.aiCustomCss
+                  ? activeItem.aiConcept
+                  : activeItem?.aiConcept || 'Analyzing icon geometry to engineer commercial motion...'}
+              </p>
+
               <input
+                id="icon-lab-ai-vibe"
+                name="stylePrompt"
                 type="text"
                 value={stylePrompt}
                 onChange={(e) => setStylePrompt(e.target.value)}
-                placeholder="Optional vibe (e.g. playful paw step, sleek SaaS)..."
-                className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                placeholder="Optional vibe (e.g. playful bounce, SaaS)..."
+                className="w-full rounded-xl border border-white/10 bg-slate-900/80 px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-sky-400 focus:outline-none"
               />
+
               <button
                 type="button"
                 disabled={isAiGenerating}
                 onClick={() => activeItem && runAiDirectorForItem(activeItem, stylePrompt.trim())}
-                className="w-full py-2 px-3 text-xs font-semibold text-indigo-700 bg-indigo-100 hover:bg-indigo-200 rounded-xl transition disabled:opacity-50"
+                className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-indigo-400/30 bg-indigo-500/15 py-2 text-xs font-bold text-indigo-200 hover:bg-indigo-500/25 transition disabled:opacity-50"
               >
-                {isAiGenerating ? 'Synthesizing...' : 'Re-Generate AI Motion'}
+                {isAiGenerating ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <span>Synthesizing...</span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="h-3.5 w-3.5 text-sky-300" />
+                    <span>AI Magic Animate</span>
+                  </>
+                )}
               </button>
             </div>
-          </div>
 
-          {/* Quick Colors & Canvas Backdrop */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-4">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">Commercial Palette</h2>
-            <div className="grid grid-cols-2 gap-3">
+            {/* 3. Commercial Palette & Backdrop */}
+            <div className="pt-4 border-t border-white/[0.08] space-y-3">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                <Palette className="h-3.5 w-3.5 text-sky-400" />
+                <span>Commercial Palette &amp; Backdrop</span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label htmlFor="icon-lab-primary-color" className="block text-[10px] font-semibold text-slate-400 mb-1">
+                    Primary Fill
+                  </label>
+                  <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-slate-900/80 p-1.5">
+                    <input
+                      id="icon-lab-primary-color"
+                      name="primaryColor"
+                      type="color"
+                      value={primaryColor}
+                      onChange={(e) => {
+                        const val = e.target.value.toUpperCase();
+                        setPrimaryColor(val);
+                        setShowVideoOnStage(false);
+                        setQueue((prev) =>
+                          prev.map((it, i) => (i === activeIndex ? { ...it, primaryColor: val } : it))
+                        );
+                      }}
+                      className="w-7 h-6 rounded cursor-pointer border-0 bg-transparent"
+                    />
+                    <span className="text-[11px] font-mono text-slate-200">{primaryColor}</span>
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="icon-lab-secondary-color" className="block text-[10px] font-semibold text-slate-400 mb-1">
+                    Cutout / Accent
+                  </label>
+                  <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-slate-900/80 p-1.5">
+                    <input
+                      id="icon-lab-secondary-color"
+                      name="secondaryColor"
+                      type="color"
+                      value={secondaryColor}
+                      onChange={(e) => {
+                        const val = e.target.value.toUpperCase();
+                        setSecondaryColor(val);
+                        setShowVideoOnStage(false);
+                        setQueue((prev) =>
+                          prev.map((it, i) => (i === activeIndex ? { ...it, secondaryColor: val } : it))
+                        );
+                      }}
+                      className="w-7 h-6 rounded cursor-pointer border-0 bg-transparent"
+                    />
+                    <span className="text-[11px] font-mono text-slate-200">{secondaryColor}</span>
+                  </div>
+                </div>
+              </div>
+
               <div>
-                <label className="block text-[11px] font-medium text-slate-500 mb-1">Primary Fill</label>
-                <div className="flex items-center gap-2 border border-slate-200 rounded-xl p-1.5 bg-slate-50">
-                  <input
-                    type="color"
-                    value={primaryColor}
-                    onChange={(e) => {
-                      const val = e.target.value.toUpperCase();
-                      setPrimaryColor(val);
+                <span className="block text-[10px] font-semibold text-slate-400 mb-1.5">Stock Footage Backdrop</span>
+                <div className="grid grid-cols-4 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBgMode('white');
                       setShowVideoOnStage(false);
-                      setQueue((prev) =>
-                        prev.map((it, i) => (i === activeIndex ? { ...it, primaryColor: val } : it))
-                      );
                     }}
-                    className="w-7 h-7 rounded-lg cursor-pointer border-0 bg-transparent"
-                  />
-                  <span className="text-xs font-mono text-slate-700">{primaryColor}</span>
+                    className={`py-1.5 text-[11px] font-bold rounded-lg bg-white text-slate-900 transition ${
+                      bgMode === 'white' ? 'ring-2 ring-sky-400 ring-offset-2 ring-offset-slate-950' : 'opacity-85 hover:opacity-100'
+                    }`}
+                  >
+                    White
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBgMode('dark');
+                      setShowVideoOnStage(false);
+                    }}
+                    className={`py-1.5 text-[11px] font-bold rounded-lg bg-slate-900 text-slate-100 border border-white/15 transition ${
+                      bgMode === 'dark' ? 'ring-2 ring-sky-400 ring-offset-2 ring-offset-slate-950' : 'opacity-85 hover:opacity-100'
+                    }`}
+                  >
+                    Dark
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBgMode('chroma');
+                      setShowVideoOnStage(false);
+                    }}
+                    className={`py-1.5 text-[11px] font-bold rounded-lg bg-[#00b140] text-white transition ${
+                      bgMode === 'chroma' ? 'ring-2 ring-sky-400 ring-offset-2 ring-offset-slate-950' : 'opacity-85 hover:opacity-100'
+                    }`}
+                  >
+                    Green
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBgMode('alpha');
+                      setShowVideoOnStage(false);
+                    }}
+                    className={`py-1.5 text-[11px] font-bold rounded-lg checkerboard-pattern text-slate-100 border border-white/15 transition ${
+                      bgMode === 'alpha' ? 'ring-2 ring-sky-400 ring-offset-2 ring-offset-slate-950' : 'opacity-85 hover:opacity-100'
+                    }`}
+                  >
+                    Alpha
+                  </button>
                 </div>
               </div>
+            </div>
+
+            {/* 4. Motion Choreography Presets */}
+            <div className="pt-4 border-t border-white/[0.08] space-y-2.5">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                <Sliders className="h-3.5 w-3.5 text-sky-400" />
+                <span>Motion Presets</span>
+              </div>
+
+              <div className="space-y-1.5">
+                {PRESET_CARDS.map((card) => {
+                  const isSelected = preset === card.id;
+                  return (
+                    <button
+                      key={card.id}
+                      type="button"
+                      onClick={() => {
+                        setPreset(card.id);
+                        setShowVideoOnStage(false);
+                        if (card.id === 'ai-custom' && activeItem && !activeItem.aiCustomCss) {
+                          runAiDirectorForItem(activeItem, stylePrompt.trim());
+                        }
+                      }}
+                      className={`w-full text-left p-2.5 rounded-xl border transition ${
+                        isSelected
+                          ? 'border-sky-400 bg-sky-500/15 shadow-sm'
+                          : 'border-white/[0.08] bg-white/[0.02] hover:border-white/20'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className={`text-xs font-bold ${isSelected ? 'text-white' : 'text-slate-200'}`}>
+                          {card.name}
+                        </span>
+                        {card.badge && (
+                          <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-sky-400 text-slate-950">
+                            {card.badge}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[10px] text-slate-400 mt-0.5 line-clamp-2">{card.desc}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 5. Speed & Export Resolution */}
+            <div className="pt-4 border-t border-white/[0.08] space-y-3">
               <div>
-                <label className="block text-[11px] font-medium text-slate-500 mb-1">Cutout / Accent</label>
-                <div className="flex items-center gap-2 border border-slate-200 rounded-xl p-1.5 bg-slate-50">
-                  <input
-                    type="color"
-                    value={secondaryColor}
-                    onChange={(e) => {
-                      const val = e.target.value.toUpperCase();
-                      setSecondaryColor(val);
-                      setShowVideoOnStage(false);
-                      setQueue((prev) =>
-                        prev.map((it, i) => (i === activeIndex ? { ...it, secondaryColor: val } : it))
-                      );
-                    }}
-                    className="w-7 h-7 rounded-lg cursor-pointer border-0 bg-transparent"
-                  />
-                  <span className="text-xs font-mono text-slate-700">{secondaryColor}</span>
+                <div className="flex items-center justify-between mb-1">
+                  <label htmlFor="icon-lab-speed" className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                    Playback Speed
+                  </label>
+                  <span className="text-xs font-mono font-bold text-sky-300">{speed.toFixed(1)}x</span>
                 </div>
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-medium text-slate-500 mb-1.5">Stock Footage Backdrop</label>
-              <div className="grid grid-cols-4 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBgMode('white');
-                    setShowVideoOnStage(false);
-                  }}
-                  className={`py-1.5 text-xs font-medium rounded-lg ${
-                    bgMode === 'white'
-                      ? 'border-2 border-teal-600 bg-white text-slate-800'
-                      : 'border border-slate-200 bg-white text-slate-800'
-                  }`}
-                >
-                  White
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBgMode('dark');
-                    setShowVideoOnStage(false);
-                  }}
-                  className={`py-1.5 text-xs font-medium rounded-lg ${
-                    bgMode === 'dark'
-                      ? 'border-2 border-teal-600 bg-slate-900 text-white'
-                      : 'border border-slate-200 bg-slate-900 text-white'
-                  }`}
-                >
-                  Dark
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBgMode('chroma');
-                    setShowVideoOnStage(false);
-                  }}
-                  className={`py-1.5 text-xs font-medium rounded-lg ${
-                    bgMode === 'chroma'
-                      ? 'border-2 border-teal-600 bg-[#00b140] text-white'
-                      : 'border border-slate-200 bg-[#00b140] text-white'
-                  }`}
-                >
-                  Green
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBgMode('alpha');
-                    setShowVideoOnStage(false);
-                  }}
-                  className={`py-1.5 text-xs font-medium rounded-lg checkerboard-pattern text-slate-800 ${
-                    bgMode === 'alpha' ? 'border-2 border-teal-600' : 'border border-slate-200'
-                  }`}
-                >
-                  Alpha
-                </button>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Center Stage: Live 16:9 Stock Preview & Presets (5 cols) */}
-        <section className="lg:col-span-5 flex flex-col gap-5">
-          {/* 16:9 Stage Card */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col">
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2">
-                <span className="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                  16:9 Stock Stage Preview
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <select
-                  value={resolution}
-                  onChange={(e) => setResolution(e.target.value as '1080p' | '4k')}
-                  className="text-xs font-medium bg-slate-100 border border-slate-200 rounded-lg px-2 py-1 text-slate-700 focus:outline-none"
-                >
-                  <option value="1080p">1920&times;1080 (Full HD)</option>
-                  <option value="4k">3840&times;2160 (4K UHD)</option>
-                </select>
-                <button
-                  type="button"
-                  onClick={refreshPreview}
-                  className="text-xs font-medium text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 px-2.5 py-1 rounded-lg transition"
-                >
-                  Replay
-                </button>
-              </div>
-            </div>
-
-            {/* Aspect-Video Canvas Container */}
-            <div
-              className={`relative w-full aspect-video rounded-xl border border-slate-200 flex items-center justify-center overflow-hidden transition-colors ${
-                bgMode === 'white'
-                  ? 'bg-white'
-                  : bgMode === 'dark'
-                  ? 'bg-slate-900'
-                  : bgMode === 'chroma'
-                  ? 'bg-[#00b140]'
-                  : 'checkerboard-pattern'
-              }`}
-            >
-              {showVideoOnStage && completedVideoPath ? (
-                <video
-                  key={completedVideoPath}
-                  src={studioApi.getRenderedVideoUrl(completedVideoPath, false)}
-                  autoPlay
-                  loop
-                  controls
-                  playsInline
-                  className="w-full h-full object-contain"
-                />
-              ) : (
-                <div
-                  ref={previewContainerRef}
-                  className="w-44 h-44 sm:w-52 sm:h-52 flex items-center justify-center"
-                />
-              )}
-
-              {/* AI Generating Overlay */}
-              {isAiGenerating && (
-                <div className="absolute inset-0 bg-slate-900/75 backdrop-blur-sm flex flex-col items-center justify-center text-white p-4 text-center z-10">
-                  <div className="w-9 h-9 border-4 border-indigo-400 border-t-transparent rounded-full animate-spin mb-2.5"></div>
-                  <p className="text-sm font-semibold">Gemini AI Choreography in Progress...</p>
-                  <p className="text-xs text-slate-300 mt-0.5">
-                    Inspecting paths &amp; engineering seamless keyframes
-                  </p>
-                </div>
-              )}
-
-              {/* Video Recording / Rendering Overlay */}
-              {isRecording && (
-                <div className="absolute inset-0 bg-slate-900/80 backdrop-blur-sm flex flex-col items-center justify-center text-white p-4 text-center z-20">
-                  <div className="w-9 h-9 border-4 border-rose-500 border-t-transparent rounded-full animate-spin mb-2.5"></div>
-                  <p className="text-sm font-semibold">Rendering Seamless Stock Loop...</p>
-                  <p className="text-xs text-slate-300 mt-1">
-                    Encoding 5-second master clip ({recordingProgress}%)
-                  </p>
-                </div>
-              )}
-            </div>
-
-            {/* Speed & Export Bar */}
-            <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2 flex-1 min-w-[180px]">
-                <span className="text-xs font-medium text-slate-500">Speed</span>
                 <input
+                  id="icon-lab-speed"
+                  name="speed"
                   type="range"
                   min="0.5"
                   max="2.5"
@@ -1162,288 +2292,447 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
                     setSpeed(parseFloat(e.target.value));
                     setShowVideoOnStage(false);
                   }}
-                  className="flex-1 accent-teal-600 cursor-pointer"
+                  className="w-full h-1.5 bg-slate-900 rounded-lg appearance-none cursor-pointer accent-sky-400"
                 />
-                <span className="text-xs font-mono font-semibold text-slate-700 w-9 text-right">
-                  {speed.toFixed(1)}x
-                </span>
               </div>
 
+              <div>
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+                  Export Resolution
+                </span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setResolution('1080p')}
+                    className={`py-1.5 rounded-lg text-[11px] font-semibold transition ${
+                      resolution === '1080p'
+                        ? 'bg-sky-500 text-slate-950 font-bold'
+                        : 'bg-white/[0.04] text-slate-300 hover:text-white border border-white/[0.08]'
+                    }`}
+                  >
+                    1920×1080 HD
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setResolution('4k')}
+                    className={`py-1.5 rounded-lg text-[11px] font-semibold transition ${
+                      resolution === '4k'
+                        ? 'bg-sky-500 text-slate-950 font-bold'
+                        : 'bg-white/[0.04] text-slate-300 hover:text-white border border-white/[0.08]'
+                    }`}
+                  >
+                    3840×2160 4K
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Sticky Bottom Export CTA */}
+          <div className="shrink-0 border-t border-white/[0.08] bg-slate-950/95 p-4 space-y-2.5">
+            <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
+              <span>5.0s Loop • 30fps</span>
+              <span>
+                {resolutionLabel} • {exportExtLabel}
+              </span>
+            </div>
+
+            {isRecording ? (
+              <div className="flex items-center gap-2">
+                <div className="flex-1 flex items-center justify-center gap-2 rounded-xl border border-sky-400/40 bg-sky-500/15 py-2.5 text-xs font-bold text-sky-300">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>
+                    {batchStatus
+                      ? `Batch ${batchStatus.current}/${batchStatus.total} • ${recordingProgress}%`
+                      : `Rendering ${recordingProgress}%`}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCancelRender}
+                  className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2.5 text-xs font-bold text-rose-200 hover:bg-rose-500/25 transition"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  disabled={isAiGenerating || !activeItem}
+                  onClick={exportStockVideo}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-sky-400 via-indigo-400 to-sky-400 py-2.5 px-4 text-xs font-extrabold text-slate-950 shadow-lg shadow-sky-500/25 hover:brightness-110 active:scale-[0.99] transition disabled:opacity-60"
+                >
+                  <Film className="h-4 w-4" />
+                  <span>Export Stock Video</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isAiGenerating || !activeItem}
+                  onClick={exportAllBackdropsPack}
+                  title="Render active icon across White, Dark, Green Screen & Alpha WebM"
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-indigo-400/35 bg-indigo-500/15 py-2 px-3 text-[11px] font-bold text-indigo-200 hover:bg-indigo-500/25 transition disabled:opacity-60"
+                >
+                  <Package className="h-3.5 w-3.5" />
+                  <span>Export 4-Backdrop Pack</span>
+                </button>
+                {queue.length > 1 && (
+                  <button
+                    type="button"
+                    disabled={isAiGenerating || !activeItem}
+                    onClick={exportAllQueueItems}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-sky-400/35 bg-sky-500/15 py-2 px-3 text-[11px] font-bold text-sky-200 hover:bg-sky-500/25 transition disabled:opacity-60"
+                  >
+                    <Layers className="h-3.5 w-3.5" />
+                    <span>Batch Export All ({queue.length} Icons)</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </aside>
+      )}
+
+      {/* ── CENTER STAGE & SEO WORKSPACE ── */}
+      <section aria-label="Icon Lab Stage Workspace" className="flex-1 min-w-0 p-4 sm:p-5 lg:p-6 space-y-5 lg:h-full lg:overflow-y-auto">
+        {/* Top Control Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {isSidebarCollapsed && (
+              <button
+                type="button"
+                onClick={() => setIsSidebarCollapsed(false)}
+                className="flex items-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-500/15 px-3 py-1.5 text-xs font-bold text-sky-200 hover:bg-sky-500/25 transition"
+              >
+                <PanelLeftOpen className="h-4 w-4" />
+                <span>Show Options</span>
+              </button>
+            )}
+
+            <div className="flex items-center gap-2 rounded-xl border border-white/[0.08] bg-slate-950/60 px-3 py-1.5 text-xs">
+              <span className="font-bold text-white">AI SVG Animation Factory</span>
+              <span className="text-slate-500">•</span>
+              <span className="font-mono text-[11px] text-sky-300">
+                {activeItem?.name || 'Ready'} • {resolutionLabel} • {exportExtLabel}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {completedVideoPath && (
+              <div className="flex rounded-xl bg-slate-900/90 p-0.5 border border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setShowVideoOnStage(false)}
+                  className={`rounded-lg px-3 py-1 text-xs font-semibold transition ${
+                    !showVideoOnStage ? 'bg-sky-500 text-slate-950 font-bold' : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  Live Vector Stage
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowVideoOnStage(true)}
+                  className={`rounded-lg px-3 py-1 text-xs font-semibold transition ${
+                    showVideoOnStage ? 'bg-emerald-500 text-slate-950 font-bold' : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  Exported Video
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={refreshPreview}
+              className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-white/10 transition"
+            >
+              <RotateCcw className="h-3.5 w-3.5 text-sky-400" />
+              <span>Replay</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => copyToClipboard(buildStandaloneSVG(false), 'Animated SVG code copied!')}
+              className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-white/10 transition"
+            >
+              <Copy className="h-3.5 w-3.5 text-indigo-400" />
+              <span>Copy SVG</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (!activeItem) return;
+                const svgCode = buildStandaloneSVG(false);
+                const blob = new Blob([svgCode], { type: 'image/svg+xml;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                const safeName = activeItem.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+                a.href = url;
+                a.download = `${safeName}-animated.svg`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                showToast('Downloaded animated .SVG!');
+              }}
+              className="flex items-center gap-1.5 rounded-xl border border-sky-400/30 bg-sky-500/15 px-3 py-1.5 text-xs font-bold text-sky-200 hover:bg-sky-500/25 transition"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Download .SVG</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Center Preview Stage Card */}
+        <div className="glass-panel rounded-3xl p-5 sm:p-6 space-y-4 border border-white/10 shadow-2xl">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/[0.08]">
+            <div className="flex items-center gap-2">
+              <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-200">
+                16:9 Stock Stage Preview
+              </span>
+            </div>
+            <span className="text-[11px] font-mono text-slate-400">
+              Backdrop: <span className="text-sky-300 uppercase">{bgMode}</span> • Speed:{' '}
+              <span className="text-sky-300">{speed.toFixed(1)}x</span>
+            </span>
+          </div>
+
+          <div
+            className={`relative w-full aspect-video rounded-2xl border border-white/15 flex items-center justify-center overflow-hidden shadow-inner transition-colors ${
+              bgMode === 'white'
+                ? 'bg-white'
+                : bgMode === 'dark'
+                ? 'bg-slate-950'
+                : bgMode === 'chroma'
+                ? 'bg-[#00b140]'
+                : 'checkerboard-pattern'
+            }`}
+          >
+            {showVideoOnStage && completedVideoPath ? (
+              <video
+                key={`${completedVideoPath}_${completedVideoId || ''}`}
+                src={studioApi.getRenderedVideoUrl(completedVideoPath, false, undefined, completedVideoId)}
+                autoPlay
+                loop
+                controls
+                playsInline
+                className="w-full h-full object-contain"
+              />
+            ) : (
+              <div
+                ref={previewContainerRef}
+                className="w-48 h-48 sm:w-64 sm:h-64 flex items-center justify-center"
+              />
+            )}
+
+            {isAiGenerating && (
+              <div className="absolute inset-0 bg-slate-950/75 backdrop-blur-sm flex flex-col items-center justify-center text-white p-4 text-center z-10">
+                <Loader2 className="w-9 h-9 text-sky-400 animate-spin mb-2.5" />
+                <p className="text-sm font-bold">Gemini AI Choreography in Progress...</p>
+                <p className="text-xs text-slate-300 mt-0.5">
+                  Inspecting paths &amp; engineering seamless commercial keyframes
+                </p>
+              </div>
+            )}
+
+            {isRecording && (
+              <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm flex flex-col items-center justify-center text-white p-4 text-center z-20">
+                <Loader2 className="w-9 h-9 text-sky-400 animate-spin mb-2.5" />
+                <p className="text-sm font-bold">Rendering Seamless Stock Loop...</p>
+                <p className="text-xs text-slate-300 mt-1">
+                  Encoding 5-second master clip ({recordingProgress}%)
+                </p>
+                <button
+                  type="button"
+                  onClick={handleCancelRender}
+                  className="mt-3 inline-flex items-center gap-1 rounded-xl border border-rose-500/40 bg-rose-500/20 px-3 py-1 text-xs font-semibold text-rose-200 hover:bg-rose-500/30"
+                >
+                  <XCircle className="w-3.5 h-3.5" />
+                  <span>Cancel</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {completedVideoPath && (
+            <div className="p-3.5 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-xs text-emerald-200 font-semibold">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                <span>Stock Video Ready ({exportExtLabel}) — Saved in My Videos</span>
+              </div>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => copyToClipboard(buildStandaloneSVG(false), 'Animated SVG code copied!')}
-                  className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition"
+                  onClick={() => setShowVideoOnStage(!showVideoOnStage)}
+                  className="px-3 py-1.5 text-xs font-semibold text-sky-200 bg-white/[0.06] border border-white/10 hover:bg-white/10 rounded-xl transition"
                 >
-                  Copy SVG
+                  {showVideoOnStage ? 'Show Live SVG' : 'Play Video'}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!activeItem) return;
-                    const svgCode = buildStandaloneSVG(false);
-                    const blob = new Blob([svgCode], { type: 'image/svg+xml;charset=utf-8' });
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement('a');
-                    const safeName = activeItem.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-                    a.href = url;
-                    a.download = `${safeName}-animated.svg`;
-                    document.body.appendChild(a);
-                    a.click();
-                    document.body.removeChild(a);
-                    URL.revokeObjectURL(url);
-                    showToast('Downloaded animated .SVG!');
-                  }}
-                  className="px-3 py-1.5 text-xs font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-xl transition"
+                <a
+                  href={studioApi.getRenderedVideoUrl(completedVideoPath, true, undefined, completedVideoId)}
+                  download={`${(activeItem?.name || 'icon').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${resolution}-loop.${
+                    bgMode === 'alpha' ? 'webm' : 'mp4'
+                  }`}
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-bold text-slate-950 bg-gradient-to-r from-emerald-400 to-teal-400 rounded-xl shadow-md hover:brightness-110 transition"
                 >
-                  Download .SVG
-                </button>
-              </div>
-            </div>
-
-            {/* Rendered Video Download & Playback Bar */}
-            {completedVideoPath && (
-              <div className="mt-3 p-3 rounded-xl border border-emerald-500/30 bg-emerald-50 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs text-emerald-800 font-semibold">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  <span>Stock Video Ready ({bgMode === 'alpha' ? 'WebM Alpha' : 'MP4'})</span>
-                </div>
-                <div className="flex items-center gap-2">
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download {bgMode === 'alpha' ? 'WebM' : 'MP4'}</span>
+                </a>
+                {exportedPack && exportedPack.items.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => setShowVideoOnStage(!showVideoOnStage)}
-                    className="px-2.5 py-1 text-xs font-medium text-teal-700 bg-white border border-teal-200 hover:bg-teal-50 rounded-lg"
+                    disabled={isDownloadingBundle}
+                    onClick={handleDownloadPackZip}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-indigo-500/25 border border-indigo-400/40 hover:bg-indigo-500/40 rounded-xl transition disabled:opacity-60"
                   >
-                    {showVideoOnStage ? 'Live SVG' : 'Play Video'}
+                    {isDownloadingBundle ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Package className="w-3.5 h-3.5 text-indigo-300" />
+                    )}
+                    <span>Download Stock ZIP + CSV ({exportedPack.items.length})</span>
                   </button>
-                  <a
-                    href={studioApi.getRenderedVideoUrl(completedVideoPath, true)}
-                    download={`${(activeItem?.name || 'icon').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${resolution}-loop.${bgMode === 'alpha' ? 'webm' : 'mp4'}`}
-                    className="inline-flex items-center gap-1 px-3 py-1 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-sm"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Download {bgMode === 'alpha' ? 'WebM' : 'MP4'}</span>
-                  </a>
+                )}
+                {studioApi.hasPyWebView && (
                   <button
                     type="button"
                     onClick={() => studioApi.open_output_folder(completedVideoPath)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-200 bg-white/[0.06] border border-white/10 hover:bg-white/10 rounded-xl"
                   >
-                    <FolderOpen className="w-3.5 h-3.5 text-slate-500" />
+                    <FolderOpen className="w-3.5 h-3.5 text-sky-400" />
                     <span>Folder</span>
                   </button>
-                </div>
+                )}
               </div>
-            )}
-
-            {/* Render Error Banner */}
-            {renderError && (
-              <div className="mt-3 p-3 rounded-xl border border-rose-500/30 bg-rose-50 text-xs text-rose-700 flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
-                <span>{renderError}</span>
-              </div>
-            )}
-          </div>
-
-          {/* Motion Presets Grid */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
-              Motion Choreography Presets
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setPreset('ai-custom');
-                  setShowVideoOnStage(false);
-                  if (activeItem && !activeItem.aiCustomCss) {
-                    runAiDirectorForItem(activeItem, stylePrompt.trim());
-                  }
-                }}
-                className={`text-left p-3 rounded-xl transition ${
-                  preset === 'ai-custom'
-                    ? 'border-2 border-indigo-600 bg-indigo-50/50'
-                    : 'border border-slate-200 hover:border-slate-300'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-indigo-900">AI Bespoke Motion</span>
-                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-600 text-white">AI</span>
-                </div>
-                <p className="text-[11px] text-slate-600 mt-1 line-clamp-2">
-                  {activeItem?.aiCustomCss
-                    ? activeItem.aiConcept
-                    : 'Tailored per-layer motion engineered by Gemini AI for this specific icon.'}
-                </p>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setPreset('stagger-pop');
-                  setShowVideoOnStage(false);
-                }}
-                className={`text-left p-3 rounded-xl transition ${
-                  preset === 'stagger-pop'
-                    ? 'border-2 border-teal-600 bg-teal-50/50'
-                    : 'border border-slate-200 hover:border-slate-300'
-                }`}
-              >
-                <div className="text-xs font-bold text-slate-800">Sequential Layer Pop</div>
-                <p className="text-[11px] text-slate-500 mt-1">
-                  Primary shape lands first, inner elements pop in sequentially.
-                </p>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setPreset('heartbeat');
-                  setShowVideoOnStage(false);
-                }}
-                className={`text-left p-3 rounded-xl transition ${
-                  preset === 'heartbeat'
-                    ? 'border-2 border-teal-600 bg-teal-50/50'
-                    : 'border border-slate-200 hover:border-slate-300'
-                }`}
-              >
-                <div className="text-xs font-bold text-slate-800">Heartbeat &amp; Glow Pulse</div>
-                <p className="text-[11px] text-slate-500 mt-1">
-                  Double-beat rhythmic pulse ideal for health, medical &amp; UI loaders.
-                </p>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setPreset('float-tilt');
-                  setShowVideoOnStage(false);
-                }}
-                className={`text-left p-3 rounded-xl transition ${
-                  preset === 'float-tilt'
-                    ? 'border-2 border-teal-600 bg-teal-50/50'
-                    : 'border border-slate-200 hover:border-slate-300'
-                }`}
-              >
-                <div className="text-xs font-bold text-slate-800">Playful Float &amp; Tilt</div>
-                <p className="text-[11px] text-slate-500 mt-1">
-                  Gentle levitation with subtle character rock and inner bounce.
-                </p>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setPreset('stroke-draw');
-                  setShowVideoOnStage(false);
-                }}
-                className={`text-left p-3 rounded-xl transition sm:col-span-2 ${
-                  preset === 'stroke-draw'
-                    ? 'border-2 border-teal-600 bg-teal-50/50'
-                    : 'border border-slate-200 hover:border-slate-300'
-                }`}
-              >
-                <div className="text-xs font-bold text-slate-800">Vector Stroke Reveal</div>
-                <p className="text-[11px] text-slate-500 mt-1">
-                  Self-drawing outline reveal that fills into solid vector shapes.
-                </p>
-              </button>
             </div>
-          </div>
-        </section>
+          )}
 
-        {/* Right Column: Shutterstock SEO & Export Guide (4 cols) */}
-        <section className="lg:col-span-4 flex flex-col gap-5">
-          <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-4">
+          {renderError && (
+            <div className="p-3.5 rounded-2xl border border-rose-500/30 bg-rose-950/30 text-xs text-rose-200 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+              <span>{renderError}</span>
+            </div>
+          )}
+        </div>
+
+        {/* Bottom Dock: Shutterstock SEO + Stock Pipeline Tips */}
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+          <div className="xl:col-span-8 glass-panel rounded-2xl p-5 border border-white/[0.08] space-y-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-200">
                 Shutterstock Contributor SEO
-              </h2>
-              <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
+              </h3>
+              <span className="text-[11px] font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-0.5 rounded-full">
                 Ready to Paste
               </span>
             </div>
 
             <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-xs font-semibold text-slate-700">Stock Footage Title</label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label htmlFor="icon-lab-seo-title" className="text-xs font-semibold text-slate-300">
+                  Stock Footage Title
+                </label>
                 <button
                   type="button"
                   onClick={() => copyToClipboard(seoTitle, 'Shutterstock title copied!')}
-                  className="text-[11px] font-semibold text-teal-600 hover:text-teal-700"
+                  className="text-[11px] font-semibold text-sky-400 hover:text-sky-300"
                 >
                   Copy Title
                 </button>
               </div>
               <textarea
+                id="icon-lab-seo-title"
+                name="seoTitle"
                 rows={2}
                 value={seoTitle}
-                onChange={(e) => setSeoTitle(e.target.value)}
-                className="w-full p-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSeoTitle(val);
+                  setQueue((prev) =>
+                    prev.map((it, i) =>
+                      i === activeIndex ? { ...it, seoLocked: true, aiSeoTitle: val } : it
+                    )
+                  );
+                }}
+                className="w-full p-2.5 text-xs bg-slate-900/80 border border-white/10 rounded-xl text-slate-100 focus:border-sky-400 focus:outline-none"
               />
             </div>
 
             <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-xs font-semibold text-slate-700">48 High-Converting Keywords</label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label htmlFor="icon-lab-seo-keywords" className="text-xs font-semibold text-slate-300">
+                  High-Converting SEO Keywords ({seoKeywordCount})
+                </label>
                 <button
                   type="button"
-                  onClick={() => copyToClipboard(seoKeywords, '48 SEO keywords copied!')}
-                  className="text-[11px] font-semibold text-teal-600 hover:text-teal-700"
+                  onClick={() => copyToClipboard(seoKeywords, `${seoKeywordCount} SEO keywords copied!`)}
+                  className="text-[11px] font-semibold text-sky-400 hover:text-sky-300"
                 >
                   Copy Keywords
                 </button>
               </div>
               <textarea
-                rows={6}
+                id="icon-lab-seo-keywords"
+                name="seoKeywords"
+                rows={4}
                 value={seoKeywords}
-                onChange={(e) => setSeoKeywords(e.target.value)}
-                className="w-full p-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-700 leading-relaxed focus:outline-none focus:ring-2 focus:ring-teal-500"
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSeoKeywords(val);
+                  setQueue((prev) =>
+                    prev.map((it, i) =>
+                      i === activeIndex ? { ...it, seoLocked: true, aiSeoKeywords: val } : it
+                    )
+                  );
+                }}
+                className="w-full p-2.5 text-xs bg-slate-900/80 border border-white/10 rounded-xl text-slate-200 leading-relaxed focus:border-sky-400 focus:outline-none"
               />
             </div>
           </div>
 
-          {/* Microstock Workflow Checklist */}
-          <div className="bg-slate-900 text-slate-200 rounded-2xl p-4 shadow-sm space-y-2.5">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-teal-400">
-              Microstock Cashcow Pipeline
+          <div className="xl:col-span-4 glass-panel rounded-2xl p-5 border border-white/[0.08] space-y-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-sky-300 flex items-center gap-2">
+              <Play className="w-3.5 h-3.5 fill-current" />
+              <span>Microstock Workflow</span>
             </h3>
-            <ul className="text-xs space-y-2 text-slate-300">
+            <ul className="text-xs space-y-2.5 text-slate-300 leading-relaxed">
               <li className="flex items-start gap-2">
-                <span className="text-teal-400 font-bold">1.</span>
+                <span className="text-sky-400 font-bold">1.</span>
+                <span>Batch upload SVG icons on the left; AI auto-rigs primary &amp; cutout layers.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <span className="text-sky-400 font-bold">2.</span>
                 <span>
-                  Batch upload 20&ndash;50 SVG icons at once; AI auto-rigs layers and generates unique motion for each.
+                  Export <strong className="text-white">1080p</strong> or <strong className="text-white">4K</strong> 5s
+                  loops on White, Dark, Green Screen, or WebM Alpha.
                 </span>
               </li>
               <li className="flex items-start gap-2">
-                <span className="text-teal-400 font-bold">2.</span>
+                <span className="text-sky-400 font-bold">3.</span>
                 <span>
-                  Export <strong>1920&times;1080</strong> or <strong>4K</strong> seamless 5-second clips on White, Dark,
-                  and Green Screen.
-                </span>
-              </li>
-              <li className="flex items-start gap-2">
-                <span className="text-teal-400 font-bold">3.</span>
-                <span>
-                  Upload video clips to <strong>Shutterstock Footage</strong> &amp; <strong>Adobe Stock</strong>, and{' '}
-                  <code>.svg</code> files to <strong>IconScout</strong> &amp; <strong>Envato</strong>.
+                  Submit clips to <strong className="text-white">Shutterstock</strong> /{' '}
+                  <strong className="text-white">Adobe Stock</strong> with auto-generated SEO keywords.
                 </span>
               </li>
             </ul>
           </div>
-        </section>
-      </main>
+        </div>
+      </section>
 
-      {/* Paste SVG Modal */}
+      {/* Paste SVG Modal (Dark Obsidian Theme) */}
       {showPasteModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-5 shadow-xl border border-slate-200 space-y-4">
+        <div className="fixed inset-0 bg-black/75 backdrop-blur-md flex items-center justify-center p-4 z-50">
+          <div className="bg-slate-950/95 rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-white/15 space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-slate-900">Paste Raw SVG Code</h3>
+              <h3 className="text-base font-extrabold text-white">Paste Raw SVG Code</h3>
               <button
                 type="button"
+                aria-label="Close paste SVG modal"
                 onClick={() => setShowPasteModal(false)}
-                className="text-slate-400 hover:text-slate-700 p-1"
+                className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-white/10"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1451,37 +2740,47 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Icon Name (Optional)</label>
+                <label htmlFor="paste-svg-name" className="block text-[11px] font-semibold text-slate-300 mb-1">
+                  Icon Name (Optional)
+                </label>
                 <input
+                  id="paste-svg-name"
+                  name="pasteName"
                   type="text"
                   value={pasteModalName}
                   onChange={(e) => setPasteModalName(e.target.value)}
                   placeholder="e.g. Veterinary Paw Icon"
-                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  className="w-full px-3 py-2 text-xs bg-slate-900 border border-white/10 rounded-xl text-white placeholder-slate-500 focus:border-sky-400 focus:outline-none"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Category / Niche</label>
+                <label htmlFor="paste-svg-niche" className="block text-[11px] font-semibold text-slate-300 mb-1">
+                  Category / Niche
+                </label>
                 <input
+                  id="paste-svg-niche"
+                  name="pasteNiche"
                   type="text"
                   value={pasteModalNiche}
                   onChange={(e) => setPasteModalNiche(e.target.value)}
                   placeholder="e.g. Healthcare & Pets"
-                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  className="w-full px-3 py-2 text-xs bg-slate-900 border border-white/10 rounded-xl text-white placeholder-slate-500 focus:border-sky-400 focus:outline-none"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
-                SVG Markup (`&lt;svg&gt;...&lt;/svg&gt;`)
+              <label htmlFor="paste-svg-markup" className="block text-[11px] font-semibold text-slate-300 mb-1">
+                SVG Markup (&lt;svg&gt;...&lt;/svg&gt;)
               </label>
               <textarea
+                id="paste-svg-markup"
+                name="pasteSvg"
                 rows={7}
                 value={pasteModalSvg}
                 onChange={(e) => setPasteModalSvg(e.target.value)}
                 placeholder='<svg viewBox="0 0 512 512">...</svg>'
-                className="w-full p-3 text-xs font-mono bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500"
+                className="w-full p-3 text-xs font-mono bg-slate-900 border border-white/10 rounded-xl text-slate-100 placeholder-slate-500 focus:border-sky-400 focus:outline-none"
               />
             </div>
 
@@ -1489,7 +2788,7 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
               <button
                 type="button"
                 onClick={() => setShowPasteModal(false)}
-                className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl"
+                className="px-4 py-2 text-xs font-semibold text-slate-300 hover:bg-white/10 rounded-xl transition"
               >
                 Cancel
               </button>
@@ -1504,9 +2803,9 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
                   setPasteModalName('');
                   setPasteModalNiche('');
                   setShowPasteModal(false);
-                  addSvgToQueue(name, niche, raw, true, true);
+                  addSvgToQueue(name, niche, raw, true, true, { saveHistory: true, source: 'paste' });
                 }}
-                className="px-4 py-2 text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 rounded-xl"
+                className="px-4 py-2 text-xs font-bold text-slate-950 bg-gradient-to-r from-sky-400 to-indigo-400 hover:brightness-110 rounded-xl transition"
               >
                 Import &amp; AI Animate
               </button>
@@ -1517,7 +2816,7 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = () => {
 
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed bottom-5 right-5 bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-xl shadow-lg transition-opacity duration-200 z-50">
+        <div className="fixed bottom-5 right-5 border border-white/15 bg-slate-900/95 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-2xl backdrop-blur-xl z-50">
           {toastMessage}
         </div>
       )}

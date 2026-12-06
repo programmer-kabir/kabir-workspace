@@ -6,11 +6,13 @@ Translates text prompts into production-ready PyCairo RenderPy animation scripts
 """
 from __future__ import annotations
 
+import ast
 import base64
 import cairo
 import json
 import os
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -142,6 +144,8 @@ def _call_gemini(
     image_png_bytes: Optional[bytes] = None,
     response_mime_type: Optional[str] = None,
     images_png: Optional[List[bytes]] = None,
+    max_models: Optional[int] = None,
+    timeout_s: int = 35,
 ) -> tuple[str, str]:
     """Send prompt (with one or more optional PNG images for vision) to Gemini API with multi-key rotation."""
     candidate_models = []
@@ -151,6 +155,8 @@ def _call_gemini(
     for m in DEFAULT_MODELS:
         if m not in candidate_models:
             candidate_models.append(m)
+    if max_models is not None and max_models > 0:
+        candidate_models = candidate_models[:max_models]
 
     parts: list[Dict[str, Any]] = []
     all_images: List[bytes] = []
@@ -202,7 +208,7 @@ def _call_gemini(
                 )
 
                 try:
-                    with urllib.request.urlopen(req, timeout=35) as resp:
+                    with urllib.request.urlopen(req, timeout=max(5, int(timeout_s))) as resp:
                         data = json.loads(resp.read().decode("utf-8"))
                         text = _extract_candidate_text(data)
                         if text:
@@ -255,32 +261,171 @@ def _clean_code(raw_text: str) -> str:
     return code
 
 
-def _validate_script(code: str) -> Optional[str]:
-    """
-    Test executes the script namespace and calls render(0.0) to ensure
-    it produces a valid cairo.ImageSurface without errors.
-    Returns error message string if failed, or None if valid.
-    """
-    namespace: Dict[str, Any] = {}
+_ALLOWED_SCRIPT_IMPORTS = frozenset({
+    "cairo",
+    "math",
+    "random",
+    "colorsys",
+    "typing",
+    "__future__",
+})
+
+_FORBIDDEN_SCRIPT_NAMES = frozenset({
+    "exec",
+    "eval",
+    "compile",
+    "__import__",
+    "open",
+    "input",
+    "breakpoint",
+    "getattr",
+    "setattr",
+    "delattr",
+    "globals",
+    "locals",
+    "vars",
+    "dir",
+    "memoryview",
+    "exit",
+    "quit",
+    "help",
+})
+
+_FORBIDDEN_SCRIPT_ATTRS = frozenset({
+    "__builtins__",
+    "__subclasses__",
+    "__globals__",
+    "__code__",
+    "__closure__",
+    "__class__",
+    "__bases__",
+    "__mro__",
+    "__dict__",
+    "__import__",
+    "gi_frame",
+    "cr_frame",
+    "f_globals",
+    "f_locals",
+    "f_back",
+})
+
+_SUBPROCESS_VALIDATOR_CODE = """
+import json, sys, cairo
+code = sys.stdin.read()
+ns = {}
+try:
+    exec(compile(code, "<sandbox_script>", "exec"), ns)
+except SyntaxError as se:
+    print(json.dumps({"ok": False, "error": f"SyntaxError on line {se.lineno}: {se.msg}"}))
+    sys.exit(0)
+except Exception as e:
+    print(json.dumps({"ok": False, "error": f"Execution error during module init: {e}"}))
+    sys.exit(0)
+
+fn = ns.get("render")
+if not callable(fn):
+    print(json.dumps({"ok": False, "error": "Script does not define a callable 'render(t: float)' function."}))
+    sys.exit(0)
+
+for label, t in [("0.0", 0.0), ("mid", min(float(ns.get("DURATION", 5.0) or 5.0) * 0.5, 1.0))]:
     try:
-        compiled = compile(code, "<ai_script>", "exec")
-        exec(compiled, namespace)
+        surf = fn(t)
+        if not isinstance(surf, cairo.ImageSurface):
+            print(json.dumps({"ok": False, "error": f"render({label}) returned {type(surf)}, expected cairo.ImageSurface."}))
+            sys.exit(0)
+    except Exception as e:
+        print(json.dumps({"ok": False, "error": f"Runtime error in render({label}): {e}"}))
+        sys.exit(0)
+
+print(json.dumps({"ok": True}))
+"""
+
+
+def validate_script_ast(code: str) -> Optional[str]:
+    """Verify via Python AST that script uses only safe vector math imports and bounded specs."""
+    if not isinstance(code, str) or not code.strip():
+        return "Script code cannot be empty."
+
+    try:
+        tree = ast.parse(code, filename="<script>")
     except SyntaxError as se:
         return f"SyntaxError on line {se.lineno}: {se.msg}"
-    except Exception as e:
-        return f"Execution error during module init: {e}"
 
-    if "render" not in namespace or not callable(namespace["render"]):
-        return "Script does not define a callable 'render(t: float)' function."
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                top_mod = (alias.name or "").split(".")[0]
+                if top_mod not in _ALLOWED_SCRIPT_IMPORTS:
+                    return f"Disallowed import '{alias.name}'. Only cairo, math, random, colorsys, and typing are allowed."
+        elif isinstance(node, ast.ImportFrom):
+            top_mod = (node.module or "").split(".")[0]
+            if top_mod not in _ALLOWED_SCRIPT_IMPORTS:
+                return f"Disallowed import from '{node.module}'. Only cairo, math, random, colorsys, and typing are allowed."
+        elif isinstance(node, ast.Name):
+            if node.id in _FORBIDDEN_SCRIPT_NAMES:
+                return f"Disallowed builtin or escape identifier '{node.id}'."
+        elif isinstance(node, ast.Attribute):
+            if node.attr in _FORBIDDEN_SCRIPT_ATTRS or (node.attr.startswith("__") and node.attr.endswith("__")):
+                return f"Disallowed attribute access '.{node.attr}'."
 
-    try:
-        surf = namespace["render"](0.0)
-        if not isinstance(surf, cairo.ImageSurface):
-            return f"render(0.0) returned {type(surf)}, expected cairo.ImageSurface."
-    except Exception as e:
-        return f"Runtime error in render(0.0): {e}"
+    # Validate top-level numeric output constants if explicitly assigned cleanly
+    bounds = {
+        "W": (16, 3840),
+        "H": (16, 3840),
+        "WIDTH": (16, 3840),
+        "HEIGHT": (16, 3840),
+        "FPS": (1, 120),
+        "DURATION": (0.1, 120),
+    }
+    for stmt in tree.body:
+        if isinstance(stmt, ast.Assign):
+            for tgt in stmt.targets:
+                if isinstance(tgt, ast.Name) and tgt.id in bounds:
+                    if isinstance(stmt.value, ast.Constant) and isinstance(stmt.value.value, (int, float)):
+                        val = float(stmt.value.value)
+                        lo, hi = bounds[tgt.id]
+                        if val < lo or val > hi:
+                            return f"Constant {tgt.id}={val} out of allowed bounds [{lo}, {hi}]."
 
     return None
+
+
+def _validate_script(code: str, sandbox_timeout_s: float = 8.0) -> Optional[str]:
+    """
+    AST-verify and isolated-subprocess execute render(0.0) & render(mid)
+    to ensure the script runs safely and produces valid cairo.ImageSurface outputs.
+    Returns error message string if failed, or None if valid.
+    """
+    ast_err = validate_script_ast(code)
+    if ast_err:
+        return ast_err
+
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-c", _SUBPROCESS_VALIDATOR_CODE],
+            input=code.encode("utf-8"),
+            capture_output=True,
+            timeout=sandbox_timeout_s,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return f"Script validation timed out after {sandbox_timeout_s:.1f}s (possible infinite loop or excessive work)."
+    except Exception as exc:
+        return f"Failed to run validation sandbox: {exc}"
+
+    stdout_txt = proc.stdout.decode("utf-8", errors="replace").strip()
+    if stdout_txt:
+        last_line = stdout_txt.splitlines()[-1]
+        try:
+            res = json.loads(last_line)
+            if res.get("ok"):
+                return None
+            return str(res.get("error") or "Unknown script validation failure.")
+        except Exception:
+            pass
+
+    stderr_txt = proc.stderr.decode("utf-8", errors="replace").strip()
+    return f"Validation sandbox crashed: {stderr_txt[:200] or f'exit {proc.returncode}'}"
 
 
 def generate_animation_script(

@@ -2,20 +2,23 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Archive,
   Check,
+  CheckSquare,
   Download,
   Edit3,
   Film,
   Layers,
   Loader2,
+  Package,
   Play,
   RefreshCw,
   Search,
   Sparkles,
+  Square,
   Trash2,
   Wand2,
   X,
 } from 'lucide-react';
-import { studioApi, VideoDetailRecord, VideoRecord } from '../services/api';
+import { studioApi, triggerBrowserBlobDownload, VideoDetailRecord, VideoRecord } from '../services/api';
 
 interface MyVideosGalleryProps {
   refreshSignal: number;
@@ -52,6 +55,11 @@ function modeBadge(mode: string): { label: string; cls: string } {
         label: 'SVG Motion',
         cls: 'border-sky-500/30 bg-sky-500/15 text-sky-300',
       };
+    case 'icon':
+      return {
+        label: 'Icon Lab',
+        cls: 'border-violet-500/30 bg-violet-500/15 text-violet-300',
+      };
     case 'ai':
       return {
         label: 'AI Prompt',
@@ -84,6 +92,11 @@ export default function MyVideosGallery({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [openingId, setOpeningId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkBundling, setBulkBundling] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const [bulkNotice, setBulkNotice] = useState<string | null>(null);
 
   const loadVideos = useCallback(async () => {
     setLoading(true);
@@ -99,6 +112,9 @@ export default function MyVideosGallery({
         return;
       }
       setVideos(res.videos);
+      const visibleIds = new Set(res.videos.map((v) => v.id));
+      setSelectedIds((prev) => prev.filter((id) => visibleIds.has(id)));
+      setConfirmBulkDelete(false);
       if (!searchQuery.trim() && modeFilter === 'all') {
         onTotalCountChange?.(res.total);
       }
@@ -155,6 +171,7 @@ export default function MyVideosGallery({
           }
           return next;
         });
+        setSelectedIds((prev) => prev.filter((id) => id !== videoId));
         if (playingVideo?.id === videoId) setPlayingVideo(null);
         setConfirmDeleteId(null);
       } else {
@@ -162,6 +179,107 @@ export default function MyVideosGallery({
       }
     } finally {
       setDeletingId(null);
+    }
+  };
+
+  const toggleSelectVideo = (videoId: string) => {
+    setBulkNotice(null);
+    setConfirmBulkDelete(false);
+    setSelectedIds((prev) =>
+      prev.includes(videoId) ? prev.filter((id) => id !== videoId) : [...prev, videoId]
+    );
+  };
+
+  const allVisibleSelected = videos.length > 0 && videos.every((v) => selectedIds.includes(v.id));
+
+  const toggleSelectAll = () => {
+    setBulkNotice(null);
+    setConfirmBulkDelete(false);
+    if (allVisibleSelected) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(videos.map((v) => v.id));
+    }
+  };
+
+  const handleBulkBundleDownload = async () => {
+    if (selectedIds.length === 0 || selectedIds.length > 25 || bulkBundling || bulkDeleting) return;
+    setBulkBundling(true);
+    setError(null);
+    setBulkNotice(null);
+    try {
+      const selectedVideos = videos.filter((v) => selectedIds.includes(v.id));
+      const metadata = selectedVideos.map((v) => {
+        const words = v.title
+          .toLowerCase()
+          .replace(/[^a-z0-9\s]+/g, ' ')
+          .split(/\s+/)
+          .filter((w) => w.length > 2);
+        const keywords = Array.from(
+          new Set([
+            ...words,
+            v.source_mode === 'icon' ? 'icon' : 'motion graphics',
+            'vector',
+            'animation',
+            'loop',
+            v.width >= 3840 ? '4k' : 'hd',
+            v.format === 'png_zip' ? 'png sequence' : v.format,
+          ])
+        ).join(', ');
+        return {
+          video_id: v.id,
+          title: v.title,
+          keywords,
+          category: v.source_mode === 'icon' ? 'Technology' : 'Abstract',
+        };
+      });
+      const res = await studioApi.download_stock_bundle({
+        video_ids: selectedIds,
+        pack_name: `renderpy_selected_${selectedIds.length}_clips`,
+        metadata,
+      });
+      if (!res.success || !res.blob) {
+        setError(res.error || 'Failed to build ZIP bundle.');
+        return;
+      }
+      triggerBrowserBlobDownload(res.blob, res.filename || `renderpy_selected_${selectedIds.length}_clips.zip`);
+      setBulkNotice(`Downloaded ZIP + Stock CSVs for ${selectedIds.length} item(s).`);
+    } finally {
+      setBulkBundling(false);
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedIds.length === 0 || bulkDeleting || bulkBundling) return;
+    setBulkDeleting(true);
+    setError(null);
+    setBulkNotice(null);
+    try {
+      const res = await studioApi.bulkDeleteVideos(selectedIds);
+      if (!res.success) {
+        setError(res.error || 'Failed to delete selected videos.');
+        return;
+      }
+      const deletedSet = new Set(res.deleted_ids || selectedIds);
+      setVideos((prev) => {
+        const next = prev.filter((item) => !deletedSet.has(item.id));
+        if (!searchQuery.trim() && modeFilter === 'all') {
+          onTotalCountChange?.(next.length);
+        }
+        return next;
+      });
+      if (playingVideo && deletedSet.has(playingVideo.id)) {
+        setPlayingVideo(null);
+      }
+      setSelectedIds([]);
+      setConfirmBulkDelete(false);
+      setBulkNotice(`Deleted ${res.deleted_count ?? deletedSet.size} video(s).`);
+      if (searchQuery.trim() || modeFilter !== 'all') {
+        const countRes = await studioApi.listVideos({ limit: 1 });
+        if (countRes.success) onTotalCountChange?.(countRes.total);
+      }
+    } finally {
+      setBulkDeleting(false);
     }
   };
 
@@ -215,6 +333,7 @@ export default function MyVideosGallery({
               {[
                 { id: 'all', label: 'All' },
                 { id: 'svg', label: 'SVG' },
+                { id: 'icon', label: 'Icon Lab' },
                 { id: 'ai', label: 'AI' },
                 { id: 'script', label: 'Script' },
               ].map((chip) => (
@@ -242,8 +361,118 @@ export default function MyVideosGallery({
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
               <span>Refresh</span>
             </button>
+
+            {videos.length > 0 && (
+              <button
+                type="button"
+                onClick={toggleSelectAll}
+                className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                  allVisibleSelected
+                    ? 'border-sky-400/50 bg-sky-500/20 text-sky-200'
+                    : 'border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/[0.08]'
+                }`}
+              >
+                {allVisibleSelected ? (
+                  <CheckSquare className="h-3.5 w-3.5 text-sky-300" />
+                ) : (
+                  <Square className="h-3.5 w-3.5 text-slate-400" />
+                )}
+                <span>{allVisibleSelected ? 'Clear' : 'Select All'}</span>
+              </button>
+            )}
           </div>
         </div>
+
+        {selectedIds.length > 0 && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-400/30 bg-sky-500/10 px-4 py-2.5">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="rounded-lg bg-sky-500 px-2.5 py-0.5 font-bold text-slate-950">
+                {selectedIds.length} selected
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedIds([]);
+                  setConfirmBulkDelete(false);
+                }}
+                className="text-slate-300 hover:text-white font-semibold px-2 py-0.5 rounded-md hover:bg-white/10 transition"
+              >
+                Deselect All
+              </button>
+              {selectedIds.length > 25 && (
+                <span className="text-[11px] text-amber-300 font-medium">
+                  Max 25 clips per ZIP download
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={bulkBundling || bulkDeleting || selectedIds.length > 25}
+                onClick={handleBulkBundleDownload}
+                className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-400 to-indigo-400 px-3.5 py-1.5 text-xs font-bold text-slate-950 shadow-md hover:brightness-110 transition disabled:opacity-50"
+              >
+                {bulkBundling ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Package className="h-3.5 w-3.5" />
+                )}
+                <span>Download ZIP + CSV ({selectedIds.length})</span>
+              </button>
+
+              {confirmBulkDelete ? (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={bulkDeleting}
+                    onClick={handleBulkDelete}
+                    className="flex items-center gap-1 rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-500 transition disabled:opacity-50"
+                  >
+                    {bulkDeleting ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Trash2 className="h-3.5 w-3.5" />
+                    )}
+                    <span>Confirm Delete ({selectedIds.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={bulkDeleting}
+                    onClick={() => setConfirmBulkDelete(false)}
+                    className="rounded-xl border border-white/10 bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:text-white"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={bulkBundling || bulkDeleting}
+                  onClick={() => setConfirmBulkDelete(true)}
+                  className="flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-bold text-rose-200 hover:bg-rose-500/25 transition disabled:opacity-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Delete Selected</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {bulkNotice && (
+          <div className="mt-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-200 flex items-center justify-between">
+            <span>{bulkNotice}</span>
+            <button
+              type="button"
+              aria-label="Dismiss notice"
+              onClick={() => setBulkNotice(null)}
+              className="text-emerald-300 hover:text-white"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
 
         {error && (
           <div className="mt-4 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200">
@@ -285,10 +514,16 @@ export default function MyVideosGallery({
           {videos.map((v) => {
             const badge = modeBadge(v.source_mode);
             const isPngZip = v.format === 'png_zip';
+            const isGif = v.format === 'gif';
+            const isSelected = selectedIds.includes(v.id);
             return (
               <div
                 key={v.id}
-                className="group flex flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-slate-950/80 shadow-lg transition hover:border-sky-500/35"
+                className={`group flex flex-col overflow-hidden rounded-2xl border bg-slate-950/80 shadow-lg transition ${
+                  isSelected
+                    ? 'border-sky-400/80 ring-1 ring-sky-400/35'
+                    : 'border-white/[0.08] hover:border-sky-500/35'
+                }`}
               >
                 {/* Video Preview Thumbnail */}
                 <div className="relative aspect-video w-full bg-black overflow-hidden">
@@ -297,6 +532,24 @@ export default function MyVideosGallery({
                       <Archive className="h-9 w-9 text-sky-400" />
                       <span className="text-xs font-semibold text-slate-300">PNG Frames Archive</span>
                     </div>
+                  ) : isGif ? (
+                    <>
+                      <img
+                        src={v.stream_url}
+                        alt={v.title}
+                        className="h-full w-full object-contain bg-slate-900"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setPlayingVideo(v)}
+                        aria-label={`Play ${v.title}`}
+                        className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 transition group-hover:opacity-100"
+                      >
+                        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-sky-500 text-slate-950 shadow-xl transition transform group-hover:scale-105">
+                          <Play className="h-5 w-5 fill-current ml-0.5" />
+                        </div>
+                      </button>
+                    </>
                   ) : (
                     <>
                       <video
@@ -323,6 +576,26 @@ export default function MyVideosGallery({
                   >
                     {badge.label}
                   </span>
+                  <button
+                    type="button"
+                    aria-label={`Select ${v.title}`}
+                    aria-pressed={isSelected}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleSelectVideo(v.id);
+                    }}
+                    className={`absolute right-2.5 top-2.5 z-10 flex h-7 w-7 items-center justify-center rounded-lg border backdrop-blur-md transition ${
+                      isSelected
+                        ? 'border-sky-300 bg-sky-500 text-slate-950 shadow-lg'
+                        : 'border-white/20 bg-slate-950/75 text-slate-300 hover:border-sky-400 hover:text-white'
+                    }`}
+                  >
+                    {isSelected ? (
+                      <CheckSquare className="h-4 w-4" />
+                    ) : (
+                      <Square className="h-4 w-4" />
+                    )}
+                  </button>
                   <span className="absolute right-2.5 bottom-2.5 rounded-md bg-black/75 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-200 backdrop-blur">
                     {v.duration.toFixed(1)}s
                   </span>
@@ -513,14 +786,22 @@ export default function MyVideosGallery({
             </div>
 
             <div className="aspect-video w-full bg-black flex items-center justify-center">
-              <video
-                src={playingVideo.stream_url}
-                controls
-                autoPlay
-                loop
-                playsInline
-                className="h-full w-full object-contain"
-              />
+              {playingVideo.format === 'gif' ? (
+                <img
+                  src={playingVideo.stream_url}
+                  alt={playingVideo.title}
+                  className="h-full w-full object-contain bg-slate-900"
+                />
+              ) : (
+                <video
+                  src={playingVideo.stream_url}
+                  controls
+                  autoPlay
+                  loop
+                  playsInline
+                  className="h-full w-full object-contain"
+                />
+              )}
             </div>
           </div>
         </div>

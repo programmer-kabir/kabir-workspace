@@ -7,6 +7,8 @@ with SQLite cookie-based user authentication and per-user video history isolatio
 """
 from __future__ import annotations
 
+import csv
+import io
 import json
 import os
 import re
@@ -16,6 +18,7 @@ import tempfile
 import threading
 import time
 import uuid
+import zipfile
 from socketserver import ThreadingMixIn
 from typing import Any, Dict, Optional, Tuple
 from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
@@ -26,12 +29,14 @@ if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 from bottle import Bottle, ServerAdapter, request, response, static_file
-from desktop.ai_generator import AVAILABLE_MODELS, DEFAULT_MODELS, _get_api_key, generate_animation_script
+from desktop.agent_assistant import run_agent_turn
+from desktop.ai_generator import AVAILABLE_MODELS, DEFAULT_MODELS, _get_api_key, generate_animation_script, validate_script_ast
 from desktop.auth_db import AuthConflictError, AuthDB, AuthValidationError, get_auth_db
 from desktop.bridge import RenderPyBridge
 from desktop.icon_factory import ai_direct_icon, build_icon_animation_package, rig_svg_document
 from desktop.render_manager import UserRenderManager
 from desktop.svg_animator import generate_svg_animation, parse_svg_document, recompile_svg_animation
+from desktop.ae_exporter import build_after_effects_jsx
 
 app = Bottle()
 bridge = RenderPyBridge()
@@ -155,19 +160,27 @@ def options_handler(path: str):
     return {}
 
 
-def _get_json_body() -> dict:
+def _get_json_body(max_bytes: Optional[int] = None) -> dict:
     """Safely extract JSON body from request without throwing Bottle 400 HTML."""
+    if max_bytes is not None:
+        clen = request.content_length
+        if clen and clen > max_bytes:
+            raise ValueError("Request payload exceeds allowed limit.")
     try:
-        if request.json and isinstance(request.json, dict):
+        if max_bytes is None and request.json and isinstance(request.json, dict):
             return request.json
     except Exception:
         pass
     try:
-        raw = request.body.read()
+        raw = request.body.read(max_bytes + 1) if max_bytes is not None else request.body.read()
+        if max_bytes is not None and len(raw) > max_bytes:
+            raise ValueError("Request payload exceeds allowed limit.")
         if raw:
             parsed = json.loads(raw.decode("utf-8", errors="ignore"))
             if isinstance(parsed, dict):
                 return parsed
+    except ValueError:
+        raise
     except Exception:
         pass
     return {}
@@ -244,17 +257,39 @@ def _client_ip() -> str:
     return request.environ.get("REMOTE_ADDR") or "unknown"
 
 
+_ALLOWED_AUDIO_EXTS = (".mp3", ".wav", ".aac", ".m4a", ".ogg", ".flac")
+_MAX_AUDIO_UPLOAD_BYTES = 25 * 1024 * 1024
+_MAX_SCRIPT_EDITOR_BYTES = 256 * 1024
+
+
 def _is_allowed_script_path(path: str, user_id: str) -> bool:
     if not path:
         return False
     candidate = os.path.realpath(path)
+    if not candidate.lower().endswith(".py") or not os.path.isfile(candidate):
+        return False
     user_ws = os.path.realpath(auth_db.get_user_workspace_dir(user_id))
     for allowed_root in (EXAMPLES_DIR, user_ws):
         try:
-            if os.path.commonpath([allowed_root, candidate]) == allowed_root:
+            if candidate != allowed_root and os.path.commonpath([allowed_root, candidate]) == allowed_root:
                 return True
         except ValueError:
             continue
+    return False
+
+
+def _is_allowed_audio_path(path: str, user_id: str) -> bool:
+    if not path:
+        return False
+    candidate = os.path.realpath(path)
+    if not candidate.lower().endswith(_ALLOWED_AUDIO_EXTS) or not os.path.isfile(candidate):
+        return False
+    user_ws = os.path.realpath(auth_db.get_user_workspace_dir(user_id))
+    try:
+        if candidate != user_ws and os.path.commonpath([user_ws, candidate]) == user_ws:
+            return os.path.getsize(candidate) <= _MAX_AUDIO_UPLOAD_BYTES
+    except (ValueError, OSError):
+        return False
     return False
 
 
@@ -296,8 +331,29 @@ def _mime_for_video_format(fmt: str) -> str:
         "mp4": "video/mp4",
         "webm": "video/webm",
         "mov": "video/quicktime",
+        "gif": "image/gif",
         "png_zip": "application/zip",
     }.get((fmt or "").lower(), "application/octet-stream")
+
+
+def _csv_safe_cell(val: Any) -> str:
+    """Neutralize spreadsheet formula-injection triggers on string cells."""
+    text = str(val or "").replace("\r", " ").replace("\n", " ").strip()
+    if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return f"'{text}"
+    return text
+
+
+_FAVICON_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+    '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">'
+    '<stop offset="0%" stop-color="#38bdf8"/><stop offset="100%" stop-color="#6366f1"/>'
+    '</linearGradient></defs>'
+    '<rect width="64" height="64" rx="16" fill="#090d16"/>'
+    '<rect x="6" y="6" width="52" height="52" rx="12" fill="url(#g)" opacity="0.22"/>'
+    '<path d="M24 20l22 12-22 12z" fill="#38bdf8"/>'
+    '</svg>'
+)
 
 
 def _safe_download_filename(video: Dict[str, Any]) -> str:
@@ -549,6 +605,58 @@ def svg_recompile():
     return _relocate_script_to_user_workspace(result, user["id"])
 
 
+@app.post("/api/svg/export-ae")
+def svg_export_after_effects():
+    """Generate a native Adobe After Effects ExtendScript (.jsx) build from SVG & choreography."""
+    user = _get_current_user()
+    if not user:
+        return _auth_required_response()
+
+    try:
+        data = _get_json_body(max_bytes=2 * 1024 * 1024)
+    except ValueError:
+        response.status = 413
+        response.content_type = "application/json"
+        return {"success": False, "error": "SVG export payload exceeds 2 MB limit."}
+
+    svg_content = str(data.get("svg_content", "")).strip()
+    choreo = data.get("choreography_plan")
+    if choreo is not None and not isinstance(choreo, dict):
+        choreo = None
+
+    try:
+        duration = float(data.get("duration", 5.0))
+        width = int(data.get("width", 1920))
+        height = int(data.get("height", 1080))
+        fps = int(data.get("fps", 30))
+    except Exception:
+        response.status = 400
+        response.content_type = "application/json"
+        return {"success": False, "error": "Invalid numeric render specifications."}
+
+    project_name = str(data.get("project_name") or "RenderPy_SVG_Motion")
+    result = build_after_effects_jsx(
+        svg_content=svg_content,
+        choreography_plan=choreo,
+        width=width,
+        height=height,
+        fps=fps,
+        duration=duration,
+        project_name=project_name,
+    )
+    if not result.get("success"):
+        response.status = 400
+        response.content_type = "application/json"
+        return result
+
+    payload = result["jsx_code"].encode("utf-8")
+    response.content_type = "application/javascript; charset=utf-8"
+    response.set_header("Content-Disposition", f'attachment; filename="{result["filename"]}"')
+    response.set_header("Content-Length", str(len(payload)))
+    response.set_header("Cache-Control", "private, no-store, no-cache, must-revalidate, max-age=0")
+    return payload
+
+
 # ── Icon Animator (AI-Powered SVG Microstock Factory) ──────────────────────
 
 @app.post("/api/icon-factory/rig")
@@ -638,6 +746,140 @@ def upload_script():
     return bridge.inspect_script(target_path)
 
 
+@app.post("/api/upload-audio")
+def upload_audio_track():
+    """Upload a background audio track into the authenticated user's isolated workspace."""
+    user = _get_current_user()
+    if not user:
+        return _auth_required_response()
+    response.content_type = "application/json"
+
+    clen = request.content_length
+    if clen and clen > _MAX_AUDIO_UPLOAD_BYTES + 262144:
+        response.status = 413
+        return {"success": False, "error": "Audio file exceeds 25 MB limit."}
+
+    upload = request.files.get("audio")
+    if upload is None:
+        response.status = 400
+        return {"success": False, "error": "Missing audio file upload."}
+
+    raw_name = os.path.basename(str(getattr(upload, "raw_filename", None) or getattr(upload, "filename", "track.mp3")))
+    ext = os.path.splitext(raw_name)[1].lower()
+    if ext not in _ALLOWED_AUDIO_EXTS:
+        response.status = 400
+        return {"success": False, "error": f"Unsupported audio format ({ext or 'none'}). Use MP3, WAV, AAC, M4A, OGG, or FLAC."}
+
+    safe_stem = re.sub(r"[^a-zA-Z0-9._-]", "_", os.path.splitext(raw_name)[0])[:48] or "audio"
+    ws_dir = auth_db.get_user_workspace_dir(user["id"])
+    target_path = os.path.join(ws_dir, f"audio_{uuid.uuid4().hex[:10]}_{safe_stem}{ext}")
+
+    total_written = 0
+    try:
+        with open(target_path, "wb") as out_fh:
+            while True:
+                chunk = upload.file.read(65536)
+                if not chunk:
+                    break
+                total_written += len(chunk)
+                if total_written > _MAX_AUDIO_UPLOAD_BYTES:
+                    out_fh.close()
+                    os.remove(target_path)
+                    response.status = 413
+                    return {"success": False, "error": "Audio file exceeds 25 MB limit."}
+                out_fh.write(chunk)
+    except Exception as exc:
+        if os.path.exists(target_path):
+            try:
+                os.remove(target_path)
+            except Exception:
+                pass
+        response.status = 500
+        return {"success": False, "error": f"Failed to save audio file: {exc}"}
+
+    return {
+        "success": True,
+        "audio_path": target_path,
+        "filename": raw_name,
+        "size_bytes": total_written,
+    }
+
+
+@app.post("/api/script/read")
+def read_script_source():
+    """Read editable source code for a permitted demo or user workspace Python script."""
+    user = _get_current_user()
+    if not user:
+        return _auth_required_response()
+    response.content_type = "application/json"
+    data = _get_json_body(max_bytes=16 * 1024)
+    path = str(data.get("script_path") or "")
+    if not _is_allowed_script_path(path, user["id"]):
+        response.status = 403
+        return {"success": False, "error": "Access to script path denied."}
+    try:
+        if os.path.getsize(path) > _MAX_SCRIPT_EDITOR_BYTES:
+            response.status = 413
+            return {"success": False, "error": "Script is too large to edit in the browser (>256 KB)."}
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            code = fh.read()
+        return {
+            "success": True,
+            "script_path": path,
+            "filename": os.path.basename(path),
+            "code": code,
+        }
+    except Exception as exc:
+        response.status = 500
+        return {"success": False, "error": str(exc)}
+
+
+@app.post("/api/script/save")
+def save_script_source():
+    """Save edited Python script source into the user's isolated workspace and inspect it."""
+    user = _get_current_user()
+    if not user:
+        return _auth_required_response()
+    response.content_type = "application/json"
+    try:
+        data = _get_json_body(max_bytes=_MAX_SCRIPT_EDITOR_BYTES + 32 * 1024)
+    except ValueError:
+        response.status = 413
+        return {"success": False, "error": "Script source exceeds 256 KB limit."}
+
+    filename = str(data.get("filename") or "edited_script.py")
+    content = data.get("content")
+    if not isinstance(content, str) or not content.strip():
+        response.status = 400
+        return {"success": False, "error": "Script content cannot be empty."}
+
+    ast_err = validate_script_ast(content)
+    if ast_err:
+        response.status = 400
+        return {"success": False, "error": f"Security/validation check failed: {ast_err}"}
+
+    safe_name = re.sub(r"[^a-zA-Z0-9._-]", "_", os.path.basename(filename))
+    if not safe_name.endswith(".py"):
+        safe_name = f"{safe_name}.py"
+    if len(safe_name) > 80:
+        safe_name = f"{safe_name[:76]}.py"
+
+    ws_dir = auth_db.get_user_workspace_dir(user["id"])
+    # Preserve writable workspace filename while avoiding shared examples collision
+    slug = re.sub(r"^edited_[a-f0-9]{8}_", "", safe_name)
+    target_path = os.path.join(ws_dir, f"edited_{uuid.uuid4().hex[:8]}_{slug}")
+    with open(target_path, "w", encoding="utf-8") as fh:
+        fh.write(content)
+
+    return bridge.inspect_script(
+        target_path,
+        width=data.get("width"),
+        height=data.get("height"),
+        fps=data.get("fps"),
+        duration=data.get("duration"),
+    )
+
+
 @app.post("/api/inspect")
 def inspect_script():
     user = _get_current_user()
@@ -716,6 +958,12 @@ def start_render():
     if not _is_allowed_script_path(script_path, user["id"]):
         response.status = 403
         return {"success": False, "error": "Access to script path denied."}
+    audio_path = options.get("audio_path")
+    if isinstance(audio_path, str) and audio_path.strip():
+        if not _is_allowed_audio_path(audio_path.strip(), user["id"]):
+            response.status = 403
+            return {"success": False, "error": "Access to audio file denied."}
+        options["audio_path"] = os.path.realpath(audio_path.strip())
     return render_manager.submit_render(user["id"], options)
 
 
@@ -887,6 +1135,15 @@ def rename_video(video_id: str):
     return {"success": True, "video": updated}
 
 
+def _remove_user_video_file(user_id: str, deleted_row: Dict[str, Any]) -> None:
+    abs_path = auth_db.resolve_safe_user_path(deleted_row["rel_path"], user_id)
+    if abs_path and os.path.isfile(abs_path):
+        try:
+            os.remove(abs_path)
+        except Exception:
+            pass
+
+
 @app.delete("/api/videos/<video_id>")
 def delete_video(video_id: str):
     user = _get_current_user()
@@ -898,16 +1155,342 @@ def delete_video(video_id: str):
         response.status = 404
         return {"success": False, "error": "Video not found."}
 
-    abs_path = auth_db.resolve_safe_user_path(deleted["rel_path"], user["id"])
-    if abs_path and os.path.isfile(abs_path):
-        try:
-            os.remove(abs_path)
-        except Exception:
-            pass
+    _remove_user_video_file(user["id"], deleted)
     return {"success": True, "deleted": deleted}
 
 
+_MAX_BULK_DELETE_VIDEOS = 100
+
+
+@app.post("/api/videos/bulk-delete")
+def bulk_delete_videos():
+    """Atomically delete multiple user-owned videos and their disk files."""
+    user = _get_current_user()
+    if not user:
+        return _auth_required_response()
+    response.content_type = "application/json"
+
+    try:
+        data = _get_json_body(max_bytes=64 * 1024)
+    except ValueError:
+        response.status = 413
+        return {"success": False, "error": "Bulk delete payload too large."}
+
+    raw_ids = data.get("video_ids")
+    if not isinstance(raw_ids, list) or not raw_ids:
+        response.status = 400
+        return {"success": False, "error": "video_ids must be a non-empty list."}
+    if len(raw_ids) > _MAX_BULK_DELETE_VIDEOS:
+        response.status = 400
+        return {
+            "success": False,
+            "error": f"Cannot delete more than {_MAX_BULK_DELETE_VIDEOS} videos at once.",
+        }
+
+    deleted_ids = []
+    seen = set()
+    for raw_vid in raw_ids:
+        vid = str(raw_vid or "").strip()
+        if not vid or vid in seen:
+            continue
+        seen.add(vid)
+        deleted = auth_db.delete_user_video(user["id"], vid)
+        if deleted:
+            _remove_user_video_file(user["id"], deleted)
+            deleted_ids.append(vid)
+
+    return {
+        "success": True,
+        "deleted_ids": deleted_ids,
+        "deleted_count": len(deleted_ids),
+    }
+
+
+_MAX_BUNDLE_VIDEOS = 25
+_MAX_BUNDLE_BYTES = 250 * 1024 * 1024
+
+
+@app.post("/api/videos/bundle")
+def bundle_videos_stock_zip():
+    """Package user-owned rendered assets + Shutterstock/Adobe Stock metadata CSVs into a ZIP."""
+    user = _get_current_user()
+    if not user:
+        return _auth_required_response()
+
+    try:
+        data = _get_json_body(max_bytes=256 * 1024)
+    except ValueError:
+        response.status = 413
+        response.content_type = "application/json"
+        return {"success": False, "error": "Bundle request payload too large."}
+
+    raw_ids = data.get("video_ids")
+    if not isinstance(raw_ids, list) or not raw_ids:
+        response.status = 400
+        response.content_type = "application/json"
+        return {"success": False, "error": "video_ids must be a non-empty list."}
+    if len(raw_ids) > _MAX_BUNDLE_VIDEOS:
+        response.status = 400
+        response.content_type = "application/json"
+        return {"success": False, "error": f"Cannot bundle more than {_MAX_BUNDLE_VIDEOS} videos at once."}
+
+    meta_by_id: Dict[str, Dict[str, Any]] = {}
+    if isinstance(data.get("metadata"), list):
+        for entry in data["metadata"]:
+            if isinstance(entry, dict) and entry.get("video_id"):
+                meta_by_id[str(entry["video_id"])] = entry
+
+    entries = []
+    total_raw_bytes = 0
+    seen_ids = set()
+    for raw_vid in raw_ids:
+        vid = str(raw_vid or "").strip()
+        if not vid or vid in seen_ids:
+            continue
+        seen_ids.add(vid)
+
+        video = auth_db.get_user_video(user["id"], vid)
+        if not video:
+            response.status = 404
+            response.content_type = "application/json"
+            return {"success": False, "error": f"Video not found: {vid}"}
+
+        abs_path = auth_db.resolve_safe_user_path(video["rel_path"], user["id"])
+        if not abs_path or not os.path.isfile(abs_path):
+            response.status = 404
+            response.content_type = "application/json"
+            return {"success": False, "error": f"Video file missing on disk: {vid}"}
+
+        size_b = os.path.getsize(abs_path)
+        total_raw_bytes += size_b
+        if total_raw_bytes > _MAX_BUNDLE_BYTES:
+            response.status = 413
+            response.content_type = "application/json"
+            return {"success": False, "error": "Bundle total size exceeds 250 MB limit."}
+
+        meta = meta_by_id.get(vid, {})
+        fmt = (video.get("format") or "mp4").lower()
+        ext = ".zip" if fmt == "png_zip" else f".{fmt}"
+        base_stem = re.sub(r"[^a-zA-Z0-9._-]+", "_", str(video.get("title") or vid)).strip("._-") or vid
+        arc_name = f"{len(entries) + 1:02d}_{base_stem[:60]}{ext}"
+        entries.append((abs_path, arc_name, video, meta))
+
+    if not entries:
+        response.status = 400
+        response.content_type = "application/json"
+        return {"success": False, "error": "No valid video IDs provided."}
+
+    shutterstock_buf = io.StringIO()
+    ss_writer = csv.writer(shutterstock_buf)
+    ss_writer.writerow(["Filename", "Description", "Keywords", "Categories", "Editorial"])
+
+    adobe_buf = io.StringIO()
+    ab_writer = csv.writer(adobe_buf)
+    ab_writer.writerow(["Filename", "Title", "Keywords", "Category"])
+
+    summary_lines = ["RenderPy Studio — Commercial Microstock Metadata Manifest", "=" * 58, ""]
+
+    zip_buf = io.BytesIO()
+    with zipfile.ZipFile(zip_buf, "w") as zf:
+        for abs_path, arc_name, video, meta in entries:
+            zf.write(abs_path, arcname=arc_name, compress_type=zipfile.ZIP_STORED)
+            title = _csv_safe_cell(meta.get("title") or video.get("title") or arc_name)
+            keywords = _csv_safe_cell(meta.get("keywords") or "motion graphics, icon animation, vector loop, 4k, seamless")
+            category = _csv_safe_cell(meta.get("category") or "Technology")
+            ss_writer.writerow([_csv_safe_cell(arc_name), title, keywords, category, "no"])
+            ab_writer.writerow([_csv_safe_cell(arc_name), title, keywords, category])
+            summary_lines.extend([
+                f"File: {arc_name}",
+                f"Title / Description: {title}",
+                f"Category: {category}",
+                f"Keywords: {keywords}",
+                "",
+            ])
+
+        zf.writestr("shutterstock_metadata.csv", shutterstock_buf.getvalue(), compress_type=zipfile.ZIP_DEFLATED)
+        zf.writestr("adobe_stock_metadata.csv", adobe_buf.getvalue(), compress_type=zipfile.ZIP_DEFLATED)
+        zf.writestr("metadata_summary.txt", "\n".join(summary_lines), compress_type=zipfile.ZIP_DEFLATED)
+
+    raw_pack = str(data.get("pack_name") or "renderpy_stock_pack")
+    safe_pack = re.sub(r"[^a-zA-Z0-9._-]+", "_", raw_pack).strip("._-") or "renderpy_stock_pack"
+    payload = zip_buf.getvalue()
+    response.content_type = "application/zip"
+    response.set_header("Content-Disposition", f'attachment; filename="{safe_pack}.zip"')
+    response.set_header("Content-Length", str(len(payload)))
+    response.set_header("Cache-Control", "private, no-store, no-cache, must-revalidate, max-age=0")
+    return payload
+
+
+# ── AI Agent Copilot Endpoints ───────────────────────────────────────────────
+
+_MAX_AGENT_CHAT_BYTES = 256 * 1024
+
+
+@app.post("/api/agent/chat")
+def agent_chat():
+    user = _get_current_user()
+    if not user:
+        return _auth_required_response()
+    response.content_type = "application/json"
+    try:
+        data = _get_json_body(max_bytes=_MAX_AGENT_CHAT_BYTES)
+    except ValueError:
+        response.status = 413
+        return {"success": False, "error": "Request payload too large (max 256 KB)."}
+
+    message = str(data.get("message") or "")
+    thread_id = str(data.get("thread_id") or "").strip() or f"thr_{uuid.uuid4().hex[:16]}"
+    raw_ctx = data.get("context") if isinstance(data.get("context"), dict) else {}
+    # Strip oversized/binary client keys if caller passed any
+    sanitized_ctx = {
+        k: v
+        for k, v in raw_ctx.items()
+        if k not in ("stage_bundle", "svg_content", "sprites", "data_url", "thumb_b64", "png_b64")
+    }
+
+    try:
+        res = run_agent_turn(
+            auth_db=auth_db,
+            bridge=bridge,
+            user_id=user["id"],
+            thread_id=thread_id,
+            message=message,
+            context=sanitized_ctx,
+            is_allowed_script_fn=_is_allowed_script_path,
+        )
+        if not res.get("success") and response.status_code == 200:
+            response.status = 400
+        return res
+    except AuthValidationError as exc:
+        response.status = 400
+        return {"success": False, "error": str(exc)}
+
+
+@app.get("/api/agent/threads")
+def agent_list_threads():
+    user = _get_current_user()
+    if not user:
+        return _auth_required_response()
+    response.content_type = "application/json"
+    return {"success": True, "threads": auth_db.list_agent_threads(user["id"])}
+
+
+@app.get("/api/agent/messages")
+def agent_list_messages():
+    user = _get_current_user()
+    if not user:
+        return _auth_required_response()
+    response.content_type = "application/json"
+    thread_id = str(request.query.get("thread_id") or "").strip()
+    if not thread_id:
+        return {"success": True, "messages": []}
+    return {"success": True, "messages": auth_db.list_agent_messages(user["id"], thread_id)}
+
+
+@app.delete("/api/agent/threads/<thread_id>")
+def agent_delete_thread(thread_id: str):
+    user = _get_current_user()
+    if not user:
+        return _auth_required_response()
+    response.content_type = "application/json"
+    removed = auth_db.delete_agent_thread(user["id"], thread_id)
+    return {"success": True, "deleted_count": removed}
+
+
+# ── Per-User Studio Workspace & Saved Icon History Endpoints ─────────────────
+
+_MAX_WORKSPACE_BYTES = 2 * 1024 * 1024
+
+
+@app.get("/api/workspace/state")
+def get_workspace_state():
+    user = _get_current_user()
+    if not user:
+        return _auth_required_response()
+    response.content_type = "application/json"
+    return {"success": True, "state": auth_db.get_workspace_state(user["id"])}
+
+
+@app.put("/api/workspace/state")
+def save_workspace_state():
+    user = _get_current_user()
+    if not user:
+        return _auth_required_response()
+    response.content_type = "application/json"
+    try:
+        data = _get_json_body(max_bytes=_MAX_WORKSPACE_BYTES)
+    except ValueError:
+        response.status = 413
+        return {"success": False, "error": "Workspace state payload too large (max 2 MB)."}
+
+    if not isinstance(data, dict):
+        response.status = 400
+        return {"success": False, "error": "Workspace state must be a JSON object."}
+
+    # Defensively strip oversized client render buffers if accidentally sent
+    if isinstance(data.get("unified_studio"), dict):
+        data["unified_studio"] = {
+            k: v
+            for k, v in data["unified_studio"].items()
+            if k not in ("stage_bundle", "svgStageBundle", "sprites", "previewUrl")
+        }
+
+    try:
+        saved = auth_db.save_workspace_state(user["id"], data)
+        return {"success": True, "state": saved}
+    except AuthValidationError as exc:
+        response.status = 400
+        return {"success": False, "error": str(exc)}
+
+
+@app.get("/api/icons/history")
+def list_icon_history():
+    user = _get_current_user()
+    if not user:
+        return _auth_required_response()
+    response.content_type = "application/json"
+    return {"success": True, "icons": auth_db.list_user_icons(user["id"])}
+
+
+@app.post("/api/icons/history")
+def upsert_icon_history():
+    user = _get_current_user()
+    if not user:
+        return _auth_required_response()
+    response.content_type = "application/json"
+    try:
+        data = _get_json_body(max_bytes=256 * 1024)
+    except ValueError:
+        response.status = 413
+        return {"success": False, "error": "Icon payload too large (max 256 KB)."}
+
+    try:
+        saved = auth_db.upsert_user_icon(user["id"], data)
+        return {"success": True, "icon": saved}
+    except AuthValidationError as exc:
+        response.status = 400
+        return {"success": False, "error": str(exc)}
+
+
+@app.delete("/api/icons/history/<icon_id>")
+def delete_icon_history(icon_id: str):
+    user = _get_current_user()
+    if not user:
+        return _auth_required_response()
+    response.content_type = "application/json"
+    deleted = auth_db.delete_user_icon(user["id"], icon_id)
+    return {"success": True, "deleted": deleted > 0}
+
+
 # ── Static Frontend Serving (Production / Direct Port 5000) ───────────────────
+
+@app.get("/favicon.svg")
+@app.get("/favicon.ico")
+def serve_favicon():
+    response.content_type = "image/svg+xml"
+    response.set_header("Cache-Control", "public, max-age=86400")
+    return _FAVICON_SVG
+
 
 @app.get("/")
 def serve_index():

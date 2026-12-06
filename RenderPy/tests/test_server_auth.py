@@ -290,3 +290,306 @@ def test_full_auth_render_and_my_videos_isolation(server_ctx):
     st, _, out = alice_client.json_req("POST", "/api/auth/logout")
     assert st == 200 and out["success"] is True
     assert alice_client.json_req("GET", "/api/auth/me")[0] == 401
+
+
+def test_icon_source_mode_filter(server_ctx):
+    client = SimpleWSGIClient(srv.app)
+    client.json_req("POST", "/api/auth/register", {"username": "iconmode", "email": "im@example.com", "password": "Password1!"})
+    _, _, up = client.json_req(
+        "POST",
+        "/api/upload-script",
+        {
+            "filename": "icon.py",
+            "content": "import cairo\nWIDTH=640\nHEIGHT=360\nFPS=10\nDURATION=1.0\ndef render(t):\n    return cairo.ImageSurface(cairo.FORMAT_ARGB32, WIDTH, HEIGHT)\n",
+        },
+    )
+    st, _, start = client.json_req("POST", "/api/render/start", {"script_path": up["script_path"], "duration": 1.0, "width": 640, "height": 360, "fps": 10, "source_mode": "icon", "title": "Battery Clip"})
+    assert st == 200 and start["success"] is True
+    for _ in range(40):
+        _, _, stat = client.json_req("GET", f"/api/render/status?job_id={start['job_id']}")
+        if not stat.get("running"):
+            break
+        time.sleep(0.05)
+    st_f, _, filtered = client.json_req("GET", "/api/videos?mode=icon")
+    assert st_f == 200 and filtered["total"] == 1 and filtered["videos"][0]["source_mode"] == "icon"
+    assert client.json_req("GET", "/api/videos?mode=svg")[2]["total"] == 0
+
+
+def test_audio_upload_script_editor_and_format_routes(server_ctx):
+    alice = SimpleWSGIClient(srv.app)
+    bob = SimpleWSGIClient(srv.app)
+    alice.json_req("POST", "/api/auth/register", {"username": "editoralice", "email": "ea@example.com", "password": "Password1!"})
+    bob.json_req("POST", "/api/auth/register", {"username": "editorbob", "email": "eb@example.com", "password": "Password1!"})
+
+    # Script upload -> read -> save & inspect in user workspace
+    orig_code = (
+        "import cairo\nWIDTH=320\nHEIGHT=180\nFPS=15\nDURATION=2.0\n"
+        "def render(t):\n    return cairo.ImageSurface(cairo.FORMAT_ARGB32, WIDTH, HEIGHT)\n"
+    )
+    st, _, up = alice.json_req("POST", "/api/upload-script", {"filename": "edit_me.py", "content": orig_code})
+    assert st == 200 and up["success"] is True
+
+    st_r, _, read_res = alice.json_req("POST", "/api/script/read", {"script_path": up["script_path"]})
+    assert st_r == 200 and "def render" in read_res["code"]
+    assert bob.json_req("POST", "/api/script/read", {"script_path": up["script_path"]})[0] == 403
+
+    new_code = orig_code.replace("DURATION=2.0", "DURATION=3.0")
+    st_s, _, saved = alice.json_req(
+        "POST",
+        "/api/script/save",
+        {"filename": "edit_me.py", "content": new_code, "width": 320, "height": 180, "fps": 15, "duration": 3.0},
+    )
+    assert st_s == 200 and saved["success"] is True and saved["duration"] == 3.0
+
+    # Multipart audio upload via WSGI environ
+    boundary = "----RenderPyAudioTestBoundary"
+    mp_body = (
+        f"--{boundary}\r\n"
+        f'Content-Disposition: form-data; name="audio"; filename="beat.wav"\r\n'
+        f"Content-Type: audio/wav\r\n\r\n"
+    ).encode("utf-8") + b"RIFFDATA" + f"\r\n--{boundary}--\r\n".encode("utf-8")
+    env = {
+        "REQUEST_METHOD": "POST",
+        "PATH_INFO": "/api/upload-audio",
+        "QUERY_STRING": "",
+        "SERVER_NAME": "127.0.0.1",
+        "SERVER_PORT": "5000",
+        "SERVER_PROTOCOL": "HTTP/1.1",
+        "wsgi.version": (1, 0),
+        "wsgi.url_scheme": "http",
+        "wsgi.input": io.BytesIO(mp_body),
+        "wsgi.errors": io.StringIO(),
+        "wsgi.multithread": False,
+        "wsgi.multiprocess": False,
+        "wsgi.run_once": False,
+        "CONTENT_TYPE": f"multipart/form-data; boundary={boundary}",
+        "CONTENT_LENGTH": str(len(mp_body)),
+        "HTTP_COOKIE": "; ".join(f"{k}={v}" for k, v in alice.cookies.items()),
+        "REMOTE_ADDR": "127.0.0.1",
+    }
+    captured = []
+    raw_audio = b"".join(srv.app(env, lambda s, h, e=None: captured.append(s)))
+    audio_res = json.loads(raw_audio.decode("utf-8"))
+    assert captured[0].startswith("200") and audio_res["success"] is True
+
+    # Bob cannot reference Alice's audio path in render/start
+    _, _, bob_up = bob.json_req("POST", "/api/upload-script", {"filename": "bob.py", "content": orig_code})
+    st_hijack, _, _ = bob.json_req(
+        "POST",
+        "/api/render/start",
+        {"script_path": bob_up["script_path"], "audio_path": audio_res["audio_path"]},
+    )
+    assert st_hijack == 403
+
+    # Alice can render transparent MOV with her audio or PNG sequence cleanly
+    st_mov, _, mov_res = alice.json_req(
+        "POST",
+        "/api/render/start",
+        {
+            "script_path": saved["script_path"],
+            "format": "mov",
+            "transparent": True,
+            "audio_path": audio_res["audio_path"],
+            "duration": 1.0,
+            "width": 320,
+            "height": 180,
+            "fps": 10,
+        },
+    )
+    assert st_mov == 200 and mov_res["success"] is True
+
+    st_png, _, png_res = alice.json_req(
+        "POST",
+        "/api/render/start",
+        {
+            "script_path": saved["script_path"],
+            "format": "png",
+            "transparent": True,
+            "force": True,
+            "duration": 1.0,
+            "width": 320,
+            "height": 180,
+            "fps": 10,
+        },
+    )
+    assert st_png == 200 and png_res["success"] is True
+
+
+def test_phase3_gif_ast_script_save_stock_bundle_and_favicon(server_ctx):
+    import csv
+    import zipfile
+
+    alice = SimpleWSGIClient(srv.app)
+    bob = SimpleWSGIClient(srv.app)
+    alice.json_req("POST", "/api/auth/register", {"username": "p3alice", "email": "p3a@example.com", "password": "Password1!"})
+    bob.json_req("POST", "/api/auth/register", {"username": "p3bob", "email": "p3b@example.com", "password": "Password1!"})
+
+    # Favicon serves cleanly (no 404 console error)
+    st_fav, hdr_fav, body_fav = alice.request("GET", "/favicon.ico")
+    assert st_fav == 200 and b"<svg" in body_fav
+    assert "image/svg+xml" in "".join(hdr_fav.get("content-type", [])).lower()
+
+    # /api/script/save rejects dangerous AST imports before loading
+    st_bad, _, bad_res = alice.json_req(
+        "POST",
+        "/api/script/save",
+        {"filename": "evil.py", "content": "import os\ndef render(t): return None\n"},
+    )
+    assert st_bad == 400 and bad_res["success"] is False and "Disallowed import" in bad_res["error"]
+
+    # Safe script save + animated transparent GIF render end-to-end
+    safe_code = (
+        "import cairo\nW=120\nH=80\nFPS=10\nDURATION=0.4\n"
+        "def render(t):\n"
+        "    s = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)\n"
+        "    cr = cairo.Context(s)\n"
+        "    cr.set_source_rgba(0.1, 0.7, 1.0, 0.9)\n"
+        "    cr.arc(60, 40, 20, 0, 6.28)\n"
+        "    cr.fill()\n"
+        "    return s\n"
+    )
+    st_ok, _, saved = alice.json_req(
+        "POST",
+        "/api/script/save",
+        {"filename": "gif_test.py", "content": safe_code, "width": 120, "height": 80, "fps": 10, "duration": 0.4},
+    )
+    assert st_ok == 200 and saved["success"] is True
+
+    st_gif, _, gif_job = alice.json_req(
+        "POST",
+        "/api/render/start",
+        {
+            "script_path": saved["script_path"],
+            "format": "gif",
+            "transparent": True,
+            "duration": 0.4,
+            "width": 120,
+            "height": 80,
+            "fps": 10,
+            "source_mode": "icon",
+            "title": "Glowing Pulse",
+        },
+    )
+    assert st_gif == 200 and gif_job["success"] is True
+
+    final_stat = {}
+    for _ in range(60):
+        _, _, final_stat = alice.json_req("GET", f"/api/render/status?job_id={gif_job['job_id']}")
+        if not final_stat.get("running"):
+            break
+        time.sleep(0.05)
+
+    assert final_stat.get("status") == "completed"
+    assert final_stat["video"]["format"] == "gif"
+    vid_id = final_stat["video_id"]
+    st_stream, hdr_stream, raw_gif = alice.request("GET", f"/api/videos/{vid_id}/stream")
+    assert st_stream == 200 and raw_gif == b"0123456789ABCDEF_MP4_DATA"
+    assert "image/gif" in "".join(hdr_stream.get("content-type", [])).lower()
+
+    # Cross-user bundle protection
+    st_bob_bundle, _, _ = bob.json_req(
+        "POST",
+        "/api/videos/bundle",
+        {"video_ids": [vid_id], "pack_name": "steal"},
+    )
+    assert st_bob_bundle == 404
+
+    # Alice bundles ZIP + verifies CSV formula-injection neutralization
+    st_zip, hdr_zip, zip_bytes = alice.request(
+        "POST",
+        "/api/videos/bundle",
+        json_body={
+            "video_ids": [vid_id],
+            "pack_name": "icon_pack_v1",
+            "metadata": [
+                {
+                    "video_id": vid_id,
+                    "title": "=cmd|'/C calc'!A0 Glowing Pulse Loop",
+                    "keywords": "+hyper, vector, icon, loop",
+                    "category": "Technology",
+                }
+            ],
+        },
+    )
+    assert st_zip == 200
+    assert "application/zip" in "".join(hdr_zip.get("content-type", [])).lower()
+    with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as zf:
+        names = zf.namelist()
+        assert "shutterstock_metadata.csv" in names
+        assert "adobe_stock_metadata.csv" in names
+        assert "metadata_summary.txt" in names
+        gif_entries = [n for n in names if n.endswith(".gif")]
+        assert len(gif_entries) == 1 and zf.read(gif_entries[0]) == b"0123456789ABCDEF_MP4_DATA"
+
+        ss_rows = list(csv.reader(io.StringIO(zf.read("shutterstock_metadata.csv").decode("utf-8"))))
+        assert ss_rows[0] == ["Filename", "Description", "Keywords", "Categories", "Editorial"]
+        assert ss_rows[1][1].startswith("'=cmd")
+        assert ss_rows[1][2].startswith("'+hyper")
+
+
+def test_bulk_delete_isolation_and_limits(server_ctx):
+    unauth = SimpleWSGIClient(srv.app)
+    assert unauth.json_req("POST", "/api/videos/bulk-delete", {"video_ids": ["vid_1"]})[0] == 401
+
+    alice = SimpleWSGIClient(srv.app)
+    bob = SimpleWSGIClient(srv.app)
+    alice.json_req("POST", "/api/auth/register", {"username": "bdelalice", "email": "bda@example.com", "password": "Password1!"})
+    bob.json_req("POST", "/api/auth/register", {"username": "bdelbob", "email": "bdb@example.com", "password": "Password1!"})
+
+    # Validation bounds: empty list and >100 items rejected
+    assert alice.json_req("POST", "/api/videos/bulk-delete", {"video_ids": []})[0] == 400
+    assert alice.json_req("POST", "/api/videos/bulk-delete", {"video_ids": [f"v_{i}" for i in range(101)]})[0] == 400
+
+    script_src = (
+        "import cairo\nW=120\nH=80\nFPS=10\nDURATION=1.0\n"
+        "def render(t): return cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)\n"
+    )
+    _, _, up_a = alice.json_req("POST", "/api/upload-script", {"filename": "a.py", "content": script_src})
+    _, _, up_b = bob.json_req("POST", "/api/upload-script", {"filename": "b.py", "content": script_src})
+
+    created_alice = []
+    for title in ("Clip A1", "Clip A2"):
+        _, _, st_j = alice.json_req(
+            "POST",
+            "/api/render/start",
+            {"script_path": up_a["script_path"], "duration": 1.0, "width": 120, "height": 80, "fps": 10, "title": title},
+        )
+        for _ in range(40):
+            _, _, s = alice.json_req("GET", f"/api/render/status?job_id={st_j['job_id']}")
+            if not s.get("running"):
+                created_alice.append(s["video_id"])
+                break
+            time.sleep(0.05)
+
+    _, _, st_b = bob.json_req(
+        "POST",
+        "/api/render/start",
+        {"script_path": up_b["script_path"], "duration": 1.0, "width": 120, "height": 80, "fps": 10, "title": "Clip B1"},
+    )
+    bob_vid = ""
+    for _ in range(40):
+        _, _, s = bob.json_req("GET", f"/api/render/status?job_id={st_b['job_id']}")
+        if not s.get("running"):
+            bob_vid = s["video_id"]
+            break
+        time.sleep(0.05)
+
+    assert len(created_alice) == 2 and bob_vid
+
+    # Bob tries to bulk delete Alice's video along with his own -> only Bob's deletes
+    st_bd, _, res_bd = bob.json_req(
+        "POST",
+        "/api/videos/bulk-delete",
+        {"video_ids": [created_alice[0], bob_vid]},
+    )
+    assert st_bd == 200 and res_bd["deleted_count"] == 1 and res_bd["deleted_ids"] == [bob_vid]
+    assert alice.json_req("GET", "/api/videos")[2]["total"] == 2
+
+    # Alice bulk-deletes both of her videos cleanly
+    st_ad, _, res_ad = alice.json_req(
+        "POST",
+        "/api/videos/bulk-delete",
+        {"video_ids": created_alice},
+    )
+    assert st_ad == 200 and res_ad["deleted_count"] == 2 and set(res_ad["deleted_ids"]) == set(created_alice)
+    assert alice.json_req("GET", "/api/videos")[2]["total"] == 0

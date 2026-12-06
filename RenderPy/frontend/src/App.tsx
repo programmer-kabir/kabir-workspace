@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Bot,
   FileCode2,
   FileVideo,
   Film,
@@ -15,17 +16,28 @@ import {
 import { SystemInfo } from './types/pywebview';
 import { studioApi, VideoDetailRecord } from './services/api';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { StudioAgentProvider, StudioTab, useStudioAgent } from './context/StudioAgentContext';
+import AiAgentChatSidebar from './components/AiAgentChatSidebar';
 import AuthPage from './components/AuthPage';
 import MyVideosGallery from './components/MyVideosGallery';
 import UnifiedStudio, { StudioCreationMode } from './components/UnifiedStudio';
 
 function StudioShell() {
   const { user, loading, logout } = useAuth();
+  const {
+    registerNavigationHandler,
+    registerOpenChatHandler,
+    clearUndoStack,
+    updateSummary,
+    globalRender,
+    navigateToStudio,
+  } = useStudioAgent();
   const [systemInfo, setSystemInfo] = useState<SystemInfo | null>(null);
   const [isReady, setIsReady] = useState(false);
 
   const [activeTab, setActiveTab] = useState<'studio' | 'videos'>('studio');
   const [creationMode, setCreationMode] = useState<StudioCreationMode>('ai');
+  const [isAgentChatOpen, setIsAgentChatOpen] = useState(true);
   const [videosRefreshSignal, setVideosRefreshSignal] = useState(0);
   const [videoCount, setVideoCount] = useState<number | null>(null);
   const [reopenRequest, setReopenRequest] = useState<{ video: VideoDetailRecord; seq: number } | null>(null);
@@ -72,14 +84,32 @@ function StudioShell() {
   }, []);
 
   const handleOpenInStudio = useCallback((video: VideoDetailRecord) => {
-    if (video.svg_content) {
+    if (video.source_mode === 'icon') {
+      setCreationMode('icon_animator');
+    } else if (video.svg_content) {
       setCreationMode('svg');
     } else if (video.script_code) {
-      setCreationMode('script');
+      setCreationMode(video.source_mode === 'ai' ? 'ai' : 'script');
     }
     setReopenRequest((prev) => ({ video, seq: (prev?.seq ?? 0) + 1 }));
     setActiveTab('studio');
   }, []);
+
+  useEffect(() => {
+    registerNavigationHandler((tab?: StudioTab, mode?: StudioCreationMode) => {
+      if (mode) setCreationMode(mode);
+      if (tab) setActiveTab(tab);
+    });
+    registerOpenChatHandler(() => setIsAgentChatOpen(true));
+  }, [registerNavigationHandler, registerOpenChatHandler]);
+
+  useEffect(() => {
+    updateSummary({ activeTab });
+  }, [activeTab, updateSummary]);
+
+  useEffect(() => {
+    clearUndoStack();
+  }, [user?.id, clearUndoStack]);
 
   const railModes: Array<{
     id: StudioCreationMode;
@@ -113,6 +143,17 @@ function StudioShell() {
 
         {/* Right Diagnostics + Account Pill */}
         <div className="flex items-center gap-2 text-xs">
+          {globalRender?.active && (
+            <button
+              type="button"
+              onClick={() => navigateToStudio('studio', globalRender.mode)}
+              title={`Active render: ${globalRender.label}`}
+              className="flex items-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-bold text-sky-200 hover:bg-sky-500/25 transition"
+            >
+              <Loader2 className="h-3 w-3 animate-spin text-sky-300" />
+              <span className="truncate max-w-[130px]">Rendering {globalRender.percent}%</span>
+            </button>
+          )}
           <div className="hidden lg:flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-[11px]">
             <HardDrive
               className={`h-3 w-3 ${systemInfo?.ffmpeg_installed ? 'text-emerald-400' : 'text-amber-400'}`}
@@ -138,6 +179,20 @@ function StudioShell() {
 
           {user && (
             <div className="flex items-center gap-1.5 pl-1">
+              <button
+                type="button"
+                onClick={() => setIsAgentChatOpen((prev) => !prev)}
+                title={isAgentChatOpen ? 'Hide AI Agent panel' : 'Show AI Agent panel'}
+                className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                  isAgentChatOpen
+                    ? 'border-sky-400/40 bg-sky-500/15 text-sky-200 shadow-sm'
+                    : 'border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/[0.08] hover:text-white'
+                }`}
+              >
+                <Bot className="h-3.5 w-3.5 text-sky-400" />
+                <span className="hidden sm:inline">AI Agent</span>
+              </button>
+
               <div className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold text-slate-200">
                 <User className="h-3.5 w-3.5 text-sky-400" />
                 <span>@{user.username}</span>
@@ -244,6 +299,7 @@ function StudioShell() {
                 onCreationModeChange={setCreationMode}
                 reopenRequest={reopenRequest}
                 onVideoSaved={handleVideoSaved}
+                isAgentChatOpen={isAgentChatOpen}
               />
             </div>
 
@@ -258,6 +314,24 @@ function StudioShell() {
               </div>
             )}
           </div>
+
+          {/* Right-Side Live AI Agent Copilot */}
+          <AiAgentChatSidebar
+            key={user.id}
+            isOpen={isAgentChatOpen}
+            onClose={() => setIsAgentChatOpen(false)}
+            activeContextLabel={
+              activeTab === 'videos'
+                ? 'My Videos'
+                : creationMode === 'svg'
+                ? 'SVG Motion'
+                : creationMode === 'icon_animator'
+                ? 'Icon Lab'
+                : creationMode === 'script'
+                ? 'Python Script'
+                : 'AI Prompt'
+            }
+          />
         </div>
       )}
     </div>
@@ -267,7 +341,9 @@ function StudioShell() {
 export default function App() {
   return (
     <AuthProvider>
-      <StudioShell />
+      <StudioAgentProvider>
+        <StudioShell />
+      </StudioAgentProvider>
     </AuthProvider>
   );
 }

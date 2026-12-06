@@ -213,7 +213,7 @@ export interface VideoRecord {
   title: string;
   source_mode: 'svg' | 'ai' | 'script' | string;
   rel_path: string;
-  format: 'mp4' | 'webm' | 'mov' | 'png_zip' | string;
+  format: 'mp4' | 'webm' | 'mov' | 'gif' | 'png_zip' | string;
   width: number;
   height: number;
   fps: number;
@@ -232,6 +232,14 @@ export interface VideoDetailRecord extends VideoRecord {
   script_code?: string | null;
 }
 
+export interface StockBundleMeta {
+  video_id: string;
+  title?: string;
+  keywords?: string;
+  category?: string;
+  backdrop?: string;
+}
+
 export interface VideoListResponse {
   success: boolean;
   videos: VideoRecord[];
@@ -241,7 +249,143 @@ export interface VideoListResponse {
   error?: string;
 }
 
+export interface AgentAction {
+  type:
+    | 'patch_choreography'
+    | 'generate_svg_choreography'
+    | 'update_script'
+    | 'fix_script'
+    | 'set_specs'
+    | 'update_icon_style'
+    | 'update_icon_seo'
+    | 'create_svg_asset'
+    | 'switch_mode'
+    | 'start_render';
+  requires_confirmation?: boolean;
+  payload: Record<string, any>;
+}
+
+export interface AgentChatMessage {
+  id: string;
+  thread_id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  steps?: string[];
+  actions?: AgentAction[];
+  created_at: string;
+}
+
+export interface AgentThreadSummary {
+  thread_id: string;
+  message_count: number;
+  title: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SavedIconRecord {
+  id: string;
+  user_id?: string;
+  name: string;
+  niche: string;
+  svg_content: string;
+  primary_color: string;
+  secondary_color: string;
+  bg_mode: 'white' | 'dark' | 'chroma' | 'alpha';
+  preset: 'ai-custom' | 'stagger-pop' | 'heartbeat' | 'float-tilt' | 'stroke-draw';
+  speed: number;
+  resolution: '1080p' | '4k';
+  ai_concept: string;
+  ai_custom_css: string;
+  seo_title: string;
+  seo_keywords: string;
+  source?: string;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface WorkspaceStateSnapshot {
+  active_mode?: 'ai' | 'svg' | 'icon_animator' | 'script';
+  icon_lab?: {
+    queue: Array<{
+      id: string;
+      name: string;
+      niche: string;
+      rawSvg: string;
+      primaryColor: string;
+      secondaryColor: string;
+      aiConcept: string;
+      aiCustomCss: string;
+      aiSeoTitle: string;
+      aiSeoKeywords: string;
+      seoLocked?: boolean;
+      source?: string;
+    }>;
+    activeItemId?: string | null;
+    bgMode?: 'white' | 'dark' | 'chroma' | 'alpha';
+    preset?: 'ai-custom' | 'stagger-pop' | 'heartbeat' | 'float-tilt' | 'stroke-draw';
+    speed?: number;
+    resolution?: '1080p' | '4k';
+    autoAi?: boolean;
+    stylePrompt?: string;
+  };
+  unified_studio?: {
+    prompt?: string;
+    selectedModel?: string;
+    duration?: number;
+    width?: number;
+    height?: number;
+    selectedRatio?: string;
+    customDims?: boolean;
+    fps?: number;
+    format?: string;
+    transparentBg?: boolean;
+    audioTrack?: { path: string; filename: string; size_bytes?: number } | null;
+    preset?: string;
+    svgContent?: string;
+    svgFileName?: string;
+    svgCustomPrompt?: string;
+    svgChoreographyPlan?: ChoreographyPlan | null;
+    originalChoreoPlan?: ChoreographyPlan | null;
+    aiScriptPath?: string | null;
+    customScriptPath?: string | null;
+    userScriptSourceKey?: string;
+  };
+  updated_at?: string;
+}
+
 const API_BASE = '/api';
+
+async function fetchBlobDownload(
+  url: string,
+  body: unknown,
+  fallbackFilename: string,
+  fallbackError: string
+): Promise<{ success: boolean; blob?: Blob; filename?: string; error?: string }> {
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const text = await res.text();
+      try {
+        const j = JSON.parse(text);
+        return { success: false, error: j?.error || `${fallbackError} (${res.status})` };
+      } catch {
+        return { success: false, error: text.slice(0, 140) || `${fallbackError} (${res.status})` };
+      }
+    }
+    const blob = await res.blob();
+    const disp = res.headers.get('Content-Disposition') || '';
+    const m = disp.match(/filename="([^"]+)"/i);
+    return { success: true, blob, filename: m?.[1] || fallbackFilename };
+  } catch (e: any) {
+    return { success: false, error: e?.message || `Network error: ${fallbackError}.` };
+  }
+}
 
 async function safeJsonFetch<T = any>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -284,6 +428,62 @@ class StudioApiService implements PyWebViewAPI {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ filename, content }),
     });
+  }
+
+  async upload_audio(file: File): Promise<{
+    success: boolean;
+    audio_path?: string;
+    filename?: string;
+    size_bytes?: number;
+    error?: string;
+  }> {
+    try {
+      const form = new FormData();
+      form.append('audio', file);
+      return await safeJsonFetch(`${API_BASE}/upload-audio`, {
+        method: 'POST',
+        body: form,
+      });
+    } catch (e: any) {
+      return { success: false, error: e?.message || 'Audio upload failed.' };
+    }
+  }
+
+  async read_script_source(script_path: string): Promise<{
+    success: boolean;
+    script_path?: string;
+    filename?: string;
+    code?: string;
+    error?: string;
+  }> {
+    try {
+      return await safeJsonFetch(`${API_BASE}/script/read`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ script_path }),
+      });
+    } catch (e: any) {
+      return { success: false, error: e?.message || 'Failed to read script source.' };
+    }
+  }
+
+  async save_script_source(params: {
+    filename: string;
+    content: string;
+    width?: number;
+    height?: number;
+    fps?: number;
+    duration?: number;
+  }): Promise<ScriptMetadata> {
+    try {
+      return await safeJsonFetch<ScriptMetadata>(`${API_BASE}/script/save`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+    } catch (e: any) {
+      return { success: false, error: e?.message || 'Failed to save script.' };
+    }
   }
 
   async select_audio_dialog(): Promise<string | null> {
@@ -551,6 +751,138 @@ class StudioApiService implements PyWebViewAPI {
     }
   }
 
+  async bulkDeleteVideos(videoIds: string[]): Promise<{
+    success: boolean;
+    deleted_ids?: string[];
+    deleted_count?: number;
+    error?: string;
+  }> {
+    try {
+      return await safeJsonFetch(`${API_BASE}/videos/bulk-delete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ video_ids: videoIds }),
+      });
+    } catch (e: any) {
+      return { success: false, error: e?.message || 'Failed to delete selected videos.' };
+    }
+  }
+
+  // ── Interactive AI Agent Copilot ──────────────────────────────────────────
+
+  async sendAgentChat(params: {
+    thread_id: string;
+    message: string;
+    context: Record<string, any>;
+  }): Promise<{
+    success: boolean;
+    thread_id?: string;
+    model_used?: string;
+    user_message?: AgentChatMessage;
+    assistant_message?: AgentChatMessage;
+    error?: string;
+  }> {
+    try {
+      return await safeJsonFetch(`${API_BASE}/agent/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+    } catch (e: any) {
+      return { success: false, error: e?.message || 'Failed to communicate with AI Agent.' };
+    }
+  }
+
+  async listAgentThreads(): Promise<{ success: boolean; threads: AgentThreadSummary[]; error?: string }> {
+    try {
+      return await safeJsonFetch(`${API_BASE}/agent/threads`);
+    } catch (e: any) {
+      return { success: false, threads: [], error: e?.message || 'Failed to fetch chat threads.' };
+    }
+  }
+
+  async listAgentMessages(threadId: string): Promise<{
+    success: boolean;
+    messages: AgentChatMessage[];
+    error?: string;
+  }> {
+    try {
+      return await safeJsonFetch(
+        `${API_BASE}/agent/messages?thread_id=${encodeURIComponent(threadId)}`
+      );
+    } catch (e: any) {
+      return { success: false, messages: [], error: e?.message || 'Failed to fetch messages.' };
+    }
+  }
+
+  async deleteAgentThread(threadId: string): Promise<{ success: boolean }> {
+    try {
+      return await safeJsonFetch(`${API_BASE}/agent/threads/${encodeURIComponent(threadId)}`, {
+        method: 'DELETE',
+      });
+    } catch {
+      return { success: false };
+    }
+  }
+
+  // ── Per-User Workspace & Saved Icon History ───────────────────────────────
+
+  async getWorkspaceState(): Promise<{ success: boolean; state: WorkspaceStateSnapshot | null }> {
+    try {
+      return await safeJsonFetch(`${API_BASE}/workspace/state`);
+    } catch {
+      return { success: false, state: null };
+    }
+  }
+
+  async saveWorkspaceState(
+    patch: WorkspaceStateSnapshot,
+    keepalive = false
+  ): Promise<{ success: boolean; state?: WorkspaceStateSnapshot }> {
+    try {
+      return await safeJsonFetch(`${API_BASE}/workspace/state`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+        keepalive,
+      });
+    } catch {
+      return { success: false };
+    }
+  }
+
+  async listIconHistory(): Promise<{ success: boolean; icons: SavedIconRecord[] }> {
+    try {
+      return await safeJsonFetch(`${API_BASE}/icons/history`);
+    } catch {
+      return { success: false, icons: [] };
+    }
+  }
+
+  async upsertIconHistory(
+    icon: Partial<SavedIconRecord> & { svg_content: string }
+  ): Promise<{ success: boolean; icon?: SavedIconRecord }> {
+    try {
+      return await safeJsonFetch(`${API_BASE}/icons/history`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(icon),
+      });
+    } catch {
+      return { success: false };
+    }
+  }
+
+  async deleteIconHistory(iconId: string): Promise<{ success: boolean; deleted?: boolean }> {
+    try {
+      return await safeJsonFetch(`${API_BASE}/icons/history/${encodeURIComponent(iconId)}`, {
+        method: 'DELETE',
+      });
+    } catch {
+      return { success: false };
+    }
+  }
+
   async open_output_folder(target_path: string): Promise<boolean> {
     if (this.hasPyWebView) {
       return window.pywebview!.api.open_output_folder(target_path);
@@ -735,6 +1067,47 @@ class StudioApiService implements PyWebViewAPI {
       return { success: false, error: e?.message || 'Failed to generate Icon Factory animation.' };
     }
   }
+
+  async download_stock_bundle(params: {
+    video_ids: string[];
+    pack_name: string;
+    metadata?: StockBundleMeta[];
+  }): Promise<{ success: boolean; blob?: Blob; filename?: string; error?: string }> {
+    return fetchBlobDownload(
+      `${API_BASE}/videos/bundle`,
+      params,
+      `${params.pack_name || 'renderpy_stock_pack'}.zip`,
+      'Bundle failed'
+    );
+  }
+
+  async export_after_effects_jsx(params: {
+    svg_content: string;
+    choreography_plan?: ChoreographyPlan | null;
+    width?: number;
+    height?: number;
+    fps?: number;
+    duration?: number;
+    project_name?: string;
+  }): Promise<{ success: boolean; blob?: Blob; filename?: string; error?: string }> {
+    return fetchBlobDownload(
+      `${API_BASE}/svg/export-ae`,
+      params,
+      `${(params.project_name || 'renderpy_svg_motion').replace(/[^a-zA-Z0-9._-]+/g, '_')}_ae.jsx`,
+      'After Effects export failed'
+    );
+  }
 }
 
 export const studioApi = new StudioApiService();
+
+export function triggerBrowserBlobDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

@@ -135,7 +135,7 @@ class UserRenderManager:
             )
 
             output_format = (options.get("output_format") or options.get("format") or "mp4").lower()
-            if output_format not in ("mp4", "webm", "mov", "png"):
+            if output_format not in ("mp4", "webm", "mov", "png", "gif"):
                 return {"success": False, "error": f"Unsupported output format: {output_format}"}
 
             codec = options.get("codec")
@@ -144,6 +144,8 @@ class UserRenderManager:
                     codec = "libvpx-vp9"
                 elif output_format == "mov":
                     codec = "prores_ks"
+                elif output_format == "gif":
+                    codec = "gif"
                 else:
                     codec = "libx264"
 
@@ -169,6 +171,12 @@ class UserRenderManager:
                 final_rel_path = f"users/{user_id}/{video_id}.{output_format}"
                 final_db_format = output_format
 
+            raw_audio = options.get("audio_path") or script.audio
+            if raw_audio and not self._auth_db.is_path_in_user_dir(str(raw_audio), user_id):
+                return {"success": False, "error": "Audio file must reside in your user workspace."}
+            if output_format in ("png", "gif"):
+                raw_audio = None
+
             config = RenderConfig(
                 width=script.width,
                 height=script.height,
@@ -180,7 +188,7 @@ class UserRenderManager:
                 codec=codec,
                 output_format=output_format,
                 transparent=bool(options.get("transparent", False)),
-                audio_path=options.get("audio_path") or script.audio,
+                audio_path=str(raw_audio) if raw_audio else None,
                 workers=int(options.get("workers", os.cpu_count() or 4)),
             )
 
@@ -198,7 +206,7 @@ class UserRenderManager:
             if not raw_title:
                 raw_title = os.path.splitext(os.path.basename(script_path))[0].replace("_", " ").strip() or "Untitled Video"
             source_mode = str(options.get("source_mode") or "script").strip().lower()
-            if source_mode not in ("svg", "ai", "script"):
+            if source_mode not in ("svg", "icon", "ai", "script"):
                 source_mode = "script"
 
             script_code = options.get("script_code")
@@ -310,10 +318,17 @@ class UserRenderManager:
 
         self._auth_db.update_render_job(job_id, status="running", progress=job.latest_progress)
         last_db_sync = time.monotonic()
+        first_frame_error: Optional[str] = None
 
         def on_event(event_type: str, data: Dict[str, Any]) -> None:
-            nonlocal last_db_sync
-            if event_type == "progress":
+            nonlocal last_db_sync, first_frame_error
+            if event_type == "frame_error":
+                if not first_frame_error:
+                    first_frame_error = (
+                        f"{data.get('error_type', 'FrameError')}: {data.get('error', '')} "
+                        f"(frame {data.get('frame', '?')})"
+                    )
+            elif event_type == "progress":
                 with self._lock:
                     job.latest_progress = {**data, "queued": False}
                 now = time.monotonic()
@@ -334,8 +349,11 @@ class UserRenderManager:
 
         try:
             res = self._job_runner(job, on_event)
-            was_cancelled = job.cancel_event.is_set() or bool(res and getattr(res, "cancelled", False))
-            if was_cancelled:
+            user_cancelled = job.cancel_event.is_set()
+            runner_aborted = bool(res and getattr(res, "cancelled", False))
+            if runner_aborted and not user_cancelled and first_frame_error:
+                raise RuntimeError(f"Render aborted due to frame errors — {first_frame_error}")
+            if user_cancelled or runner_aborted:
                 self._cleanup_partial_outputs(job)
                 with self._lock:
                     job.status = "cancelled"

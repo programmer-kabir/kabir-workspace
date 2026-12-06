@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  FileCode2,
   Film,
   Loader2,
   Pause,
@@ -37,10 +38,12 @@ interface SvgLiveStageProps {
   isExportingFinal: boolean;
   exportProgressPercent?: number | null;
   hasExportedVideo: boolean;
+  isExportingAe?: boolean;
   onSelectLayer: (layerKey: string) => void;
   onHoverLayer: (layerKey: string | null) => void;
   onExportFinalMp4: () => void;
   onSwitchToVideo: () => void;
+  onExportAeProject?: () => void;
 }
 
 function formatClock(sec: number): string {
@@ -62,10 +65,12 @@ export default function SvgLiveStage({
   isExportingFinal,
   exportProgressPercent,
   hasExportedVideo,
+  isExportingAe = false,
   onSelectLayer,
   onHoverLayer,
   onExportFinalMp4,
   onSwitchToVideo,
+  onExportAeProject,
 }: SvgLiveStageProps) {
   const outerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -825,7 +830,7 @@ export default function SvgLiveStage({
           className="flex-1 min-w-[160px] accent-sky-400 cursor-pointer"
         />
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {hasExportedVideo && (
             <button
               type="button"
@@ -834,6 +839,23 @@ export default function SvgLiveStage({
             >
               <Film className="h-3.5 w-3.5" />
               <span>View Exported Video</span>
+            </button>
+          )}
+
+          {onExportAeProject && (
+            <button
+              type="button"
+              onClick={onExportAeProject}
+              disabled={isExportingAe}
+              title="Download native Adobe After Effects ExtendScript (.jsx) with editable vector Shape Layers & Easy-Ease keyframes"
+              className="flex items-center gap-1.5 rounded-xl border border-indigo-400/40 bg-indigo-500/15 px-3 py-2 text-xs font-bold text-indigo-200 hover:bg-indigo-500/25 disabled:opacity-50 transition"
+            >
+              {isExportingAe ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <FileCode2 className="h-3.5 w-3.5 text-indigo-300" />
+              )}
+              <span>Export AE (.jsx)</span>
             </button>
           )}
 

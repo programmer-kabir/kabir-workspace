@@ -301,6 +301,8 @@ class RenderPyBridge:
         except (ScriptLoadError, ContractError, Exception) as exc:
             return {
                 "success": False,
+                "script_path": abs_path,
+                "filename": os.path.basename(abs_path),
                 "error": str(exc),
                 "error_type": type(exc).__name__,
             }

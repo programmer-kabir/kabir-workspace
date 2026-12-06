@@ -26,6 +26,14 @@ import {
   Archive,
   PanelLeftClose,
   PanelLeftOpen,
+  Bot,
+  Code,
+  X,
+  Music,
+  Trash2,
+  Play,
+  Eye,
+  Save,
 } from 'lucide-react';
 import { ScriptMetadata, SystemInfo } from '../types/pywebview';
 import {
@@ -34,10 +42,14 @@ import {
   ChoreographyPlan,
   StageBundle,
   VideoDetailRecord,
+  AgentAction,
+  triggerBrowserBlobDownload,
 } from '../services/api';
 import { IconAnimatorStudio } from './IconAnimatorStudio';
 import LayerAnimationInspector from './LayerAnimationInspector';
 import SvgLiveStage from './SvgLiveStage';
+import { useStudioAgent } from '../context/StudioAgentContext';
+import { applyCardWaveOrder } from '../utils/choreoEngine';
 
 export type StudioCreationMode = 'ai' | 'svg' | 'icon_animator' | 'script';
 
@@ -48,6 +60,7 @@ interface UnifiedStudioProps {
   onCreationModeChange?: (mode: StudioCreationMode) => void;
   reopenRequest?: { video: VideoDetailRecord; seq: number } | null;
   onVideoSaved?: () => void;
+  isAgentChatOpen?: boolean;
 }
 
 interface AspectRatioCard {
@@ -196,7 +209,9 @@ export default function UnifiedStudio({
   onCreationModeChange,
   reopenRequest,
   onVideoSaved,
+  isAgentChatOpen = false,
 }: UnifiedStudioProps) {
+  const { updateSummary, registerUnifiedAdapter, requestAgentAssist, setGlobalRender } = useStudioAgent();
   const [internalMode, setInternalMode] = useState<StudioCreationMode>('ai');
   const creationMode = controlledMode ?? internalMode;
   const setCreationMode = (mode: StudioCreationMode) => {
@@ -237,6 +252,12 @@ export default function UnifiedStudio({
     total_path_length?: number;
   } | null>(null);
   const [isParsingSvg, setIsParsingSvg] = useState<boolean>(false);
+  const [showSvgPasteModal, setShowSvgPasteModal] = useState<boolean>(false);
+  const [svgPasteName, setSvgPasteName] = useState<string>('');
+  const [svgPasteCode, setSvgPasteCode] = useState<string>('');
+  const [svgPasteError, setSvgPasteError] = useState<string | null>(null);
+  const [isExportingAe, setIsExportingAe] = useState<boolean>(false);
+  const [aeExportNotice, setAeExportNotice] = useState<string | null>(null);
   const svgFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const clearSvgStageState = () => {
@@ -244,6 +265,7 @@ export default function UnifiedStudio({
     setSvgChoreographyPlan(null);
     setOriginalChoreoPlan(null);
     setSvgStageBundle(null);
+    setSvgScriptMeta(null);
     setActiveSvgSource('');
     setCompletedOutput(null);
     setCompletedVideoId(null);
@@ -254,6 +276,19 @@ export default function UnifiedStudio({
     setSelectionSource('list');
     setSeekRequest(null);
   };
+
+  useEffect(() => {
+    const syncCompactSidebar = () => {
+      if (window.innerWidth < 1280) {
+        setIsSidebarCollapsed(Boolean(isAgentChatOpen));
+      } else {
+        setIsSidebarCollapsed(false);
+      }
+    };
+    syncCompactSidebar();
+    window.addEventListener('resize', syncCompactSidebar);
+    return () => window.removeEventListener('resize', syncCompactSidebar);
+  }, [isAgentChatOpen]);
 
   const handleLoadSampleSvg = async (svgStr: string, name: string) => {
     setSvgContent(svgStr);
@@ -277,12 +312,17 @@ export default function UnifiedStudio({
     }
   };
 
+  const [isWorkspaceHydrated, setIsWorkspaceHydrated] = useState<boolean>(false);
+  const isWsHydratedRef = useRef<boolean>(false);
+  const wsSaveTimerRef = useRef<any>(null);
+  const reopenArrivedRef = useRef<boolean>(Boolean(reopenRequest));
+
   useEffect(() => {
-    if (creationMode === 'svg' && !svgContent && SAMPLE_SVGS[0]) {
+    if (isWorkspaceHydrated && creationMode === 'svg' && !svgContent && SAMPLE_SVGS[0]) {
       handleLoadSampleSvg(SAMPLE_SVGS[0].svg, SAMPLE_SVGS[0].name);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [creationMode]);
+  }, [creationMode, isWorkspaceHydrated]);
 
   const handleSvgFileUpload = (file: File) => {
     if (!file.name.toLowerCase().endsWith('.svg')) {
@@ -330,12 +370,27 @@ export default function UnifiedStudio({
   const [isGeneratingScript, setIsGeneratingScript] = useState(false);
   const [aiStepText, setAiStepText] = useState('');
 
-  // Custom Script Upload State
+  // Custom Script Upload & Per-Mode Metadata State
   const [scriptMeta, setScriptMeta] = useState<ScriptMetadata | null>(null);
+  const [userScriptSourceKey, setUserScriptSourceKey] = useState<string>('none');
+  const [aiScriptMeta, setAiScriptMeta] = useState<ScriptMetadata | null>(null);
+  const [svgScriptMeta, setSvgScriptMeta] = useState<ScriptMetadata | null>(null);
   const [scriptPreviewUrl, setScriptPreviewUrl] = useState<string | null>(null);
+  const [aiPreviewUrl, setAiPreviewUrl] = useState<string | null>(null);
+  const [scrubTime, setScrubTime] = useState<number>(1.0);
+  const [isScrubbingFrame, setIsScrubbingFrame] = useState<boolean>(false);
+  const [scriptStageTab, setScriptStageTab] = useState<'preview' | 'code'>('preview');
+  const [codeEditorText, setCodeEditorText] = useState<string>('');
+  const [codeEditorLoadedPath, setCodeEditorLoadedPath] = useState<string | null>(null);
+  const [isCodeDirty, setIsCodeDirty] = useState<boolean>(false);
+  const [isSavingCode, setIsSavingCode] = useState<boolean>(false);
+  const [codeEditorStatus, setCodeEditorStatus] = useState<{ ok: boolean; msg: string } | null>(null);
+  const scrubTimerRef = useRef<any>(null);
+  const scrubSeqRef = useRef<number>(0);
   const [isLoadingScript, setIsLoadingScript] = useState(false);
   const [samples, setSamples] = useState<SampleScript[]>([]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const audioInputRef = useRef<HTMLInputElement | null>(null);
 
   // Unified Output Configuration State
   const [duration, setDuration] = useState<number>(5.0);
@@ -345,6 +400,13 @@ export default function UnifiedStudio({
   const [customDims, setCustomDims] = useState<boolean>(false);
   const [fps, setFps] = useState<number>(30.0);
   const [format, setFormat] = useState<string>('mp4');
+  const [transparentBg, setTransparentBg] = useState<boolean>(false);
+  const [audioTrack, setAudioTrack] = useState<{
+    path: string;
+    filename: string;
+    size_bytes?: number;
+  } | null>(null);
+  const [isUploadingAudio, setIsUploadingAudio] = useState<boolean>(false);
   const [preset, setPreset] = useState<string>('ultrafast');
 
   // Render & Output State
@@ -364,26 +426,195 @@ export default function UnifiedStudio({
   const activeJobIdRef = useRef<string | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
-  const loadScriptPreview = async (meta: ScriptMetadata) => {
+  const loadScriptPreview = async (
+    meta: ScriptMetadata,
+    targetMode: 'script' | 'ai' = 'script',
+    exactTimeSec?: number
+  ) => {
+    const clearFn = targetMode === 'ai' ? setAiPreviewUrl : setScriptPreviewUrl;
     if (!meta.success || !meta.script_path) {
-      setScriptPreviewUrl(null);
+      clearFn(null);
       return;
     }
+    const seq = ++scrubSeqRef.current;
+    const sampleT =
+      typeof exactTimeSec === 'number'
+        ? Math.max(0, exactTimeSec)
+        : Math.min((meta.duration || 2.0) * 0.35, 1.0);
+    if (typeof exactTimeSec !== 'number') {
+      setScrubTime(Number(sampleT.toFixed(2)));
+    }
+    setIsScrubbingFrame(true);
     try {
-      const sampleT = Math.min((meta.duration || 2.0) * 0.35, 1.0);
       const frame = await studioApi.render_preview_frame(meta.script_path, sampleT, 960);
-      if (frame.success && frame.data_url) {
-        setScriptPreviewUrl(frame.data_url);
+      if (seq === scrubSeqRef.current && frame.success && frame.data_url) {
+        clearFn(frame.data_url);
       }
     } catch {
-      setScriptPreviewUrl(null);
+      if (seq === scrubSeqRef.current) clearFn(null);
+    } finally {
+      if (seq === scrubSeqRef.current) setIsScrubbingFrame(false);
+    }
+  };
+
+  const triggerFrameScrub = (
+    meta: ScriptMetadata | null,
+    targetMode: 'script' | 'ai',
+    nextSec: number
+  ) => {
+    const maxD = Math.max(0.1, meta?.duration || duration || 5.0);
+    const clamped = Math.max(0, Math.min(maxD, Math.round(nextSec * 20) / 20));
+    setScrubTime(clamped);
+    if (!meta?.success || !meta?.script_path) return;
+    if (scrubTimerRef.current) clearTimeout(scrubTimerRef.current);
+    scrubTimerRef.current = setTimeout(() => {
+      loadScriptPreview(meta, targetMode, clamped);
+    }, 150);
+  };
+
+  const handleAudioUpload = async (file: File) => {
+    setIsUploadingAudio(true);
+    setRenderError(null);
+    try {
+      const res = await studioApi.upload_audio(file);
+      if (!res.success || !res.audio_path) {
+        setRenderError(res.error || 'Failed to upload audio file.');
+        return;
+      }
+      const nextAudio = {
+        path: res.audio_path,
+        filename: res.filename || file.name,
+        size_bytes: res.size_bytes,
+      };
+      setAudioTrack(nextAudio);
+      liveRef.current.audioTrack = nextAudio;
+    } catch (err: any) {
+      setRenderError(err?.message || 'Audio upload failed.');
+    } finally {
+      setIsUploadingAudio(false);
+    }
+  };
+
+  const handleSaveEditedCode = async () => {
+    const activeMeta = creationMode === 'ai' ? aiScriptMeta : scriptMeta;
+    if (!activeMeta?.script_path || isSavingCode) return;
+    setIsSavingCode(true);
+    setCodeEditorStatus(null);
+    setRenderError(null);
+    try {
+      const savedMeta = await studioApi.save_script_source({
+        filename: activeMeta.filename || 'edited_scene.py',
+        content: codeEditorText,
+        width,
+        height,
+        fps,
+        duration,
+      });
+      if (!savedMeta.success || !savedMeta.script_path) {
+        setCodeEditorStatus({
+          ok: false,
+          msg: savedMeta.error || 'Validation or inspect failed.',
+        });
+        return;
+      }
+      setIsCodeDirty(false);
+      setCodeEditorLoadedPath(savedMeta.script_path);
+      if (creationMode === 'ai') {
+        setAiScriptMeta(savedMeta);
+        liveRef.current.aiScriptMeta = savedMeta;
+        await loadScriptPreview(savedMeta, 'ai', scrubTime);
+      } else {
+        setScriptMeta(savedMeta);
+        liveRef.current.scriptMeta = savedMeta;
+        await loadScriptPreview(savedMeta, 'script', scrubTime);
+      }
+      setCodeEditorStatus({
+        ok: true,
+        msg: 'Saved, inspected & preview frame refreshed!',
+      });
+    } catch (err: any) {
+      setCodeEditorStatus({ ok: false, msg: err?.message || 'Failed to save script.' });
+    } finally {
+      setIsSavingCode(false);
+    }
+  };
+
+  const handleExportAfterEffects = async () => {
+    const rawSvg = (activeSvgSource || svgContent || '').trim();
+    if (!rawSvg || isExportingAe) return;
+    setIsExportingAe(true);
+    setRenderError(null);
+    setAeExportNotice(null);
+    try {
+      const projStem = (svgFileName || 'RenderPy_SVG_Motion').replace(/\.svg$/i, '').trim() || 'RenderPy_SVG_Motion';
+      const res = await studioApi.export_after_effects_jsx({
+        svg_content: rawSvg,
+        choreography_plan: svgChoreographyPlan || undefined,
+        width,
+        height,
+        fps,
+        duration,
+        project_name: projStem,
+      });
+      if (!res.success || !res.blob) {
+        setRenderError(res.error || 'Failed to generate After Effects project script.');
+        return;
+      }
+      triggerBrowserBlobDownload(res.blob, res.filename || `${projStem}_ae.jsx`);
+      setAeExportNotice(`Downloaded ${res.filename || 'project_ae.jsx'} — Open After Effects → File → Scripts → Run Script File.`);
+    } finally {
+      setIsExportingAe(false);
+    }
+  };
+
+  const handlePasteSvgSubmit = async () => {
+    const raw = svgPasteCode.trim();
+    if (!raw || !raw.toLowerCase().includes('<svg')) {
+      setSvgPasteError('Please paste valid SVG XML containing an <svg> element.');
+      return;
+    }
+    const cleanNameRaw = svgPasteName.trim() || 'Pasted Vector Scene';
+    const cleanFileName = cleanNameRaw.toLowerCase().endsWith('.svg')
+      ? cleanNameRaw
+      : `${cleanNameRaw}.svg`;
+    setSvgPasteError(null);
+    setShowSvgPasteModal(false);
+    setSvgPasteCode('');
+    setSvgPasteName('');
+    setRenderError(null);
+    setSvgContent(raw);
+    setSvgFileName(cleanFileName);
+    clearSvgStageState();
+    setIsParsingSvg(true);
+    try {
+      const res = await studioApi.parse_svg(raw);
+      if (res.success) {
+        setSvgMetadata({
+          elements_count: res.elements_count,
+          viewBox: res.viewBox,
+          palette: res.palette,
+          total_path_length: res.total_path_length,
+        });
+      } else {
+        setRenderError(res.error || 'Failed to parse pasted SVG geometry.');
+      }
+    } catch (err: any) {
+      setRenderError(err?.message || 'Error parsing pasted SVG.');
+    } finally {
+      setIsParsingSvg(false);
     }
   };
 
   useEffect(() => {
     if (!reopenRequest) return;
+    reopenArrivedRef.current = true;
     const { video } = reopenRequest;
     setRenderError(null);
+
+    if (video.source_mode === 'icon') {
+      setCreationMode('icon_animator');
+      return;
+    }
 
     if (video.svg_content) {
       setCreationMode('svg');
@@ -416,7 +647,7 @@ export default function UnifiedStudio({
           })
           .then((res) => {
             if (res.success) {
-              if (res.metadata) setScriptMeta(res.metadata);
+              if (res.metadata) setSvgScriptMeta(res.metadata);
               if (res.stage_bundle) setSvgStageBundle(res.stage_bundle);
               if (res.choreography_plan) setSvgChoreographyPlan(res.choreography_plan);
               if (res.choreography_summary) setSvgChoreographySummary(res.choreography_summary);
@@ -441,20 +672,40 @@ export default function UnifiedStudio({
     }
 
     if (video.script_code) {
-      setCreationMode('script');
+      const targetMode: StudioCreationMode = video.source_mode === 'ai' ? 'ai' : 'script';
+      setCreationMode(targetMode);
+      if (targetMode === 'ai' && video.title) {
+        setPrompt(video.title);
+      }
       setDuration(video.duration || 5.0);
       setWidth(video.width || 1920);
       setHeight(video.height || 1080);
       setFps(video.fps || 30.0);
+      const matchedRatio = ASPECT_RATIO_PRESETS.find(
+        (r) => r.w === (video.width || 1920) && r.h === (video.height || 1080)
+      );
+      if (matchedRatio) {
+        setSelectedRatio(matchedRatio.id);
+        setCustomDims(false);
+      } else {
+        setCustomDims(true);
+      }
       setCompletedOutput(video.rel_path);
       setCompletedVideoId(video.id);
       setVideoCacheKey(Date.now());
+      if (targetMode === 'script') {
+        setUserScriptSourceKey(`reopen:${video.id}`);
+      }
       setIsLoadingScript(true);
       studioApi
         .upload_script(`${video.title || 'project'}.py`, video.script_code)
         .then((meta) => {
-          setScriptMeta(meta);
-          loadScriptPreview(meta);
+          if (targetMode === 'ai') {
+            setAiScriptMeta(meta);
+          } else {
+            setScriptMeta(meta);
+            loadScriptPreview(meta);
+          }
         })
         .finally(() => setIsLoadingScript(false));
     }
@@ -462,9 +713,11 @@ export default function UnifiedStudio({
   }, [reopenRequest]);
 
   useEffect(() => {
+    let active = true;
     studioApi
       .get_ai_status()
       .then((status) => {
+        if (!active) return;
         setAiStatus(status);
         if (status.available_models && status.available_models.length > 0) {
           const fetchedModels = status.available_models;
@@ -475,13 +728,154 @@ export default function UnifiedStudio({
         }
       })
       .catch(() => {});
-    studioApi.get_sample_scripts().then(setSamples).catch(() => {});
+    studioApi.get_sample_scripts().then((s) => active && setSamples(s)).catch(() => {});
+
+    // Hydrate saved per-user workspace snapshot from SQLite
+    (async () => {
+      try {
+        const wsRes = await studioApi.getWorkspaceState();
+        if (!active || reopenArrivedRef.current || !wsRes.success || !wsRes.state) {
+          return;
+        }
+        const st = wsRes.state;
+        const us = st.unified_studio || {};
+
+        if (typeof us.prompt === 'string') {
+          setPrompt(us.prompt);
+          liveRef.current.prompt = us.prompt;
+        }
+        if (typeof us.selectedModel === 'string' && us.selectedModel) {
+          setSelectedModel(us.selectedModel);
+          liveRef.current.selectedModel = us.selectedModel;
+        }
+        if (typeof us.duration === 'number') setDuration(us.duration);
+        if (typeof us.width === 'number') setWidth(us.width);
+        if (typeof us.height === 'number') setHeight(us.height);
+        if (typeof us.selectedRatio === 'string') setSelectedRatio(us.selectedRatio);
+        if (typeof us.customDims === 'boolean') setCustomDims(us.customDims);
+        if (typeof us.fps === 'number') setFps(us.fps);
+        if (typeof us.format === 'string') setFormat(us.format);
+        if (typeof us.transparentBg === 'boolean') setTransparentBg(us.transparentBg);
+        if (us.audioTrack && typeof us.audioTrack.path === 'string') {
+          setAudioTrack(us.audioTrack);
+        }
+        if (typeof us.preset === 'string') setPreset(us.preset);
+
+        if (typeof us.svgContent === 'string' && us.svgContent.trim()) {
+          setSvgContent(us.svgContent);
+          setSvgFileName(us.svgFileName || 'saved_scene.svg');
+          if (typeof us.svgCustomPrompt === 'string') setSvgCustomPrompt(us.svgCustomPrompt);
+          liveRef.current.svgContent = us.svgContent;
+          liveRef.current.svgFileName = us.svgFileName || 'saved_scene.svg';
+
+          studioApi.parse_svg(us.svgContent).then((parsed) => {
+            if (active && parsed.success) {
+              setSvgMetadata({
+                elements_count: parsed.elements_count,
+                viewBox: parsed.viewBox,
+                palette: parsed.palette,
+                total_path_length: parsed.total_path_length,
+              });
+            }
+          });
+
+          if (us.svgChoreographyPlan) {
+            const planClone = JSON.parse(JSON.stringify(us.svgChoreographyPlan)) as ChoreographyPlan;
+            const origClone = us.originalChoreoPlan
+              ? (JSON.parse(JSON.stringify(us.originalChoreoPlan)) as ChoreographyPlan)
+              : (JSON.parse(JSON.stringify(us.svgChoreographyPlan)) as ChoreographyPlan);
+            setActiveSvgSource(us.svgContent);
+            setSvgChoreographyPlan(planClone);
+            setOriginalChoreoPlan(origClone);
+            setStageViewMode('live');
+            liveRef.current.activeSvgSource = us.svgContent;
+            liveRef.current.svgChoreographyPlan = planClone;
+
+            studioApi
+              .recompile_svg_animation({
+                svg_content: us.svgContent,
+                choreography_plan: planClone,
+                duration: us.duration || 5.0,
+                width: us.width || 1920,
+                height: us.height || 1080,
+                fps: us.fps || 30,
+              })
+              .then((recRes) => {
+                if (!active) return;
+                if (recRes.success) {
+                  if (recRes.metadata) setSvgScriptMeta(recRes.metadata);
+                  if (recRes.stage_bundle) setSvgStageBundle(recRes.stage_bundle);
+                  if (recRes.choreography_plan) setSvgChoreographyPlan(recRes.choreography_plan);
+                  if (recRes.choreography_summary) setSvgChoreographySummary(recRes.choreography_summary);
+                }
+              })
+              .catch(() => {});
+          }
+        }
+
+        if (typeof us.aiScriptPath === 'string' && us.aiScriptPath) {
+          studioApi.inspect_script(us.aiScriptPath).then((meta) => {
+            if (active && meta.success) {
+              setAiScriptMeta(meta);
+              liveRef.current.aiScriptMeta = meta;
+              loadScriptPreview(meta, 'ai');
+            }
+          });
+        }
+
+        if (typeof us.customScriptPath === 'string' && us.customScriptPath) {
+          if (typeof us.userScriptSourceKey === 'string') {
+            setUserScriptSourceKey(us.userScriptSourceKey);
+          }
+          studioApi.inspect_script(us.customScriptPath).then((meta) => {
+            if (active && meta.success) {
+              setScriptMeta(meta);
+              liveRef.current.scriptMeta = meta;
+              loadScriptPreview(meta);
+            }
+          });
+        }
+
+        if (
+          st.active_mode &&
+          !reopenArrivedRef.current &&
+          (st.active_mode === 'ai' ||
+            st.active_mode === 'svg' ||
+            st.active_mode === 'icon_animator' ||
+            st.active_mode === 'script')
+        ) {
+          setCreationMode(st.active_mode);
+          liveRef.current.creationMode = st.active_mode;
+        }
+      } catch {
+        // non-fatal workspace load fallback
+      } finally {
+        if (active) {
+          isWsHydratedRef.current = true;
+          setIsWorkspaceHydrated(true);
+        }
+      }
+    })();
+
     return () => {
+      active = false;
       if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
+      if (wsSaveTimerRef.current) clearTimeout(wsSaveTimerRef.current);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const totalFrames = Math.max(1, Math.round(duration * fps));
+
+  const syncRatioState = (w: number, h: number) => {
+    const matched = ASPECT_RATIO_PRESETS.find((r) => r.w === w && r.h === h);
+    if (matched) {
+      setSelectedRatio(matched.id);
+      setCustomDims(false);
+    } else {
+      setCustomDims(true);
+    }
+  };
 
   const handleSelectRatio = (presetItem: AspectRatioCard) => {
     setSelectedRatio(presetItem.id);
@@ -493,17 +887,24 @@ export default function UnifiedStudio({
   const handleFileUpload = async (file: File) => {
     try {
       setIsLoadingScript(true);
+      setRenderError(null);
       const text = await file.text();
       const meta = await studioApi.upload_script(file.name, text);
       setScriptMeta(meta);
+      setUserScriptSourceKey(`upload:${file.name}:${Date.now()}`);
       if (meta.success) {
         if (meta.duration) setDuration(meta.duration);
         if (meta.width) setWidth(meta.width);
         if (meta.height) setHeight(meta.height);
         if (meta.fps) setFps(meta.fps);
+        if (meta.width && meta.height) syncRatioState(meta.width, meta.height);
         loadScriptPreview(meta);
+      } else {
+        setScriptPreviewUrl(null);
+        if (meta.error) setRenderError(meta.error);
       }
     } catch (err: any) {
+      setScriptPreviewUrl(null);
       setScriptMeta({ success: false, error: err?.message || 'Failed to upload script' });
     } finally {
       setIsLoadingScript(false);
@@ -514,6 +915,16 @@ export default function UnifiedStudio({
     scriptPath: string,
     opts?: { preserveVideo?: boolean; switchToVideoOnComplete?: boolean }
   ) => {
+    const cur = liveRef.current;
+    const curMode = cur.creationMode;
+    const curDuration = cur.duration;
+    const curWidth = cur.width;
+    const curHeight = cur.height;
+    const curFps = cur.fps;
+    const curFormat = cur.format;
+    const curPreset = cur.preset;
+    const curTotalFrames = Math.max(1, Math.round(curDuration * curFps));
+
     setRenderError(null);
     if (!opts?.preserveVideo) {
       setCompletedOutput(null);
@@ -523,40 +934,51 @@ export default function UnifiedStudio({
     setRenderProgress({
       percent: 0,
       frame: 0,
-      total_frames: totalFrames,
+      total_frames: curTotalFrames,
       fps: 0,
       eta_seconds: 0,
     });
 
     const derivedTitle =
-      creationMode === 'svg'
-        ? (svgChoreographyPlan?.scene_summary || svgFileName.replace(/\.svg$/i, '') || 'SVG Animation').slice(0, 80)
-        : creationMode === 'ai'
-        ? (prompt.trim() || 'AI Vector Animation').slice(0, 80)
-        : (scriptMeta?.filename?.replace(/\.py$/i, '') || 'Python Script Animation').slice(0, 80);
+      curMode === 'svg'
+        ? (cur.svgChoreographyPlan?.scene_summary || cur.svgFileName.replace(/\.svg$/i, '') || 'SVG Animation').slice(0, 80)
+        : curMode === 'ai'
+        ? (cur.prompt.trim() || 'AI Vector Animation').slice(0, 80)
+        : (cur.scriptMeta?.filename?.replace(/\.py$/i, '') || 'Python Script Animation').slice(0, 80);
 
     try {
       const res = await studioApi.start_render({
         script_path: scriptPath,
-        duration: duration,
-        width: width,
-        height: height,
-        fps: fps,
-        format: format,
-        preset: preset,
+        duration: curDuration,
+        width: curWidth,
+        height: curHeight,
+        fps: curFps,
+        format: curFormat,
+        transparent: Boolean(cur.transparentBg && curFormat !== 'mp4'),
+        audio_path:
+          curFormat !== 'png' && curFormat !== 'gif' ? cur.audioTrack?.path || undefined : undefined,
+        preset: curPreset,
         force: true,
         title: derivedTitle,
-        source_mode: creationMode === 'svg' ? 'svg' : creationMode === 'ai' ? 'ai' : 'script',
-        svg_content: creationMode === 'svg' ? activeSvgSource || svgContent.trim() : undefined,
-        choreography_plan: creationMode === 'svg' ? svgChoreographyPlan || undefined : undefined,
+        source_mode: curMode === 'svg' ? 'svg' : curMode === 'ai' ? 'ai' : 'script',
+        svg_content: curMode === 'svg' ? cur.activeSvgSource || cur.svgContent.trim() : undefined,
+        choreography_plan: curMode === 'svg' ? cur.svgChoreographyPlan || undefined : undefined,
       });
 
       if (!res.success) {
         setRenderError(res.error || 'Failed to start render');
         setIsRendering(false);
         setIsReRenderingFromInspector(false);
+        setGlobalRender(null);
         return;
       }
+
+      setGlobalRender({
+        active: true,
+        percent: 0,
+        mode: curMode,
+        label: derivedTitle,
+      });
 
       const jobId = res.job_id;
       activeJobIdRef.current = jobId || null;
@@ -566,12 +988,19 @@ export default function UnifiedStudio({
         try {
           const status = await studioApi.get_render_status(jobId);
           if (status.progress) {
+            const pct = Math.round(status.progress.percent ?? 0);
             setRenderProgress({
               percent: status.progress.percent ?? 0,
               frame: status.progress.frame ?? 0,
               total_frames: status.progress.total_frames ?? totalFrames,
               fps: status.progress.fps ?? 0,
               eta_seconds: status.progress.eta_seconds ?? 0,
+            });
+            setGlobalRender({
+              active: true,
+              percent: pct,
+              mode: curMode,
+              label: derivedTitle,
             });
           }
 
@@ -580,6 +1009,7 @@ export default function UnifiedStudio({
             activeJobIdRef.current = null;
             setIsRendering(false);
             setIsReRenderingFromInspector(false);
+            setGlobalRender(null);
             if (status.error) {
               setRenderError(status.error);
             } else if (status.result?.output_path || res.output_path) {
@@ -601,6 +1031,7 @@ export default function UnifiedStudio({
       setRenderError(err?.message || 'Failed to render animation');
       setIsRendering(false);
       setIsReRenderingFromInspector(false);
+      setGlobalRender(null);
     }
   };
 
@@ -643,6 +1074,18 @@ export default function UnifiedStudio({
           throw new Error(aiRes.error || 'AI script generation failed.');
         }
 
+        const nextAiMeta: ScriptMetadata = aiRes.inspection || {
+          success: true,
+          script_path: aiRes.script_path,
+          filename: aiRes.filename,
+          width,
+          height,
+          fps,
+          duration,
+        };
+        setAiScriptMeta(nextAiMeta);
+        liveRef.current.aiScriptMeta = nextAiMeta;
+
         setLastUsedModel(aiRes.model_used || selectedModel);
         setAiStepText('Script verified! Starting multi-core turbo render...');
         setIsGeneratingScript(false);
@@ -684,7 +1127,7 @@ export default function UnifiedStudio({
           throw new Error(svgRes.error || 'SVG animation script generation failed.');
         }
 
-        if (svgRes.metadata) setScriptMeta(svgRes.metadata);
+        if (svgRes.metadata) setSvgScriptMeta(svgRes.metadata);
         if (svgRes.choreography_summary) setSvgChoreographySummary(svgRes.choreography_summary);
         setActiveSvgSource(svgContent.trim());
         const cplan = svgRes.choreography_plan || null;
@@ -735,7 +1178,7 @@ export default function UnifiedStudio({
       if (!res.success || !res.script_path) {
         throw new Error(res.error || 'Failed to recompile SVG animation.');
       }
-      if (res.metadata) setScriptMeta(res.metadata);
+      if (res.metadata) setSvgScriptMeta(res.metadata);
       if (res.choreography_summary) setSvgChoreographySummary(res.choreography_summary);
       setSvgChoreographyPlan(res.choreography_plan || editedPlan);
       setLastUsedModel(res.model_used || 'inspector-edit');
@@ -766,6 +1209,7 @@ export default function UnifiedStudio({
       activeJobIdRef.current = null;
       setIsRendering(false);
       setIsReRenderingFromInspector(false);
+      setGlobalRender(null);
       setRenderError('Render cancelled by user.');
     } catch (err) {
       console.error(err);
@@ -782,14 +1226,700 @@ export default function UnifiedStudio({
     }
   };
 
-  // Full-width Icon Lab stays uncluttered inside center stage
-  if (creationMode === 'icon_animator') {
-    return (
-      <div className="p-4 sm:p-5 lg:p-6 max-w-7xl mx-auto">
-        <IconAnimatorStudio systemInfo={systemInfo} />
-      </div>
-    );
-  }
+  // Synchronous ref mirror to prevent stale closures inside Copilot turn adapters
+  const liveRef = useRef({
+    creationMode,
+    prompt,
+    selectedModel,
+    svgContent,
+    svgFileName,
+    activeSvgSource,
+    svgChoreographyPlan,
+    originalChoreoPlan,
+    svgStageBundle,
+    stageViewMode,
+    selectedLayerKey,
+    aiScriptMeta,
+    svgScriptMeta,
+    scriptMeta,
+    userScriptSourceKey,
+    scriptPreviewUrl,
+    duration,
+    width,
+    height,
+    fps,
+    format,
+    transparentBg,
+    audioTrack,
+    preset,
+    selectedRatio,
+    customDims,
+    isRendering,
+    isReRenderingFromInspector,
+    isGeneratingScript,
+    renderError,
+  });
+
+  liveRef.current = {
+    creationMode,
+    prompt,
+    selectedModel,
+    svgContent,
+    svgFileName,
+    activeSvgSource,
+    svgChoreographyPlan,
+    originalChoreoPlan,
+    svgStageBundle,
+    stageViewMode,
+    selectedLayerKey,
+    aiScriptMeta,
+    svgScriptMeta,
+    scriptMeta,
+    userScriptSourceKey,
+    scriptPreviewUrl,
+    duration,
+    width,
+    height,
+    fps,
+    format,
+    transparentBg,
+    audioTrack,
+    preset,
+    selectedRatio,
+    customDims,
+    isRendering,
+    isReRenderingFromInspector,
+    isGeneratingScript,
+    renderError,
+  };
+
+  const activeAssetKey =
+    creationMode === 'svg'
+      ? `svg:${svgFileName || 'inline'}:${svgContent.length}`
+      : creationMode === 'ai'
+      ? `ai:reopen:${reopenRequest?.seq ?? 0}`
+      : creationMode === 'script'
+      ? `script:${userScriptSourceKey}`
+      : 'icon_animator';
+
+  useEffect(() => {
+    if (creationMode === 'icon_animator') return;
+    const modeScriptPath =
+      creationMode === 'ai'
+        ? aiScriptMeta?.script_path
+        : creationMode === 'svg'
+        ? svgScriptMeta?.script_path
+        : scriptMeta?.script_path;
+
+    const selectedGroup = svgChoreographyPlan?.groups?.find((g) => g.name === selectedLayerKey);
+    updateSummary({
+      mode: creationMode,
+      specs: { duration, width, height, fps, format, preset },
+      selectedLayerKey,
+      selectedLayerLabel: selectedGroup?.label,
+      hasSvg: Boolean(svgContent.trim()),
+      hasStage: Boolean(svgStageBundle && svgChoreographyPlan),
+      hasScript: Boolean(modeScriptPath),
+      isRendering: isRendering || isReRenderingFromInspector,
+      isGenerating: isGeneratingScript || isParsingSvg,
+      errorText: renderError,
+      assetKey: activeAssetKey,
+      preferredModel: selectedModel,
+    });
+  }, [
+    creationMode,
+    duration,
+    width,
+    height,
+    fps,
+    format,
+    transparentBg,
+    audioTrack,
+    preset,
+    selectedLayerKey,
+    svgContent,
+    svgStageBundle,
+    svgChoreographyPlan,
+    aiScriptMeta,
+    svgScriptMeta,
+    scriptMeta,
+    isRendering,
+    isReRenderingFromInspector,
+    isGeneratingScript,
+    isParsingSvg,
+    renderError,
+    activeAssetKey,
+    selectedModel,
+    updateSummary,
+  ]);
+
+  // Auto-save per-user Unified Studio snapshot & active mode to SQLite
+  useEffect(() => {
+    if (!isWsHydratedRef.current) return;
+    if (wsSaveTimerRef.current) clearTimeout(wsSaveTimerRef.current);
+    wsSaveTimerRef.current = setTimeout(() => {
+      const s = liveRef.current;
+      studioApi.saveWorkspaceState({
+        active_mode: s.creationMode,
+        unified_studio: {
+          prompt: s.prompt,
+          selectedModel: s.selectedModel,
+          duration: s.duration,
+          width: s.width,
+          height: s.height,
+          selectedRatio: s.selectedRatio,
+          customDims: s.customDims,
+          fps: s.fps,
+          format: s.format,
+          transparentBg: s.transparentBg,
+          audioTrack: s.audioTrack,
+          preset: s.preset,
+          svgContent: s.svgContent,
+          svgFileName: s.svgFileName,
+          svgCustomPrompt,
+          svgChoreographyPlan: s.svgChoreographyPlan,
+          originalChoreoPlan: s.originalChoreoPlan,
+          aiScriptPath: s.aiScriptMeta?.script_path || null,
+          customScriptPath: s.scriptMeta?.script_path || null,
+          userScriptSourceKey: s.userScriptSourceKey,
+        },
+      });
+    }, 500);
+    return () => {
+      if (wsSaveTimerRef.current) clearTimeout(wsSaveTimerRef.current);
+    };
+  }, [
+    creationMode,
+    prompt,
+    selectedModel,
+    duration,
+    width,
+    height,
+    selectedRatio,
+    customDims,
+    fps,
+    format,
+    transparentBg,
+    audioTrack,
+    preset,
+    svgContent,
+    svgFileName,
+    svgCustomPrompt,
+    svgChoreographyPlan,
+    originalChoreoPlan,
+    aiScriptMeta?.script_path,
+    scriptMeta?.script_path,
+    userScriptSourceKey,
+  ]);
+
+  useEffect(() => {
+    const flushStudio = () => {
+      if (!isWsHydratedRef.current) return;
+      const s = liveRef.current;
+      studioApi.saveWorkspaceState(
+        {
+          active_mode: s.creationMode,
+          unified_studio: {
+            prompt: s.prompt,
+            selectedModel: s.selectedModel,
+            duration: s.duration,
+            width: s.width,
+            height: s.height,
+            selectedRatio: s.selectedRatio,
+            customDims: s.customDims,
+            fps: s.fps,
+            format: s.format,
+            transparentBg: s.transparentBg,
+            audioTrack: s.audioTrack,
+            preset: s.preset,
+            svgContent: s.svgContent,
+            svgFileName: s.svgFileName,
+            svgCustomPrompt,
+            svgChoreographyPlan: s.svgChoreographyPlan,
+            originalChoreoPlan: s.originalChoreoPlan,
+            aiScriptPath: s.aiScriptMeta?.script_path || null,
+            customScriptPath: s.scriptMeta?.script_path || null,
+            userScriptSourceKey: s.userScriptSourceKey,
+          },
+        },
+        true
+      );
+    };
+    window.addEventListener('pagehide', flushStudio);
+    return () => {
+      window.removeEventListener('pagehide', flushStudio);
+    };
+  }, [svgCustomPrompt]);
+
+  // Auto-load editable Python source whenever active script changes in AI or Script mode
+  const activeEditableScriptPath =
+    creationMode === 'ai'
+      ? aiScriptMeta?.script_path
+      : creationMode === 'script'
+      ? scriptMeta?.script_path
+      : undefined;
+
+  useEffect(() => {
+    if (!activeEditableScriptPath || activeEditableScriptPath === codeEditorLoadedPath) return;
+    let active = true;
+    studioApi.read_script_source(activeEditableScriptPath).then((res) => {
+      if (!active) return;
+      if (res.success && typeof res.code === 'string') {
+        setCodeEditorText(res.code);
+        setCodeEditorLoadedPath(activeEditableScriptPath);
+        setIsCodeDirty(false);
+        setCodeEditorStatus(null);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [activeEditableScriptPath, codeEditorLoadedPath]);
+
+  useEffect(() => {
+    const adapter = {
+      getContext: () => {
+        const s = liveRef.current;
+        const modeScriptPath =
+          s.creationMode === 'ai'
+            ? s.aiScriptMeta?.script_path
+            : s.creationMode === 'svg'
+            ? s.svgScriptMeta?.script_path
+            : s.scriptMeta?.script_path;
+
+        return {
+          mode: s.creationMode,
+          prompt: s.prompt,
+          preferred_model: s.selectedModel,
+          specs: {
+            duration: s.duration,
+            width: s.width,
+            height: s.height,
+            fps: s.fps,
+            format: s.format,
+            preset: s.preset,
+          },
+          has_svg: Boolean(s.svgContent.trim()),
+          svg_filename: s.svgFileName,
+          has_stage: Boolean(s.svgStageBundle && s.svgChoreographyPlan),
+          choreography_plan: s.svgChoreographyPlan || undefined,
+          selected_layer_key: s.selectedLayerKey,
+          script_path: modeScriptPath || undefined,
+          has_script: Boolean(modeScriptPath),
+          error_text: s.renderError,
+        };
+      },
+
+      captureSnapshot: () => {
+        const s = liveRef.current;
+        return {
+          creationMode: s.creationMode,
+          prompt: s.prompt,
+          svgContent: s.svgContent,
+          svgFileName: s.svgFileName,
+          specs: {
+            duration: s.duration,
+            width: s.width,
+            height: s.height,
+            fps: s.fps,
+            format: s.format,
+            preset: s.preset,
+          },
+          selectedRatio: s.selectedRatio,
+          customDims: s.customDims,
+          svgChoreographyPlan: s.svgChoreographyPlan
+            ? (JSON.parse(JSON.stringify(s.svgChoreographyPlan)) as ChoreographyPlan)
+            : null,
+          svgStageBundle: s.svgStageBundle,
+          activeSvgSource: s.activeSvgSource,
+          svgScriptMeta: s.svgScriptMeta,
+          stageViewMode: s.stageViewMode,
+          aiScriptMeta: s.aiScriptMeta,
+          scriptMeta: s.scriptMeta,
+          userScriptSourceKey: s.userScriptSourceKey,
+          scriptPreviewUrl: s.scriptPreviewUrl,
+          renderError: s.renderError,
+        };
+      },
+
+      restoreSnapshot: (snap: any) => {
+        if (!snap) return;
+        if (snap.creationMode && snap.creationMode !== liveRef.current.creationMode) {
+          setCreationMode(snap.creationMode);
+          liveRef.current.creationMode = snap.creationMode;
+        }
+        if (typeof snap.prompt === 'string') {
+          setPrompt(snap.prompt);
+          liveRef.current.prompt = snap.prompt;
+        }
+        if (typeof snap.svgContent === 'string') {
+          setSvgContent(snap.svgContent);
+          liveRef.current.svgContent = snap.svgContent;
+        }
+        if (typeof snap.svgFileName === 'string') {
+          setSvgFileName(snap.svgFileName);
+          liveRef.current.svgFileName = snap.svgFileName;
+        }
+        if (snap.specs) {
+          setDuration(snap.specs.duration);
+          setWidth(snap.specs.width);
+          setHeight(snap.specs.height);
+          setFps(snap.specs.fps);
+          setFormat(snap.specs.format);
+          setPreset(snap.specs.preset);
+          liveRef.current.duration = snap.specs.duration;
+          liveRef.current.width = snap.specs.width;
+          liveRef.current.height = snap.specs.height;
+          liveRef.current.fps = snap.specs.fps;
+          liveRef.current.format = snap.specs.format;
+          liveRef.current.preset = snap.specs.preset;
+        }
+        if (typeof snap.selectedRatio === 'string') {
+          setSelectedRatio(snap.selectedRatio);
+          liveRef.current.selectedRatio = snap.selectedRatio;
+        }
+        if (typeof snap.customDims === 'boolean') {
+          setCustomDims(snap.customDims);
+          liveRef.current.customDims = snap.customDims;
+        }
+        if ('svgChoreographyPlan' in snap) {
+          setSvgChoreographyPlan(snap.svgChoreographyPlan);
+          liveRef.current.svgChoreographyPlan = snap.svgChoreographyPlan;
+        }
+        if ('svgStageBundle' in snap) {
+          setSvgStageBundle(snap.svgStageBundle);
+          liveRef.current.svgStageBundle = snap.svgStageBundle;
+        }
+        if ('activeSvgSource' in snap) {
+          setActiveSvgSource(snap.activeSvgSource);
+          liveRef.current.activeSvgSource = snap.activeSvgSource;
+        }
+        if ('svgScriptMeta' in snap) {
+          setSvgScriptMeta(snap.svgScriptMeta);
+          liveRef.current.svgScriptMeta = snap.svgScriptMeta;
+        }
+        if (snap.stageViewMode) {
+          setStageViewMode(snap.stageViewMode);
+          liveRef.current.stageViewMode = snap.stageViewMode;
+        }
+        if ('aiScriptMeta' in snap) {
+          setAiScriptMeta(snap.aiScriptMeta);
+          liveRef.current.aiScriptMeta = snap.aiScriptMeta;
+        }
+        if (typeof snap.userScriptSourceKey === 'string') {
+          setUserScriptSourceKey(snap.userScriptSourceKey);
+          liveRef.current.userScriptSourceKey = snap.userScriptSourceKey;
+        }
+        if ('scriptMeta' in snap) {
+          setScriptMeta(snap.scriptMeta);
+          liveRef.current.scriptMeta = snap.scriptMeta;
+          if (snap.scriptMeta?.success && snap.scriptMeta?.script_path) {
+            loadScriptPreview(snap.scriptMeta);
+          } else {
+            setScriptPreviewUrl(snap.scriptPreviewUrl || null);
+          }
+        }
+        setRenderError(snap.renderError ?? null);
+        liveRef.current.renderError = snap.renderError ?? null;
+      },
+
+      applyImmediateActions: async (
+        actions: AgentAction[],
+        effectiveMode?: StudioCreationMode
+      ): Promise<{ notice?: string; assetKey?: string }> => {
+        const targetMode = effectiveMode || liveRef.current.creationMode;
+        liveRef.current.creationMode = targetMode;
+        let nextUserScriptKey = liveRef.current.userScriptSourceKey;
+        let nextDuration = liveRef.current.duration;
+        let nextWidth = liveRef.current.width;
+        let nextHeight = liveRef.current.height;
+        let nextFps = liveRef.current.fps;
+        let nextFormat = liveRef.current.format;
+        let nextPreset = liveRef.current.preset;
+        const notices: string[] = [];
+
+        for (const act of actions) {
+          if (act.type === 'create_svg_asset') {
+            const p = act.payload || {};
+            const svgText = String(p.svg_content || '').trim();
+            if (!svgText) continue;
+            const rawName = String(p.name || 'copilot_scene.svg').trim();
+            const svgName = rawName.toLowerCase().endsWith('.svg') ? rawName : `${rawName}.svg`;
+            setSvgContent(svgText);
+            setSvgFileName(svgName);
+            clearSvgStageState();
+            liveRef.current.svgContent = svgText;
+            liveRef.current.svgFileName = svgName;
+            liveRef.current.activeSvgSource = '';
+            liveRef.current.svgChoreographyPlan = null;
+            liveRef.current.svgStageBundle = null;
+            try {
+              const parsed = await studioApi.parse_svg(svgText);
+              if (parsed.success) {
+                setSvgMetadata({
+                  elements_count: parsed.elements_count,
+                  viewBox: parsed.viewBox,
+                  palette: parsed.palette,
+                  total_path_length: parsed.total_path_length,
+                });
+              }
+            } catch {
+              // ignore non-critical parse warning
+            }
+            notices.push(`Created SVG "${svgName}" in SVG Motion.`);
+          } else if (act.type === 'set_specs') {
+            const p = act.payload || {};
+            if (typeof p.duration === 'number') {
+              nextDuration = p.duration;
+              setDuration(nextDuration);
+              liveRef.current.duration = nextDuration;
+            }
+            if (typeof p.width === 'number') {
+              nextWidth = p.width;
+              setWidth(nextWidth);
+              liveRef.current.width = nextWidth;
+            }
+            if (typeof p.height === 'number') {
+              nextHeight = p.height;
+              setHeight(nextHeight);
+              liveRef.current.height = nextHeight;
+            }
+            if (typeof p.width === 'number' || typeof p.height === 'number') {
+              syncRatioState(nextWidth, nextHeight);
+            }
+            if (typeof p.fps === 'number') {
+              nextFps = p.fps;
+              setFps(nextFps);
+              liveRef.current.fps = nextFps;
+            }
+            if (typeof p.format === 'string') {
+              nextFormat = p.format;
+              setFormat(nextFormat);
+              liveRef.current.format = nextFormat;
+              if (nextFormat === 'mp4') setTransparentBg(false);
+            }
+            if (typeof p.preset === 'string') {
+              nextPreset = p.preset;
+              setPreset(nextPreset);
+              liveRef.current.preset = nextPreset;
+            }
+            notices.push('Updated render specs.');
+          } else if (act.type === 'patch_choreography') {
+            const incoming = act.payload?.plan as ChoreographyPlan | undefined;
+            if (incoming) {
+              const bundle = liveRef.current.svgStageBundle;
+              const synced = applyCardWaveOrder(
+                incoming,
+                incoming.card_wave_order || 'off',
+                bundle
+              );
+              setSvgChoreographyPlan(synced);
+              setStageViewMode('live');
+              setLastUsedModel('ai-copilot-patch');
+              liveRef.current.svgChoreographyPlan = synced;
+              liveRef.current.stageViewMode = 'live';
+              notices.push('Updated SVG Live Stage choreography.');
+            }
+          } else if (act.type === 'generate_svg_choreography') {
+            const svgText = liveRef.current.svgContent.trim();
+            if (!svgText) {
+              notices.push('Please upload or choose an SVG first.');
+              continue;
+            }
+            const concept = String(act.payload?.concept_prompt || '').trim();
+            if (concept) setSvgCustomPrompt(concept);
+            setRenderError(null);
+            setIsGeneratingScript(true);
+            liveRef.current.isGeneratingScript = true;
+            setAiStepText('Copilot is analyzing SVG geometry & generating Live Stage...');
+            try {
+              const svgRes = await studioApi.generate_svg_animation({
+                svg_content: svgText,
+                preset: concept ? 'custom_ai' : 'auto',
+                prompt: concept,
+                duration: nextDuration,
+                width: nextWidth,
+                height: nextHeight,
+                fps: nextFps,
+                model: liveRef.current.selectedModel,
+              });
+              if (svgRes.success && svgRes.script_path) {
+                if (svgRes.metadata) {
+                  setSvgScriptMeta(svgRes.metadata);
+                  liveRef.current.svgScriptMeta = svgRes.metadata;
+                }
+                if (svgRes.choreography_summary) setSvgChoreographySummary(svgRes.choreography_summary);
+                setActiveSvgSource(svgText);
+                liveRef.current.activeSvgSource = svgText;
+                const cplan = svgRes.choreography_plan || null;
+                setSvgChoreographyPlan(cplan);
+                liveRef.current.svgChoreographyPlan = cplan;
+                setOriginalChoreoPlan(
+                  cplan ? (JSON.parse(JSON.stringify(cplan)) as ChoreographyPlan) : null
+                );
+                setSvgStageBundle(svgRes.stage_bundle || null);
+                liveRef.current.svgStageBundle = svgRes.stage_bundle || null;
+                if (svgRes.qa_report) setSvgQaReport(svgRes.qa_report);
+                if (svgRes.model_used) setLastUsedModel(svgRes.model_used);
+                if (cplan && svgRes.stage_bundle) {
+                  const firstFocus = cplan.groups.find(
+                    (g) => g.role === 'card' || g.role === 'floating_badge'
+                  );
+                  setSelectedLayerKey(firstFocus ? firstFocus.name : '__scene__');
+                  setSelectionSource('list');
+                  setStageViewMode('live');
+                  liveRef.current.stageViewMode = 'live';
+                }
+                notices.push('Generated Live Stage choreography.');
+              } else {
+                setRenderError(svgRes.error || 'SVG choreography generation failed.');
+              }
+            } finally {
+              setIsGeneratingScript(false);
+              liveRef.current.isGeneratingScript = false;
+            }
+          } else if (act.type === 'update_script' || act.type === 'fix_script') {
+            const sp = act.payload?.script_path as string | undefined;
+            const insp = act.payload?.inspection as ScriptMetadata | undefined;
+            if (sp) {
+              const nextMeta: ScriptMetadata = {
+                ...(insp || { success: true }),
+                success: true,
+                script_path: sp,
+              };
+              setRenderError(null);
+              liveRef.current.renderError = null;
+              if (targetMode === 'ai') {
+                setAiScriptMeta(nextMeta);
+                liveRef.current.aiScriptMeta = nextMeta;
+                if (act.payload?.title) {
+                  setPrompt(String(act.payload.title));
+                  liveRef.current.prompt = String(act.payload.title);
+                }
+                await loadScriptPreview(nextMeta, 'ai');
+                notices.push('Prepared updated AI Python script.');
+              } else {
+                setScriptMeta(nextMeta);
+                liveRef.current.scriptMeta = nextMeta;
+                if (nextUserScriptKey === 'none') {
+                  nextUserScriptKey = `agent:${sp}`;
+                  setUserScriptSourceKey(nextUserScriptKey);
+                  liveRef.current.userScriptSourceKey = nextUserScriptKey;
+                }
+                await loadScriptPreview(nextMeta, 'script');
+                notices.push('Applied verified Python script.');
+              }
+            }
+          }
+        }
+        const computedAssetKey =
+          targetMode === 'svg'
+            ? `svg:${liveRef.current.svgFileName || 'inline'}:${liveRef.current.svgContent.length}`
+            : targetMode === 'ai'
+            ? `ai:reopen:${reopenRequest?.seq ?? 0}`
+            : targetMode === 'script'
+            ? `script:${nextUserScriptKey}`
+            : 'icon_animator';
+        return { notice: notices.join(' ') || undefined, assetKey: computedAssetKey };
+      },
+
+      executeConfirmedAction: async (action: AgentAction): Promise<{ ok: boolean; notice?: string }> => {
+        if (action.type === 'update_script' || action.type === 'fix_script') {
+          const sp = action.payload?.script_path as string | undefined;
+          const insp = action.payload?.inspection as ScriptMetadata | undefined;
+          if (!sp) return { ok: false, notice: 'Missing verified script path.' };
+          const nextMeta: ScriptMetadata = {
+            ...(insp || { success: true }),
+            success: true,
+            script_path: sp,
+          };
+          setRenderError(null);
+          liveRef.current.renderError = null;
+          if (liveRef.current.creationMode === 'ai') {
+            setAiScriptMeta(nextMeta);
+            liveRef.current.aiScriptMeta = nextMeta;
+            await loadScriptPreview(nextMeta, 'ai');
+          } else {
+            setScriptMeta(nextMeta);
+            liveRef.current.scriptMeta = nextMeta;
+            await loadScriptPreview(nextMeta, 'script');
+          }
+          return { ok: true, notice: `Loaded ${nextMeta.filename || 'verified script'}.` };
+        }
+
+        if (action.type === 'start_render') {
+          const cur = liveRef.current;
+          if (cur.isRendering || cur.isGeneratingScript || cur.isReRenderingFromInspector) {
+            return { ok: false, notice: 'A render is already running. Wait or cancel it first.' };
+          }
+          if (cur.creationMode === 'svg') {
+            if (!cur.svgContent.trim()) {
+              return { ok: false, notice: 'No SVG loaded.' };
+            }
+            if (cur.svgChoreographyPlan && cur.activeSvgSource) {
+              setRenderError(null);
+              setIsReRenderingFromInspector(true);
+              try {
+                const res = await studioApi.recompile_svg_animation({
+                  svg_content: cur.activeSvgSource,
+                  choreography_plan: cur.svgChoreographyPlan,
+                  duration: cur.duration,
+                  width: cur.width,
+                  height: cur.height,
+                  fps: cur.fps,
+                });
+                if (!res.success || !res.script_path) {
+                  throw new Error(res.error || 'Failed to recompile SVG animation.');
+                }
+                if (res.metadata) {
+                  setSvgScriptMeta(res.metadata);
+                  liveRef.current.svgScriptMeta = res.metadata;
+                }
+                if (res.choreography_summary) setSvgChoreographySummary(res.choreography_summary);
+                setSvgChoreographyPlan(res.choreography_plan || cur.svgChoreographyPlan);
+                liveRef.current.svgChoreographyPlan = res.choreography_plan || cur.svgChoreographyPlan;
+                await executeRender(res.script_path, {
+                  preserveVideo: true,
+                  switchToVideoOnComplete: true,
+                });
+                return { ok: true, notice: 'Recompiled choreography & started final video render.' };
+              } catch (err: any) {
+                setIsReRenderingFromInspector(false);
+                const msg = err?.message || 'Recompile before render failed.';
+                setRenderError(msg);
+                return { ok: false, notice: msg };
+              }
+            }
+            await handleGenerateVideo();
+            return { ok: true, notice: 'Started SVG generation & render.' };
+          }
+
+          if (cur.creationMode === 'ai') {
+            if (cur.aiScriptMeta?.script_path) {
+              await executeRender(cur.aiScriptMeta.script_path);
+              return { ok: true, notice: 'Started rendering AI animation.' };
+            }
+            await handleGenerateVideo();
+            return { ok: true, notice: 'Started AI generation & render.' };
+          }
+
+          if (cur.creationMode === 'script') {
+            if (!cur.scriptMeta?.script_path) {
+              return { ok: false, notice: 'Upload or select a Python script first.' };
+            }
+            await executeRender(cur.scriptMeta.script_path);
+            return { ok: true, notice: 'Started rendering Python script.' };
+          }
+        }
+
+        return { ok: false, notice: 'Unsupported confirmation action.' };
+      },
+    };
+
+    registerUnifiedAdapter(adapter);
+    return () => registerUnifiedAdapter(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [registerUnifiedAdapter]);
 
   const outputFilename = completedOutput ? completedOutput.split(/[/\\]/).pop() || 'video.mp4' : '';
   const hasStageOrVideo = Boolean(
@@ -812,12 +1942,27 @@ export default function UnifiedStudio({
       : 'Render Script to Video';
 
   return (
-    <div className="flex flex-col lg:flex-row min-h-[calc(100vh-3.5rem)] w-full">
+    <div className="w-full">
+      <div className={creationMode === 'icon_animator' ? 'block' : 'hidden'}>
+        <IconAnimatorStudio
+          systemInfo={systemInfo}
+          isActive={creationMode === 'icon_animator'}
+          isAgentChatOpen={isAgentChatOpen}
+          onVideoSaved={onVideoSaved}
+        />
+      </div>
+      <div
+        className={
+          creationMode === 'icon_animator'
+            ? 'hidden'
+            : 'flex flex-col lg:flex-row lg:h-[calc(100vh-3.5rem)] lg:overflow-hidden w-full'
+        }
+      >
       {/* ── LEFT OPTIONS SIDEBAR ── */}
       {!isSidebarCollapsed && (
         <aside
           aria-label="Studio Options Sidebar"
-          className="w-full lg:w-[348px] xl:w-[380px] shrink-0 border-b lg:border-b-0 lg:border-r border-white/[0.08] bg-slate-950/65 backdrop-blur-2xl flex flex-col lg:sticky lg:top-14 lg:h-[calc(100vh-3.5rem)]"
+          className="w-full lg:w-[320px] xl:w-[372px] shrink-0 border-b lg:border-b-0 lg:border-r border-white/[0.08] bg-slate-950/65 backdrop-blur-2xl flex flex-col lg:h-full"
         >
           {/* Sidebar Header */}
           <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] px-4 py-3 shrink-0">
@@ -964,13 +2109,27 @@ export default function UnifiedStudio({
                               } colors`}
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => svgFileInputRef.current?.click()}
-                        className="shrink-0 rounded-lg border border-white/10 bg-white/[0.06] hover:bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-slate-200 transition"
-                      >
-                        Upload SVG
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => svgFileInputRef.current?.click()}
+                          className="rounded-lg border border-white/10 bg-white/[0.06] hover:bg-white/10 px-2 py-1 text-[11px] font-semibold text-slate-200 transition"
+                        >
+                          Upload SVG
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSvgPasteError(null);
+                            setShowSvgPasteModal(true);
+                          }}
+                          title="Paste raw SVG XML markup"
+                          className="inline-flex items-center gap-1 rounded-lg border border-indigo-400/30 bg-indigo-500/15 hover:bg-indigo-500/25 px-2 py-1 text-[11px] font-semibold text-indigo-200 transition"
+                        >
+                          <Code className="h-3 w-3" />
+                          <span>Paste SVG</span>
+                        </button>
+                      </div>
                     </div>
 
                     {/* Mini Vector Thumbnail + Sample Switcher */}
@@ -1009,7 +2168,18 @@ export default function UnifiedStudio({
                       <p className="mt-2 text-xs font-bold text-white">Drop or select `.svg` artwork</p>
                       <p className="text-[10px] text-slate-400 mt-0.5">Extracts layers &amp; strokes automatically</p>
                     </div>
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSvgPasteError(null);
+                          setShowSvgPasteModal(true);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-indigo-400/30 bg-indigo-500/15 hover:bg-indigo-500/25 px-2 py-1 text-[11px] font-semibold text-indigo-200 transition"
+                      >
+                        <Code className="h-3 w-3" />
+                        <span>Paste SVG</span>
+                      </button>
                       {SAMPLE_SVGS.map((sample, sIdx) => (
                         <button
                           key={sIdx}
@@ -1125,13 +2295,21 @@ export default function UnifiedStudio({
                           type="button"
                           onClick={async () => {
                             setIsLoadingScript(true);
+                            setRenderError(null);
                             const meta = await studioApi.inspect_script(s.path);
                             setScriptMeta(meta);
-                            if (meta.duration) setDuration(meta.duration);
-                            if (meta.width) setWidth(meta.width);
-                            if (meta.height) setHeight(meta.height);
-                            if (meta.fps) setFps(meta.fps);
-                            await loadScriptPreview(meta);
+                            setUserScriptSourceKey(`sample:${s.path}`);
+                            if (meta.success) {
+                              if (meta.duration) setDuration(meta.duration);
+                              if (meta.width) setWidth(meta.width);
+                              if (meta.height) setHeight(meta.height);
+                              if (meta.fps) setFps(meta.fps);
+                              if (meta.width && meta.height) syncRatioState(meta.width, meta.height);
+                              await loadScriptPreview(meta);
+                            } else {
+                              setScriptPreviewUrl(null);
+                              if (meta.error) setRenderError(meta.error);
+                            }
                             setIsLoadingScript(false);
                           }}
                           className={`rounded-lg border px-2 py-1 text-[11px] font-mono transition ${
@@ -1235,21 +2413,29 @@ export default function UnifiedStudio({
                 </div>
               </div>
 
-              {/* Format, FPS & Engine stacked neatly for sidebar width */}
-              <div className="grid grid-cols-2 gap-2">
+              {/* Format (MP4 / WebM / MOV / PNG Zip / GIF), Transparent Alpha, FPS & Engine */}
+              <div className="space-y-2.5">
                 <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-2.5 space-y-1.5">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Format</span>
-                  <div className="grid grid-cols-2 gap-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                    Export Format
+                  </span>
+                  <div className="grid grid-cols-5 gap-1">
                     {[
                       { id: 'mp4', name: 'MP4' },
                       { id: 'webm', name: 'WebM' },
+                      { id: 'mov', name: 'MOV' },
+                      { id: 'png', name: 'PNG Zip' },
+                      { id: 'gif', name: 'GIF' },
                     ].map((f) => (
                       <button
                         key={f.id}
                         type="button"
-                        onClick={() => setFormat(f.id)}
+                        onClick={() => {
+                          setFormat(f.id);
+                          if (f.id === 'mp4') setTransparentBg(false);
+                        }}
                         disabled={isGeneratingScript || isRendering}
-                        className={`py-1 rounded-lg text-[11px] font-semibold transition ${
+                        className={`py-1 rounded-lg text-[10px] font-semibold transition ${
                           format === f.id
                             ? 'bg-sky-500 text-slate-950 font-bold'
                             : 'bg-white/[0.04] text-slate-300 hover:text-white'
@@ -1259,6 +2445,22 @@ export default function UnifiedStudio({
                       </button>
                     ))}
                   </div>
+                  {(format === 'webm' || format === 'mov' || format === 'png' || format === 'gif') && (
+                    <label
+                      htmlFor="studio-transparent-alpha"
+                      className="flex items-center justify-between pt-1.5 border-t border-white/[0.06] text-[11px] text-slate-300 cursor-pointer"
+                    >
+                      <span>Transparent Alpha Background</span>
+                      <input
+                        id="studio-transparent-alpha"
+                        type="checkbox"
+                        checked={transparentBg}
+                        onChange={(e) => setTransparentBg(e.target.checked)}
+                        disabled={isGeneratingScript || isRendering}
+                        className="rounded border-white/20 bg-slate-900 text-sky-400 focus:ring-sky-500"
+                      />
+                    </label>
+                  )}
                 </div>
 
                 <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-2.5 space-y-1.5">
@@ -1281,6 +2483,75 @@ export default function UnifiedStudio({
                     ))}
                   </div>
                 </div>
+              </div>
+
+              {/* Background Audio Track Muxing */}
+              <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-2.5 space-y-2">
+                <input
+                  ref={audioInputRef}
+                  type="file"
+                  accept=".mp3,.wav,.aac,.m4a,.ogg,.flac,audio/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handleAudioUpload(f);
+                    e.target.value = '';
+                  }}
+                />
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    <Music className="h-3 w-3 text-sky-400" />
+                    <span>Background Audio</span>
+                  </span>
+                  {(format === 'png' || format === 'gif') && (
+                    <span className="text-[9px] text-amber-400">
+                      Skipped in {format.toUpperCase()}
+                    </span>
+                  )}
+                </div>
+                {audioTrack ? (
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-sky-400/30 bg-sky-500/10 px-2.5 py-1.5">
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-semibold text-white truncate">{audioTrack.filename}</p>
+                      {audioTrack.size_bytes ? (
+                        <p className="text-[9px] font-mono text-slate-400">
+                          {(audioTrack.size_bytes / (1024 * 1024)).toFixed(2)} MB muxed
+                        </p>
+                      ) : null}
+                    </div>
+                    <button
+                      type="button"
+                      title="Remove audio track"
+                      aria-label="Remove audio track"
+                      onClick={() => {
+                        setAudioTrack(null);
+                        liveRef.current.audioTrack = null;
+                      }}
+                      className="rounded p-1 text-slate-400 hover:bg-rose-500/20 hover:text-rose-300 transition shrink-0"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isUploadingAudio || isGeneratingScript || isRendering}
+                    onClick={() => audioInputRef.current?.click()}
+                    className="w-full flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-white/15 bg-white/[0.03] hover:border-sky-400/50 hover:bg-sky-500/10 py-1.5 text-[11px] font-semibold text-slate-300 hover:text-white transition disabled:opacity-60"
+                  >
+                    {isUploadingAudio ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400" />
+                        <span>Uploading Audio...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Music className="h-3.5 w-3.5 text-sky-400" />
+                        <span>Attach Music (.mp3 / .wav)</span>
+                      </>
+                    )}
+                  </button>
+                )}
               </div>
 
               <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-2.5 space-y-1.5">
@@ -1364,7 +2635,7 @@ export default function UnifiedStudio({
       )}
 
       {/* ── CENTER STAGE & CONTENT WORKSPACE ── */}
-      <section aria-label="Studio Stage Workspace" className="flex-1 min-w-0 p-4 sm:p-5 lg:p-6 space-y-5">
+      <section aria-label="Studio Stage Workspace" className="flex-1 min-w-0 p-4 sm:p-5 lg:p-6 space-y-5 lg:h-full lg:overflow-y-auto">
         {/* Top Stage Control Strip */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -1510,7 +2781,20 @@ export default function UnifiedStudio({
                 <span className="font-mono text-xs mt-0.5 block">{renderError}</span>
               </div>
             </div>
-            <div className="flex justify-end pt-2 border-t border-rose-500/20">
+            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-rose-500/20">
+              <button
+                type="button"
+                onClick={() =>
+                  requestAgentAssist(
+                    `Fix this error and make the animation render cleanly: ${renderError}`,
+                    true
+                  )
+                }
+                className="flex items-center gap-1.5 rounded-xl bg-sky-500/20 px-4 py-2 text-xs font-semibold text-sky-200 hover:bg-sky-500/30 transition border border-sky-400/35"
+              >
+                <Bot className="h-3.5 w-3.5" />
+                <span>Fix with AI Agent</span>
+              </button>
               <button
                 type="button"
                 onClick={handleResetLock}
@@ -1557,6 +2841,7 @@ export default function UnifiedStudio({
                 isExportingFinal={isRendering || isReRenderingFromInspector}
                 exportProgressPercent={renderProgress?.percent ?? null}
                 hasExportedVideo={Boolean(completedOutput)}
+                isExportingAe={isExportingAe}
                 onSelectLayer={(key) => {
                   setSelectedLayerKey(key || '__scene__');
                   setSelectionSource('canvas');
@@ -1564,6 +2849,7 @@ export default function UnifiedStudio({
                 onHoverLayer={setHoveredLayerKey}
                 onExportFinalMp4={() => svgChoreographyPlan && handleInspectorReRender(svgChoreographyPlan)}
                 onSwitchToVideo={() => completedOutput && setStageViewMode('video')}
+                onExportAeProject={handleExportAfterEffects}
               />
             ) : (
               completedOutput && (
@@ -1577,6 +2863,13 @@ export default function UnifiedStudio({
                           Download the archive below or open it anytime from My Videos.
                         </p>
                       </div>
+                    ) : completedOutput.toLowerCase().endsWith('.gif') ? (
+                      <img
+                        key={`${completedOutput}_${completedVideoId || ''}_${videoCacheKey}`}
+                        src={studioApi.getRenderedVideoUrl(completedOutput, false, videoCacheKey, completedVideoId)}
+                        alt={outputFilename}
+                        className="h-full w-full object-contain bg-slate-900"
+                      />
                     ) : (
                       <video
                         ref={videoRef}
@@ -1602,7 +2895,23 @@ export default function UnifiedStudio({
                       Saved as: <span className="text-slate-200">{outputFilename}</span>
                     </div>
 
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-3">
+                      {creationMode === 'svg' && (activeSvgSource || svgContent) && (
+                        <button
+                          type="button"
+                          onClick={handleExportAfterEffects}
+                          disabled={isExportingAe}
+                          className="flex items-center gap-2 rounded-xl border border-indigo-400/40 bg-indigo-500/15 px-4 py-2 text-xs font-bold text-indigo-200 hover:bg-indigo-500/25 transition disabled:opacity-50"
+                        >
+                          {isExportingAe ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <FileCode2 className="h-4 w-4 text-indigo-300" />
+                          )}
+                          <span>Export AE (.jsx)</span>
+                        </button>
+                      )}
+
                       {studioApi.hasPyWebView && (
                         <button
                           type="button"
@@ -1628,6 +2937,23 @@ export default function UnifiedStudio({
                   </div>
                 </>
               )
+            )}
+
+            {aeExportNotice && creationMode === 'svg' && (
+              <div className="rounded-xl border border-indigo-400/35 bg-indigo-500/10 px-4 py-2.5 text-xs text-indigo-200 flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2">
+                  <FileCode2 className="h-4 w-4 text-indigo-300 shrink-0" />
+                  <span>{aeExportNotice}</span>
+                </span>
+                <button
+                  type="button"
+                  aria-label="Dismiss After Effects notice"
+                  onClick={() => setAeExportNotice(null)}
+                  className="text-indigo-300 hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
             )}
 
             {creationMode === 'svg' && svgChoreographyPlan && originalChoreoPlan && (
@@ -1659,14 +2985,24 @@ export default function UnifiedStudio({
           <div className="glass-panel rounded-3xl p-6 sm:p-8 flex flex-col items-center justify-center min-h-[460px] text-center space-y-6 border border-white/10">
             {creationMode === 'svg' && svgContent ? (
               <>
-                <div className="w-full max-w-2xl aspect-video rounded-2xl bg-slate-950/90 border border-white/10 p-6 flex items-center justify-center relative overflow-hidden">
-                  <div
-                    className="w-full h-full flex items-center justify-center [&>svg]:max-h-full [&>svg]:max-w-full [&>svg]:w-auto [&>svg]:h-auto drop-shadow-[0_0_24px_rgba(56,189,248,0.25)]"
-                    dangerouslySetInnerHTML={{ __html: svgContent }}
-                  />
-                  <span className="absolute top-3 left-3 rounded-lg border border-white/10 bg-slate-900/90 px-2.5 py-1 text-[10px] font-mono text-sky-300">
-                    Vector Blueprint • {svgFileName || 'SVG Artwork'}
-                  </span>
+                <div className="w-full max-w-2xl space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                    <span className="inline-flex items-center gap-1.5 rounded-lg border border-sky-400/30 bg-sky-500/10 px-2.5 py-1 text-[10px] font-mono text-sky-300 max-w-full">
+                      <Layers className="h-3 w-3 shrink-0" />
+                      <span className="truncate">Vector Blueprint • {svgFileName || 'SVG Artwork'}</span>
+                    </span>
+                    {svgMetadata?.elements_count ? (
+                      <span className="text-[10px] font-mono text-slate-400">
+                        {svgMetadata.elements_count} shapes • {svgMetadata.palette?.length ?? 0} colors
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="w-full aspect-video rounded-2xl bg-slate-950/90 border border-white/10 p-5 sm:p-6 flex items-center justify-center relative overflow-hidden">
+                    <div
+                      className="w-full h-full flex items-center justify-center [&>svg]:max-h-full [&>svg]:max-w-full [&>svg]:w-auto [&>svg]:h-auto drop-shadow-[0_0_24px_rgba(56,189,248,0.25)]"
+                      dangerouslySetInnerHTML={{ __html: svgContent }}
+                    />
+                  </div>
                 </div>
 
                 {svgMetadata?.palette && svgMetadata.palette.length > 0 && (
@@ -1683,33 +3019,179 @@ export default function UnifiedStudio({
                   </div>
                 )}
 
-                <div className="space-y-2 max-w-md">
+                <div className="space-y-3 max-w-md">
                   <p className="text-xs text-slate-400">
                     Adjust SVG source, motion concept, duration, or resolution on the left, then launch the 60 FPS Live Interactive Stage.
                   </p>
-                  <button
-                    type="button"
-                    onClick={handleGenerateVideo}
-                    disabled={isGeneratingScript || isRendering}
-                    className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-sky-400 to-indigo-400 px-6 py-3 text-xs font-extrabold text-slate-950 shadow-lg shadow-sky-500/25 hover:brightness-110 transition disabled:opacity-60"
-                  >
-                    <Sparkles className="h-4 w-4" />
-                    <span>{primaryActionLabel}</span>
-                  </button>
+                  <div className="flex flex-wrap items-center justify-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={handleGenerateVideo}
+                      disabled={isGeneratingScript || isRendering}
+                      className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-sky-400 to-indigo-400 px-6 py-3 text-xs font-extrabold text-slate-950 shadow-lg shadow-sky-500/25 hover:brightness-110 transition disabled:opacity-60"
+                    >
+                      <Sparkles className="h-4 w-4" />
+                      <span>{primaryActionLabel}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleExportAfterEffects}
+                      disabled={isExportingAe || isGeneratingScript || isRendering}
+                      title="Export native After Effects ExtendScript (.jsx) directly from this SVG"
+                      className="inline-flex items-center gap-1.5 rounded-2xl border border-indigo-400/40 bg-indigo-500/15 px-4 py-3 text-xs font-bold text-indigo-200 hover:bg-indigo-500/25 transition disabled:opacity-60"
+                    >
+                      {isExportingAe ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <FileCode2 className="h-4 w-4 text-indigo-300" />
+                      )}
+                      <span>Export AE (.jsx)</span>
+                    </button>
+                  </div>
+                  {aeExportNotice && (
+                    <p className="text-[11px] text-indigo-200 bg-indigo-500/10 border border-indigo-400/30 rounded-xl px-3 py-2">
+                      {aeExportNotice}
+                    </p>
+                  )}
                 </div>
               </>
             ) : creationMode === 'script' ? (
               <>
-                {scriptPreviewUrl ? (
-                  <div className="w-full max-w-2xl aspect-video rounded-2xl bg-black border border-white/10 overflow-hidden relative shadow-xl">
-                    <img
-                      src={scriptPreviewUrl}
-                      alt="Script preview frame"
-                      className="w-full h-full object-contain"
-                    />
-                    <span className="absolute top-3 left-3 rounded-lg bg-black/75 border border-white/10 px-2.5 py-1 text-[10px] font-mono text-emerald-300">
-                      Script Preview • {scriptMeta?.filename}
-                    </span>
+                {scriptMeta?.success ? (
+                  <div className="w-full max-w-2xl space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-mono text-emerald-300">
+                        <FileCode2 className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">{scriptMeta.filename}</span>
+                      </span>
+                      <div className="flex rounded-xl bg-slate-900/90 p-0.5 border border-white/10 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => setScriptStageTab('preview')}
+                          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 font-semibold transition ${
+                            scriptStageTab === 'preview'
+                              ? 'bg-sky-500 text-slate-950 font-bold'
+                              : 'text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                          <span>Frame Scrubber</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setScriptStageTab('code')}
+                          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 font-semibold transition ${
+                            scriptStageTab === 'code'
+                              ? 'bg-sky-500 text-slate-950 font-bold'
+                              : 'text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          <Code className="h-3.5 w-3.5" />
+                          <span>Code Editor{isCodeDirty ? ' •' : ''}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {scriptStageTab === 'preview' ? (
+                      <div className="space-y-3">
+                        <div className="w-full aspect-video rounded-2xl bg-black border border-white/10 overflow-hidden relative shadow-xl flex items-center justify-center">
+                          {scriptPreviewUrl ? (
+                            <img
+                              src={scriptPreviewUrl}
+                              alt="Script preview frame"
+                              className="w-full h-full object-contain"
+                            />
+                          ) : (
+                            <Loader2 className="h-7 w-7 animate-spin text-sky-400" />
+                          )}
+                          <span className="absolute top-2.5 right-2.5 rounded-lg bg-black/80 border border-white/10 px-2 py-0.5 text-[10px] font-mono text-sky-300 flex items-center gap-1.5">
+                            {isScrubbingFrame && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
+                            <span>t = {scrubTime.toFixed(2)}s</span>
+                          </span>
+                        </div>
+
+                        <div className="rounded-xl border border-white/[0.08] bg-slate-900/70 p-3 space-y-2 text-left">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-semibold text-slate-300 flex items-center gap-1.5">
+                              <Play className="h-3 w-3 text-sky-400 fill-current" />
+                              <span>Live Timeline Frame Scrubber</span>
+                            </span>
+                            <span className="font-mono text-sky-300">
+                              {scrubTime.toFixed(2)}s / {(scriptMeta.duration || duration).toFixed(1)}s
+                            </span>
+                          </div>
+                          <input
+                            aria-label="Timeline frame scrubber"
+                            type="range"
+                            min={0}
+                            max={Math.max(0.1, scriptMeta.duration || duration)}
+                            step={0.1}
+                            value={Math.min(scrubTime, Math.max(0.1, scriptMeta.duration || duration))}
+                            onChange={(e) =>
+                              triggerFrameScrub(scriptMeta, 'script', parseFloat(e.target.value) || 0)
+                            }
+                            className="w-full h-1.5 bg-slate-950 rounded-lg appearance-none cursor-pointer accent-sky-400"
+                          />
+                          <div className="flex flex-wrap gap-1.5">
+                            {[0, 0.25, 0.5, 0.75, 1].map((pct) => {
+                              const targetT = Math.round(pct * (scriptMeta.duration || duration) * 20) / 20;
+                              return (
+                                <button
+                                  key={pct}
+                                  type="button"
+                                  onClick={() => triggerFrameScrub(scriptMeta, 'script', targetT)}
+                                  className="rounded-md border border-white/10 bg-white/[0.04] hover:bg-sky-500/20 px-2 py-0.5 text-[10px] font-mono text-slate-300 hover:text-white transition"
+                                >
+                                  {Math.round(pct * 100)}% ({targetT.toFixed(1)}s)
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="rounded-2xl border border-white/10 bg-slate-950/90 p-3 space-y-2.5 text-left">
+                        <textarea
+                          aria-label="Python animation code editor"
+                          rows={13}
+                          spellCheck={false}
+                          value={codeEditorText}
+                          onChange={(e) => {
+                            setCodeEditorText(e.target.value);
+                            setIsCodeDirty(true);
+                            setCodeEditorStatus(null);
+                          }}
+                          className="w-full rounded-xl border border-white/10 bg-black/60 p-3 text-xs font-mono text-sky-100 focus:border-sky-400 focus:outline-none leading-relaxed resize-y"
+                        />
+                        {codeEditorStatus && (
+                          <p
+                            className={`text-[11px] font-mono ${
+                              codeEditorStatus.ok ? 'text-emerald-300' : 'text-rose-300'
+                            }`}
+                          >
+                            {codeEditorStatus.msg}
+                          </p>
+                        )}
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] text-slate-400">
+                            Edit `render(t)` then click Save &amp; Inspect to update preview.
+                          </span>
+                          <button
+                            type="button"
+                            disabled={isSavingCode}
+                            onClick={handleSaveEditedCode}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-400 to-indigo-400 px-3.5 py-1.5 text-xs font-extrabold text-slate-950 hover:brightness-110 transition disabled:opacity-60"
+                          >
+                            {isSavingCode ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Save className="h-3.5 w-3.5" />
+                            )}
+                            <span>Save &amp; Inspect</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-sky-500/10 border border-sky-500/25 text-sky-400">
@@ -1745,32 +3227,234 @@ export default function UnifiedStudio({
               </>
             ) : (
               <>
-                <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-tr from-sky-500/20 to-indigo-500/20 border border-sky-400/30 text-sky-300 shadow-lg shadow-sky-500/10">
-                  <Wand2 className="h-7 w-7" />
+                {aiScriptMeta?.success ? (
+                  <div className="w-full max-w-2xl space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-200">
+                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                        <span>Verified script ready ({aiScriptMeta.filename || 'agent_scene.py'})</span>
+                      </span>
+                      <div className="flex rounded-xl bg-slate-900/90 p-0.5 border border-white/10 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => setScriptStageTab('preview')}
+                          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 font-semibold transition ${
+                            scriptStageTab === 'preview'
+                              ? 'bg-sky-500 text-slate-950 font-bold'
+                              : 'text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                          <span>Frame Scrubber</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setScriptStageTab('code')}
+                          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 font-semibold transition ${
+                            scriptStageTab === 'code'
+                              ? 'bg-sky-500 text-slate-950 font-bold'
+                              : 'text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          <Code className="h-3.5 w-3.5" />
+                          <span>Code Editor{isCodeDirty ? ' •' : ''}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {scriptStageTab === 'preview' ? (
+                      <div className="space-y-2.5">
+                        <div className="w-full aspect-video rounded-2xl bg-black border border-white/10 overflow-hidden relative shadow-xl flex items-center justify-center">
+                          {aiPreviewUrl ? (
+                            <img
+                              src={aiPreviewUrl}
+                              alt="AI script preview frame"
+                              className="w-full h-full object-contain"
+                            />
+                          ) : (
+                            <Loader2 className="h-7 w-7 animate-spin text-sky-400" />
+                          )}
+                          <span className="absolute top-2.5 right-2.5 rounded-lg bg-black/80 border border-white/10 px-2 py-0.5 text-[10px] font-mono text-sky-300 flex items-center gap-1.5">
+                            {isScrubbingFrame && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
+                            <span>t = {scrubTime.toFixed(2)}s</span>
+                          </span>
+                        </div>
+                        <div className="rounded-xl border border-white/[0.08] bg-slate-900/70 p-2.5 space-y-1.5 text-left">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-semibold text-slate-300">AI Script Frame Scrubber</span>
+                            <span className="font-mono text-sky-300">
+                              {scrubTime.toFixed(2)}s / {(aiScriptMeta.duration || duration).toFixed(1)}s
+                            </span>
+                          </div>
+                          <input
+                            aria-label="AI timeline frame scrubber"
+                            type="range"
+                            min={0}
+                            max={Math.max(0.1, aiScriptMeta.duration || duration)}
+                            step={0.1}
+                            value={Math.min(scrubTime, Math.max(0.1, aiScriptMeta.duration || duration))}
+                            onChange={(e) =>
+                              triggerFrameScrub(aiScriptMeta, 'ai', parseFloat(e.target.value) || 0)
+                            }
+                            className="w-full h-1.5 bg-slate-950 rounded-lg appearance-none cursor-pointer accent-sky-400"
+                          />
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="rounded-2xl border border-white/10 bg-slate-950/90 p-3 space-y-2.5 text-left">
+                        <textarea
+                          aria-label="AI Python animation code editor"
+                          rows={12}
+                          spellCheck={false}
+                          value={codeEditorText}
+                          onChange={(e) => {
+                            setCodeEditorText(e.target.value);
+                            setIsCodeDirty(true);
+                            setCodeEditorStatus(null);
+                          }}
+                          className="w-full rounded-xl border border-white/10 bg-black/60 p-3 text-xs font-mono text-sky-100 focus:border-sky-400 focus:outline-none leading-relaxed resize-y"
+                        />
+                        {codeEditorStatus && (
+                          <p
+                            className={`text-[11px] font-mono ${
+                              codeEditorStatus.ok ? 'text-emerald-300' : 'text-rose-300'
+                            }`}
+                          >
+                            {codeEditorStatus.msg}
+                          </p>
+                        )}
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            disabled={isSavingCode}
+                            onClick={handleSaveEditedCode}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-400 to-indigo-400 px-3.5 py-1.5 text-xs font-extrabold text-slate-950 hover:brightness-110 transition disabled:opacity-60"
+                          >
+                            {isSavingCode ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Save className="h-3.5 w-3.5" />
+                            )}
+                            <span>Save &amp; Inspect</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-tr from-sky-500/20 to-indigo-500/20 border border-sky-400/30 text-sky-300 shadow-lg shadow-sky-500/10">
+                      <Wand2 className="h-7 w-7" />
+                    </div>
+                    <div className="space-y-2 max-w-lg">
+                      <h3 className="text-lg font-extrabold text-white">AI Vector Motion Canvas</h3>
+                      <p className="text-xs text-slate-400 leading-relaxed">
+                        Current prompt queued for <span className="font-mono text-sky-300">{width}×{height}</span> ({duration}s @ {fps} FPS):
+                      </p>
+                      <p className="rounded-2xl border border-white/[0.08] bg-slate-950/70 px-4 py-3 text-xs text-slate-200 italic">
+                        &ldquo;{prompt.trim() || 'Enter a prompt in the left sidebar...'}&rdquo;
+                      </p>
+                    </div>
+                  </>
+                )}
+                <div className="flex flex-wrap items-center justify-center gap-2.5">
+                  {aiScriptMeta?.success && aiScriptMeta.script_path && (
+                    <button
+                      type="button"
+                      onClick={() => executeRender(aiScriptMeta.script_path!)}
+                      disabled={isGeneratingScript || isRendering}
+                      className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-400 px-6 py-3 text-xs font-extrabold text-slate-950 shadow-xl shadow-emerald-500/20 hover:brightness-110 transition disabled:opacity-60"
+                    >
+                      <Film className="h-4 w-4" />
+                      <span>Render Copilot Script</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleGenerateVideo}
+                    disabled={isGeneratingScript || isRendering}
+                    className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-sky-400 via-indigo-400 to-sky-400 px-7 py-3 text-xs font-extrabold text-slate-950 shadow-xl shadow-sky-500/25 hover:brightness-110 transition disabled:opacity-60"
+                  >
+                    <Sparkles className="h-4 w-4" />
+                    <span>{primaryActionLabel}</span>
+                  </button>
                 </div>
-                <div className="space-y-2 max-w-lg">
-                  <h3 className="text-lg font-extrabold text-white">AI Vector Motion Canvas</h3>
-                  <p className="text-xs text-slate-400 leading-relaxed">
-                    Current prompt queued for <span className="font-mono text-sky-300">{width}×{height}</span> ({duration}s @ {fps} FPS):
-                  </p>
-                  <p className="rounded-2xl border border-white/[0.08] bg-slate-950/70 px-4 py-3 text-xs text-slate-200 italic">
-                    &ldquo;{prompt.trim() || 'Enter a prompt in the left sidebar...'}&rdquo;
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleGenerateVideo}
-                  disabled={isGeneratingScript || isRendering}
-                  className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-sky-400 via-indigo-400 to-sky-400 px-7 py-3 text-xs font-extrabold text-slate-950 shadow-xl shadow-sky-500/25 hover:brightness-110 transition disabled:opacity-60"
-                >
-                  <Sparkles className="h-4 w-4" />
-                  <span>{primaryActionLabel}</span>
-                </button>
               </>
             )}
           </div>
         )}
       </section>
+      </div>
+
+      {/* SVG Motion Paste Modal */}
+      {showSvgPasteModal && (
+        <div className="fixed inset-0 bg-black/75 backdrop-blur-md flex items-center justify-center p-4 z-50">
+          <div className="bg-slate-950/95 rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-white/15 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-extrabold text-white">Paste Raw SVG Code</h3>
+              <button
+                type="button"
+                aria-label="Close SVG paste modal"
+                onClick={() => setShowSvgPasteModal(false)}
+                className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-white/10"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div>
+              <label htmlFor="svg-motion-paste-name" className="block text-[11px] font-semibold text-slate-300 mb-1">
+                Scene / File Name (Optional)
+              </label>
+              <input
+                id="svg-motion-paste-name"
+                type="text"
+                value={svgPasteName}
+                onChange={(e) => setSvgPasteName(e.target.value)}
+                placeholder="e.g. SaaS Cloud Diagram"
+                className="w-full px-3 py-2 text-xs bg-slate-900 border border-white/10 rounded-xl text-white placeholder-slate-500 focus:border-sky-400 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="svg-motion-paste-code" className="block text-[11px] font-semibold text-slate-300 mb-1">
+                SVG Markup (&lt;svg&gt;...&lt;/svg&gt;)
+              </label>
+              <textarea
+                id="svg-motion-paste-code"
+                rows={7}
+                value={svgPasteCode}
+                onChange={(e) => {
+                  setSvgPasteCode(e.target.value);
+                  if (svgPasteError) setSvgPasteError(null);
+                }}
+                placeholder='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600">...</svg>'
+                className="w-full p-3 text-xs font-mono bg-slate-900 border border-white/10 rounded-xl text-slate-100 placeholder-slate-500 focus:border-sky-400 focus:outline-none"
+              />
+              {svgPasteError && (
+                <p className="mt-1.5 text-[11px] text-rose-300">{svgPasteError}</p>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowSvgPasteModal(false)}
+                className="px-4 py-2 text-xs font-semibold text-slate-300 hover:bg-white/10 rounded-xl transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handlePasteSvgSubmit}
+                className="px-4 py-2 text-xs font-bold text-slate-950 bg-gradient-to-r from-sky-400 to-indigo-400 hover:brightness-110 rounded-xl transition"
+              >
+                Load Into Stage
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

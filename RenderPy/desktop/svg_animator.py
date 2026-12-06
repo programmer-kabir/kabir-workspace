@@ -1267,17 +1267,22 @@ def _serialize_plan_for_ui(
     }
 
 
+_HEX_COLOR_RE = re.compile(r"^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
+
+
 def _hex_to_rgb01(hex_str: Optional[str], fallback: Tuple[float, float, float]) -> Tuple[float, float, float]:
-    """Convert hex color string to (r, g, b) floats in [0, 1]."""
+    """Convert hex color string to (r, g, b) floats in [0, 1], returning fallback if malformed."""
     if isinstance(hex_str, (list, tuple)) and len(hex_str) >= 3:
         return (
             max(0.0, min(1.0, float(hex_str[0]))),
             max(0.0, min(1.0, float(hex_str[1]))),
             max(0.0, min(1.0, float(hex_str[2]))),
         )
-    if isinstance(hex_str, str) and hex_str.strip().startswith("#"):
-        rgba = parse_color(hex_str.strip())
-        return (rgba[0], rgba[1], rgba[2])
+    if isinstance(hex_str, str):
+        clean = hex_str.strip()
+        if _HEX_COLOR_RE.match(clean):
+            rgba = parse_color(clean)
+            return (rgba[0], rgba[1], rgba[2])
     return fallback
 
 
@@ -3462,6 +3467,10 @@ def _apply_card_wave_order(plan: Dict[str, Any], wave_order: Optional[str]) -> N
         for cg in card_groups:
             cg["hover_lift"] = 0.0
         return
+    # Restore default lift when re-enabling wave from 'off'
+    for cg in card_groups:
+        if abs(float(cg.get("hover_lift", 0.0))) < 1e-6:
+            cg["hover_lift"] = -0.024
     if order == "simultaneous":
         for cg in card_groups:
             cg["hover_idx"] = 0
@@ -5046,26 +5055,16 @@ def generate_svg_animation(
     }
 
 
-def recompile_svg_animation(
-    svg_content: str,
-    choreography_plan: Dict[str, Any],
-    duration: float = 5.0,
-    width: int = 1920,
-    height: int = 1080,
-    fps: int = 30,
+def resolve_internal_choreography_plan(
+    parse_res: Dict[str, Any],
+    choreography_plan: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Recompile a PyCairo script from edited Layer/Animation Inspector parameters without calling an LLM."""
-    if not isinstance(choreography_plan, dict):
-        return {"success": False, "error": "choreography_plan must be an object."}
-
-    parse_res = parse_svg_document(svg_content)
-    if not parse_res.get("success"):
-        return parse_res
-    if parse_res.get("elements_count", 0) == 0:
-        return {"success": False, "error": "No drawable vector elements found in SVG."}
-
+    """Build internal ChoreographyPlan merged with any clamped UI inspector edits."""
     import copy
     plan = copy.deepcopy(_build_default_choreography(parse_res))
+    if not isinstance(choreography_plan, dict):
+        return plan
+
     if choreography_plan.get("scene_summary"):
         plan["scene_summary"] = str(choreography_plan["scene_summary"])[:180]
     plan["exit_fade"] = bool(choreography_plan.get("exit_fade", True))
@@ -5172,6 +5171,29 @@ def recompile_svg_animation(
                             "speed": round(_fclamp(fl.get("speed", 2.0), 0.3, 4.0, 2.0), 2),
                         })
 
+    return plan
+
+
+def recompile_svg_animation(
+    svg_content: str,
+    choreography_plan: Dict[str, Any],
+    duration: float = 5.0,
+    width: int = 1920,
+    height: int = 1080,
+    fps: int = 30,
+) -> Dict[str, Any]:
+    """Recompile a PyCairo script from edited Layer/Animation Inspector parameters without calling an LLM."""
+    if not isinstance(choreography_plan, dict):
+        return {"success": False, "error": "choreography_plan must be an object."}
+
+    parse_res = parse_svg_document(svg_content)
+    if not parse_res.get("success"):
+        return parse_res
+    if parse_res.get("elements_count", 0) == 0:
+        return {"success": False, "error": "No drawable vector elements found in SVG."}
+
+    plan = resolve_internal_choreography_plan(parse_res, choreography_plan)
+
     return _finalize_choreography_response(
         parse_res=parse_res,
         plan=plan,
@@ -5184,3 +5206,185 @@ def recompile_svg_animation(
         fps=fps,
         qa_report=None,
     )
+
+
+def _strict_bool(val: Any, default: bool) -> bool:
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, str):
+        low = val.strip().lower()
+        if low in ("true", "1", "yes", "on"):
+            return True
+        if low in ("false", "0", "no", "off"):
+            return False
+    if isinstance(val, (int, float)):
+        return bool(val)
+    return default
+
+
+def _normalize_hex_str(val: Any, fallback: str) -> str:
+    if isinstance(val, str):
+        clean = val.strip()
+        if re.match(r"^#[0-9a-fA-F]{6}$", clean):
+            return clean.lower()
+        if re.match(r"^#[0-9a-fA-F]{3}$", clean):
+            return ("#" + "".join(c * 2 for c in clean[1:])).lower()
+    return fallback
+
+
+def validate_and_clamp_ui_choreo_patch(
+    current_plan: Dict[str, Any],
+    patch: Dict[str, Any],
+) -> Dict[str, Any]:
+    """
+    Deep-merge a partial UI ChoreographyPlan patch (e.g. from AI Agent Copilot)
+    into the current UI plan with strict bounds clamping, color validation,
+    and preservation of omitted sibling keys.
+    """
+    import copy
+
+    merged = copy.deepcopy(current_plan if isinstance(current_plan, dict) else {})
+    if not isinstance(patch, dict):
+        return merged
+
+    if isinstance(patch.get("scene_summary"), str) and patch["scene_summary"].strip():
+        merged["scene_summary"] = patch["scene_summary"].strip()[:180]
+
+    if "exit_fade" in patch:
+        merged["exit_fade"] = _strict_bool(patch["exit_fade"], bool(merged.get("exit_fade", True)))
+
+    # Deep-merge background hexes with safe fallback
+    cur_bg = merged.get("background") if isinstance(merged.get("background"), dict) else {}
+    top_hex = _normalize_hex_str(cur_bg.get("top_hex"), "#e8f0fe")
+    bot_hex = _normalize_hex_str(cur_bg.get("bottom_hex"), "#d2e3fc")
+    bg_patch = patch.get("background")
+    if isinstance(bg_patch, dict):
+        if "top_hex" in bg_patch:
+            top_hex = _normalize_hex_str(bg_patch["top_hex"], top_hex)
+        if "bottom_hex" in bg_patch:
+            bot_hex = _normalize_hex_str(bg_patch["bottom_hex"], bot_hex)
+    merged["background"] = {"top_hex": top_hex, "bottom_hex": bot_hex}
+
+    # Deep-merge camera_motion so pan_x/pan_y aren't wiped when zooming
+    cur_cam = merged.get("camera_motion") if isinstance(merged.get("camera_motion"), dict) else {}
+    cam_patch = patch.get("camera_motion") if isinstance(patch.get("camera_motion"), dict) else {}
+    merged["camera_motion"] = {
+        "zoom_amp": round(_fclamp(cam_patch.get("zoom_amp", cur_cam.get("zoom_amp", 0.0)), 0.0, 0.12, float(cur_cam.get("zoom_amp", 0.0))), 4),
+        "pan_x": round(_fclamp(cam_patch.get("pan_x", cur_cam.get("pan_x", 0.0)), -0.06, 0.06, float(cur_cam.get("pan_x", 0.0))), 4),
+        "pan_y": round(_fclamp(cam_patch.get("pan_y", cur_cam.get("pan_y", 0.0)), -0.06, 0.06, float(cur_cam.get("pan_y", 0.0))), 4),
+    }
+
+    groups = merged.get("groups") if isinstance(merged.get("groups"), list) else []
+    by_name = {g.get("name"): g for g in groups if isinstance(g, dict) and g.get("name")}
+
+    raw_group_patches = patch.get("groups")
+    if isinstance(raw_group_patches, list):
+        for pg in raw_group_patches:
+            if not isinstance(pg, dict):
+                continue
+            grp = by_name.get(str(pg.get("name") or ""))
+            if not grp:
+                continue
+            role = grp.get("role", "")
+
+            if "visible" in pg:
+                grp["visible"] = _strict_bool(pg["visible"], bool(grp.get("visible", True)))
+            if "grounded" in pg and role not in ("chassis", "shadow_base"):
+                grp["grounded"] = _strict_bool(pg["grounded"], bool(grp.get("grounded", False)))
+            if "shadow" in pg:
+                grp["shadow"] = _strict_bool(pg["shadow"], bool(grp.get("shadow", False))) and not grp.get("grounded", False)
+            if "halo_ripple" in pg and role in ("emblem", "hero", "floating_badge"):
+                grp["halo_ripple"] = _strict_bool(pg["halo_ripple"], bool(grp.get("halo_ripple", False)))
+
+            ent_delay = round(_fclamp(pg.get("enter_delay", grp.get("enter_delay", 0.0)), 0.0, 0.72, float(grp.get("enter_delay", 0.0))), 3)
+            ent_dur = round(_fclamp(pg.get("enter_dur", grp.get("enter_dur", 0.12)), 0.05, 0.40, float(grp.get("enter_dur", 0.12))), 3)
+            if ent_delay + ent_dur > 0.86:
+                ent_dur = max(0.05, round(0.86 - ent_delay, 3))
+            if ent_delay + ent_dur > 0.86:
+                ent_delay = max(0.0, round(0.86 - ent_dur, 3))
+            grp["enter_delay"] = ent_delay
+            grp["enter_dur"] = ent_dur
+
+            if "enter_from" in pg:
+                ef = str(pg.get("enter_from", "")).strip().lower()
+                if ef in ("none", "zoom", "left", "right", "top", "bottom"):
+                    grp["enter_from"] = ef
+
+            if grp.get("grounded", False):
+                grp["shadow"] = False
+                grp["levitate_y"] = 0.0
+                grp["sway_x"] = 0.0
+                grp["tilt_rot"] = 0.0
+                grp["spin_cycles"] = 0.0
+                grp["breath"] = 0.0
+                grp["bob_y"] = round(_fclamp(pg.get("bob_y", grp.get("bob_y", 0.0)), -0.002, 0.002, 0.0), 4)
+            else:
+                grp["bob_y"] = round(_fclamp(pg.get("bob_y", grp.get("bob_y", 0.0)), -0.05, 0.05, float(grp.get("bob_y", 0.0))), 4)
+                grp["levitate_y"] = round(_fclamp(pg.get("levitate_y", grp.get("levitate_y", 0.0)), -0.06, 0.06, float(grp.get("levitate_y", 0.0))), 4)
+                grp["tilt_rot"] = round(_fclamp(pg.get("tilt_rot", grp.get("tilt_rot", 0.0)), -0.25, 0.25, float(grp.get("tilt_rot", 0.0))), 4)
+                grp["sway_x"] = round(_fclamp(pg.get("sway_x", grp.get("sway_x", 0.0)), -0.08, 0.08, float(grp.get("sway_x", 0.0))), 4)
+                grp["breath"] = round(_fclamp(pg.get("breath", grp.get("breath", 0.0)), 0.0, 0.10, float(grp.get("breath", 0.0))), 4)
+                sc_val = _fclamp(pg.get("spin_cycles", grp.get("spin_cycles", 0.0)), -3.0, 3.0, float(grp.get("spin_cycles", 0.0)))
+                grp["spin_cycles"] = float(round(sc_val)) if abs(sc_val) >= 0.4 else 0.0
+
+            grp["hover_lift"] = round(_fclamp(pg.get("hover_lift", grp.get("hover_lift", 0.0)), -0.06, 0.06, float(grp.get("hover_lift", 0.0))), 4)
+            grp["phase"] = round(_fclamp(pg.get("phase", grp.get("phase", 0.0)), -6.28, 6.28, float(grp.get("phase", 0.0))), 3)
+
+            # Deep-merge gestures WITHOUT dropping omitted existing sibling keys
+            pg_gests = pg.get("gestures")
+            existing_gests = grp.get("gestures")
+            if isinstance(pg_gests, dict) and isinstance(existing_gests, dict):
+                allowed_kinds = (
+                    "none", "wiggle", "pulse", "twinkle", "rise_loop", "clipped_rise",
+                    "peek_y", "clip_fill", "wave_reveal", "shimmer_bar", "stroke_draw",
+                    "burst_ring", "spin", "pop_dot",
+                )
+                for k_str, existing_gs in existing_gests.items():
+                    edited_gs = pg_gests.get(k_str)
+                    if not isinstance(edited_gs, dict) or not isinstance(existing_gs, dict):
+                        continue
+                    kind = str(edited_gs.get("kind", existing_gs.get("kind", "wiggle"))).strip().lower()
+                    if kind in allowed_kinds:
+                        existing_gs["kind"] = kind
+                    existing_gs["freq"] = round(_fclamp(edited_gs.get("freq", existing_gs.get("freq", 1.5)), 0.3, 4.0, float(existing_gs.get("freq", 1.5))), 3)
+                    existing_gs["amp"] = round(_fclamp(edited_gs.get("amp", existing_gs.get("amp", 0.04)), 0.0, 0.16, float(existing_gs.get("amp", 0.04))), 4)
+                    if "start_u" in edited_gs:
+                        existing_gs["start_u"] = round(_fclamp(edited_gs.get("start_u"), 0.04, 0.65, float(existing_gs.get("start_u", 0.14))), 3)
+                    if "end_u" in edited_gs:
+                        existing_gs["end_u"] = round(_fclamp(edited_gs.get("end_u"), 0.35, 0.88, float(existing_gs.get("end_u", 0.84))), 3)
+
+    if "card_wave_order" in patch:
+        order = str(patch.get("card_wave_order") or "").strip().lower()
+        if order in ("off", "left_to_right", "right_to_left", "center_out", "simultaneous"):
+            merged["card_wave_order"] = order
+            card_groups = [g for g in groups if g.get("role") == "card"]
+            if order == "off":
+                for cg in card_groups:
+                    cg["hover_lift"] = 0.0
+            else:
+                for cg in card_groups:
+                    if abs(float(cg.get("hover_lift", 0.0))) < 1e-6:
+                        cg["hover_lift"] = -0.024
+                if order == "simultaneous":
+                    for cg in card_groups:
+                        cg["hover_idx"] = 0
+
+    if "flow_links" in patch and isinstance(patch["flow_links"], list):
+        clean_links: List[Dict[str, Any]] = []
+        for fl in patch["flow_links"][:6]:
+            if not isinstance(fl, dict):
+                continue
+            src = str(fl.get("from") or "")
+            dst = str(fl.get("to") or "")
+            if src in by_name and dst in by_name and src != dst:
+                dst_role = by_name[dst].get("role")
+                if dst_role in ("floating_badge", "emblem", "control_row", "card"):
+                    clean_links.append({
+                        "from": src,
+                        "to": dst,
+                        "color_hex": _normalize_hex_str(fl.get("color_hex"), "#38bdf8"),
+                        "speed": round(_fclamp(fl.get("speed", 2.0), 0.3, 4.0, 2.0), 2),
+                    })
+        merged["flow_links"] = clean_links
+
+    return merged

@@ -241,6 +241,48 @@ class AuthDB:
                     );
                     CREATE INDEX IF NOT EXISTS idx_render_jobs_user_created
                         ON render_jobs(user_id, created_at DESC);
+
+                    CREATE TABLE IF NOT EXISTS agent_messages (
+                        id TEXT PRIMARY KEY,
+                        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                        thread_id TEXT NOT NULL,
+                        role TEXT NOT NULL,
+                        content TEXT NOT NULL,
+                        steps_json TEXT,
+                        actions_json TEXT,
+                        created_at TEXT NOT NULL
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_agent_messages_user_thread
+                        ON agent_messages(user_id, thread_id, created_at ASC);
+
+                    CREATE TABLE IF NOT EXISTS user_workspace_state (
+                        user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                        state_json TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    );
+
+                    CREATE TABLE IF NOT EXISTS user_icons (
+                        id TEXT PRIMARY KEY,
+                        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                        name TEXT NOT NULL,
+                        niche TEXT NOT NULL DEFAULT '',
+                        svg_content TEXT NOT NULL,
+                        primary_color TEXT NOT NULL DEFAULT '#0F766E',
+                        secondary_color TEXT NOT NULL DEFAULT '#FFFFFF',
+                        bg_mode TEXT NOT NULL DEFAULT 'white',
+                        preset TEXT NOT NULL DEFAULT 'stagger-pop',
+                        speed REAL NOT NULL DEFAULT 1.0,
+                        resolution TEXT NOT NULL DEFAULT '1080p',
+                        ai_concept TEXT NOT NULL DEFAULT '',
+                        ai_custom_css TEXT NOT NULL DEFAULT '',
+                        seo_title TEXT NOT NULL DEFAULT '',
+                        seo_keywords TEXT NOT NULL DEFAULT '',
+                        source TEXT NOT NULL DEFAULT 'upload',
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_user_icons_user_updated
+                        ON user_icons(user_id, updated_at DESC);
                     """
                 )
                 conn.commit()
@@ -436,7 +478,7 @@ class AuthDB:
     ) -> Dict[str, Any]:
         vid = video_id or f"vid_{uuid.uuid4().hex}"
         clean_title = (title or "Untitled Video").strip()[:120] or "Untitled Video"
-        clean_mode = source_mode if source_mode in ("svg", "ai", "script") else "script"
+        clean_mode = source_mode if source_mode in ("svg", "icon", "ai", "script") else "script"
         now = _iso_utc()
 
         choreo_text: Optional[str]
@@ -513,7 +555,7 @@ class AuthDB:
             params.append(f"%{search.lower()}%")
 
         clean_mode = (mode or "").strip().lower()
-        if clean_mode in ("svg", "ai", "script"):
+        if clean_mode in ("svg", "icon", "ai", "script"):
             where_clauses.append("source_mode = ?")
             params.append(clean_mode)
 
@@ -778,6 +820,377 @@ class AuthDB:
             "created_at": row["created_at"],
             "finished_at": row["finished_at"],
         }
+
+
+    # ── AI Agent Chat Thread & Message Persistence ────────────────────────────
+
+    def append_agent_message(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        role: str,
+        content: str,
+        steps: Optional[List[str]] = None,
+        actions: Optional[List[Dict[str, Any]]] = None,
+    ) -> Dict[str, Any]:
+        clean_tid = (thread_id or "").strip()
+        if not _SAFE_ID_RE.match(clean_tid):
+            raise AuthValidationError("Invalid agent thread identifier.")
+        clean_role = role if role in ("user", "assistant") else "user"
+        clean_content = str(content or "")[:8000]
+        msg_id = f"msg_{uuid.uuid4().hex}"
+        now = _iso_utc()
+
+        steps_text = json.dumps(steps[:12]) if isinstance(steps, list) and steps else None
+        actions_text = json.dumps(actions[:12]) if isinstance(actions, list) and actions else None
+
+        with self._lock:
+            conn = self._connect()
+            try:
+                conn.execute(
+                    """
+                    INSERT INTO agent_messages (
+                        id, user_id, thread_id, role, content, steps_json, actions_json, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (msg_id, user_id, clean_tid, clean_role, clean_content, steps_text, actions_text, now),
+                )
+                conn.commit()
+                return {
+                    "id": msg_id,
+                    "user_id": user_id,
+                    "thread_id": clean_tid,
+                    "role": clean_role,
+                    "content": clean_content,
+                    "steps": steps[:12] if isinstance(steps, list) and steps else [],
+                    "actions": actions[:12] if isinstance(actions, list) and actions else [],
+                    "created_at": now,
+                }
+            finally:
+                conn.close()
+
+    def list_agent_messages(
+        self,
+        user_id: str,
+        thread_id: str,
+        limit: int = 80,
+    ) -> List[Dict[str, Any]]:
+        clean_tid = (thread_id or "").strip()
+        if not user_id or not _SAFE_ID_RE.match(clean_tid):
+            return []
+        safe_limit = max(1, min(200, int(limit)))
+        with self._lock:
+            conn = self._connect()
+            try:
+                rows = conn.execute(
+                    """
+                    SELECT * FROM agent_messages
+                    WHERE user_id = ? AND thread_id = ?
+                    ORDER BY created_at ASC
+                    LIMIT ?
+                    """,
+                    (user_id, clean_tid, safe_limit),
+                ).fetchall()
+                out: List[Dict[str, Any]] = []
+                for row in rows:
+                    try:
+                        steps = json.loads(row["steps_json"]) if row["steps_json"] else []
+                    except Exception:
+                        steps = []
+                    try:
+                        actions = json.loads(row["actions_json"]) if row["actions_json"] else []
+                    except Exception:
+                        actions = []
+                    out.append({
+                        "id": row["id"],
+                        "user_id": row["user_id"],
+                        "thread_id": row["thread_id"],
+                        "role": row["role"],
+                        "content": row["content"],
+                        "steps": steps,
+                        "actions": actions,
+                        "created_at": row["created_at"],
+                    })
+                return out
+            finally:
+                conn.close()
+
+    def list_agent_threads(self, user_id: str, limit: int = 20) -> List[Dict[str, Any]]:
+        if not user_id:
+            return []
+        safe_limit = max(1, min(50, int(limit)))
+        with self._lock:
+            conn = self._connect()
+            try:
+                rows = conn.execute(
+                    """
+                    SELECT
+                        thread_id,
+                        COUNT(*) AS message_count,
+                        MAX(created_at) AS updated_at,
+                        MIN(created_at) AS created_at,
+                        (SELECT content FROM agent_messages m2
+                         WHERE m2.user_id = m1.user_id AND m2.thread_id = m1.thread_id
+                         ORDER BY m2.created_at ASC LIMIT 1) AS first_message
+                    FROM agent_messages m1
+                    WHERE user_id = ?
+                    GROUP BY thread_id
+                    ORDER BY updated_at DESC
+                    LIMIT ?
+                    """,
+                    (user_id, safe_limit),
+                ).fetchall()
+                return [
+                    {
+                        "thread_id": r["thread_id"],
+                        "message_count": int(r["message_count"]),
+                        "title": str(r["first_message"] or "Untitled Chat")[:80],
+                        "created_at": r["created_at"],
+                        "updated_at": r["updated_at"],
+                    }
+                    for r in rows
+                ]
+            finally:
+                conn.close()
+
+    def delete_agent_thread(self, user_id: str, thread_id: str) -> int:
+        clean_tid = (thread_id or "").strip()
+        if not user_id or not _SAFE_ID_RE.match(clean_tid):
+            return 0
+        with self._lock:
+            conn = self._connect()
+            try:
+                cur = conn.execute(
+                    "DELETE FROM agent_messages WHERE user_id = ? AND thread_id = ?",
+                    (user_id, clean_tid),
+                )
+                conn.commit()
+                return int(cur.rowcount)
+            finally:
+                conn.close()
+
+    # ── Per-User Studio Workspace & Saved Icon History Persistence ────────────
+
+    def get_workspace_state(self, user_id: str) -> Optional[Dict[str, Any]]:
+        if not user_id:
+            return None
+        with self._lock:
+            conn = self._connect()
+            try:
+                row = conn.execute(
+                    "SELECT state_json, updated_at FROM user_workspace_state WHERE user_id = ?",
+                    (user_id,),
+                ).fetchone()
+                if not row:
+                    return None
+                try:
+                    parsed = json.loads(row["state_json"])
+                    if isinstance(parsed, dict):
+                        parsed["updated_at"] = row["updated_at"]
+                        return parsed
+                except Exception:
+                    return None
+                return None
+            finally:
+                conn.close()
+
+    def save_workspace_state(self, user_id: str, patch: Dict[str, Any]) -> Dict[str, Any]:
+        if not user_id or not isinstance(patch, dict):
+            raise AuthValidationError("Invalid workspace state payload.")
+        allowed_keys = ("active_mode", "icon_lab", "unified_studio")
+        now = _iso_utc()
+
+        with self._lock:
+            conn = self._connect()
+            try:
+                row = conn.execute(
+                    "SELECT state_json FROM user_workspace_state WHERE user_id = ?",
+                    (user_id,),
+                ).fetchone()
+                current: Dict[str, Any] = {}
+                if row:
+                    try:
+                        loaded = json.loads(row["state_json"])
+                        if isinstance(loaded, dict):
+                            current = loaded
+                    except Exception:
+                        current = {}
+
+                for key in allowed_keys:
+                    if key in patch:
+                        current[key] = patch[key]
+
+                serialized = json.dumps(current, ensure_ascii=False)
+                if len(serialized.encode("utf-8")) > 2 * 1024 * 1024:
+                    raise AuthValidationError("Workspace snapshot exceeds 2 MB limit.")
+
+                conn.execute(
+                    """
+                    INSERT INTO user_workspace_state (user_id, state_json, updated_at)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(user_id) DO UPDATE SET
+                        state_json = excluded.state_json,
+                        updated_at = excluded.updated_at
+                    """,
+                    (user_id, serialized, now),
+                )
+                conn.commit()
+                current["updated_at"] = now
+                return current
+            finally:
+                conn.close()
+
+    @staticmethod
+    def _icon_row_to_dict(row: sqlite3.Row) -> Dict[str, Any]:
+        return {
+            "id": row["id"],
+            "user_id": row["user_id"],
+            "name": row["name"],
+            "niche": row["niche"],
+            "svg_content": row["svg_content"],
+            "primary_color": row["primary_color"],
+            "secondary_color": row["secondary_color"],
+            "bg_mode": row["bg_mode"],
+            "preset": row["preset"],
+            "speed": float(row["speed"]),
+            "resolution": row["resolution"],
+            "ai_concept": row["ai_concept"],
+            "ai_custom_css": row["ai_custom_css"],
+            "seo_title": row["seo_title"],
+            "seo_keywords": row["seo_keywords"],
+            "source": row["source"],
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
+
+    def upsert_user_icon(self, user_id: str, icon_data: Dict[str, Any]) -> Dict[str, Any]:
+        if not user_id or not isinstance(icon_data, dict):
+            raise AuthValidationError("Invalid icon record.")
+        svg_content = str(icon_data.get("svg_content") or "").strip()
+        if not svg_content or "<svg" not in svg_content.lower():
+            raise AuthValidationError("Icon SVG content is required.")
+        if len(svg_content.encode("utf-8")) > 131072:
+            raise AuthValidationError("Icon SVG content exceeds 128 KB limit.")
+
+        req_id = str(icon_data.get("id") or "").strip()
+        icon_id = req_id if _SAFE_ID_RE.match(req_id) else f"ico_{uuid.uuid4().hex[:16]}"
+        name = str(icon_data.get("name") or "Custom Icon").strip()[:80] or "Custom Icon"
+        niche = str(icon_data.get("niche") or "Vector Graphic").strip()[:80]
+        pcol = str(icon_data.get("primary_color") or "#0F766E").strip()[:16]
+        scol = str(icon_data.get("secondary_color") or "#FFFFFF").strip()[:16]
+        bg_mode = str(icon_data.get("bg_mode") or "white").strip()[:16]
+        if bg_mode not in ("white", "dark", "chroma", "alpha"):
+            bg_mode = "white"
+        preset = str(icon_data.get("preset") or "stagger-pop").strip()[:24]
+        if preset not in ("ai-custom", "stagger-pop", "heartbeat", "float-tilt", "stroke-draw"):
+            preset = "stagger-pop"
+        try:
+            speed = round(max(0.5, min(2.5, float(icon_data.get("speed", 1.0)))), 2)
+        except Exception:
+            speed = 1.0
+        res = "4k" if str(icon_data.get("resolution") or "").strip().lower() == "4k" else "1080p"
+        ai_concept = str(icon_data.get("ai_concept") or "").strip()[:400]
+        ai_custom_css = str(icon_data.get("ai_custom_css") or "").strip()[:16000]
+        seo_title = str(icon_data.get("seo_title") or "").strip()[:240]
+        seo_keywords = str(icon_data.get("seo_keywords") or "").strip()[:1200]
+        source = str(icon_data.get("source") or "upload").strip()[:24]
+        now = _iso_utc()
+
+        with self._lock:
+            conn = self._connect()
+            try:
+                existing = conn.execute(
+                    "SELECT user_id, created_at FROM user_icons WHERE id = ?",
+                    (icon_id,),
+                ).fetchone()
+                if existing and existing["user_id"] != user_id:
+                    icon_id = f"ico_{uuid.uuid4().hex[:16]}"
+                    existing = None
+
+                if existing:
+                    conn.execute(
+                        """
+                        UPDATE user_icons SET
+                            name = ?, niche = ?, svg_content = ?,
+                            primary_color = ?, secondary_color = ?, bg_mode = ?,
+                            preset = ?, speed = ?, resolution = ?,
+                            ai_concept = ?, ai_custom_css = ?, seo_title = ?,
+                            seo_keywords = ?, source = ?, updated_at = ?
+                        WHERE id = ? AND user_id = ?
+                        """,
+                        (
+                            name, niche, svg_content,
+                            pcol, scol, bg_mode,
+                            preset, speed, res,
+                            ai_concept, ai_custom_css, seo_title,
+                            seo_keywords, source, now,
+                            icon_id, user_id,
+                        ),
+                    )
+                else:
+                    conn.execute(
+                        """
+                        INSERT INTO user_icons (
+                            id, user_id, name, niche, svg_content,
+                            primary_color, secondary_color, bg_mode,
+                            preset, speed, resolution,
+                            ai_concept, ai_custom_css, seo_title,
+                            seo_keywords, source, created_at, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            icon_id, user_id, name, niche, svg_content,
+                            pcol, scol, bg_mode,
+                            preset, speed, res,
+                            ai_concept, ai_custom_css, seo_title,
+                            seo_keywords, source, now, now,
+                        ),
+                    )
+                conn.commit()
+                saved = conn.execute(
+                    "SELECT * FROM user_icons WHERE id = ? AND user_id = ?",
+                    (icon_id, user_id),
+                ).fetchone()
+                return self._icon_row_to_dict(saved)
+            finally:
+                conn.close()
+
+    def list_user_icons(self, user_id: str, limit: int = 60) -> List[Dict[str, Any]]:
+        if not user_id:
+            return []
+        safe_limit = max(1, min(120, int(limit)))
+        with self._lock:
+            conn = self._connect()
+            try:
+                rows = conn.execute(
+                    """
+                    SELECT * FROM user_icons
+                    WHERE user_id = ?
+                    ORDER BY updated_at DESC
+                    LIMIT ?
+                    """,
+                    (user_id, safe_limit),
+                ).fetchall()
+                return [self._icon_row_to_dict(r) for r in rows]
+            finally:
+                conn.close()
+
+    def delete_user_icon(self, user_id: str, icon_id: str) -> int:
+        clean_id = (icon_id or "").strip()
+        if not user_id or not _SAFE_ID_RE.match(clean_id):
+            return 0
+        with self._lock:
+            conn = self._connect()
+            try:
+                cur = conn.execute(
+                    "DELETE FROM user_icons WHERE id = ? AND user_id = ?",
+                    (clean_id, user_id),
+                )
+                conn.commit()
+                return int(cur.rowcount)
+            finally:
+                conn.close()
 
 
 _default_auth_db: Optional[AuthDB] = None

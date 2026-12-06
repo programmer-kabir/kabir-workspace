@@ -91,7 +91,8 @@ class PreflightValidator:
 
         if config.output_format != "png":
             self._check_ffmpeg(config, report)
-            self._check_even_resolution(config, report)
+            if config.output_format != "gif":
+                self._check_even_resolution(config, report)
 
         if config.audio_path:
             self._check_audio_path(config, report)
@@ -159,20 +160,20 @@ class PreflightValidator:
                 message  = f"Unsupported format '{config.output_format}'. Choose from: {', '.join(SUPPORTED_FORMATS)}.",
             ))
 
-        if config.output_format != "png" and config.codec not in SUPPORTED_CODECS:
+        if config.output_format not in ("png", "gif") and config.codec not in SUPPORTED_CODECS:
             report.issues.append(ValidationIssue(
                 severity = "ERROR",
                 code     = "UNSUPPORTED_CODEC",
                 message  = f"Unsupported codec '{config.codec}'. Choose from: {', '.join(SUPPORTED_CODECS)}.",
             ))
 
-        if config.transparent and config.output_format not in ("webm", "mov", "png"):
+        if config.transparent and config.output_format not in ("webm", "mov", "png", "gif"):
             report.issues.append(ValidationIssue(
                 severity = "ERROR",
                 code     = "ALPHA_NOT_SUPPORTED",
                 message  = (
                     f"Transparency (--transparent) is not supported with format '{config.output_format}'. "
-                    f"Use --format webm, --format mov, or --format png."
+                    f"Use --format webm, --format mov, --format png, or --format gif."
                 ),
             ))
 
@@ -206,11 +207,11 @@ class PreflightValidator:
                 code     = "AUDIO_NOT_FOUND",
                 message  = f"Audio file not found: {config.audio_path}",
             ))
-        elif config.audio_path and config.output_format == "png":
+        elif config.audio_path and config.output_format in ("png", "gif"):
             report.issues.append(ValidationIssue(
                 severity = "WARNING",
-                code     = "AUDIO_IGNORED_FOR_PNG",
-                message  = "Audio track is ignored when exporting PNG image sequences.",
+                code     = f"AUDIO_IGNORED_FOR_{config.output_format.upper()}",
+                message  = f"Audio track is ignored when exporting {config.output_format.upper()} outputs.",
             ))
 
     @staticmethod

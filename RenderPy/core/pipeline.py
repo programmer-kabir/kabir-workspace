@@ -18,8 +18,8 @@ import cairo
 
 # ── Constants ─────────────────────────────────────────────────────────────────
 
-SUPPORTED_CODECS  = ("libx264", "h264_nvenc", "libx265", "libvpx-vp9", "prores_ks")
-SUPPORTED_FORMATS = ("mp4", "webm", "mov", "png")
+SUPPORTED_CODECS  = ("libx264", "h264_nvenc", "libx265", "libvpx-vp9", "prores_ks", "gif")
+SUPPORTED_FORMATS = ("mp4", "webm", "mov", "png", "gif")
 
 _NVENC_PRESET_MAP = {
     "ultrafast": "p1",
@@ -271,12 +271,13 @@ class FFmpegPipeline:
             "-i",        "-",
         ]
 
-        if cfg.audio_path:
+        has_audio = bool(cfg.audio_path) and cfg.output_format not in ("png", "gif")
+        if has_audio:
             cmd.extend(["-i", cfg.audio_path])
 
         cmd.extend(self._codec_args(cfg))
 
-        if cfg.audio_path:
+        if has_audio:
             audio_codec = _AUDIO_CODEC_BY_FORMAT.get(cfg.output_format, "aac")
             cmd.extend(["-c:a", audio_codec, "-shortest"])
 
@@ -285,6 +286,20 @@ class FFmpegPipeline:
 
     @staticmethod
     def _codec_args(cfg: RenderConfig) -> list[str]:
+        if cfg.output_format == "gif" or cfg.codec == "gif":
+            if cfg.transparent:
+                vf = (
+                    "split[s0][s1];"
+                    "[s0]palettegen=reserve_transparent=1:stats_mode=diff[p];"
+                    "[s1][p]paletteuse=alpha_threshold=128:dither=bayer:bayer_scale=5"
+                )
+            else:
+                vf = (
+                    "split[s0][s1];"
+                    "[s0]palettegen=stats_mode=diff[p];"
+                    "[s1][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle"
+                )
+            return ["-vf", vf, "-loop", "0"]
         if cfg.codec == "h264_nvenc":
             nvenc_preset = _NVENC_PRESET_MAP.get(cfg.preset, "p4")
             return [
