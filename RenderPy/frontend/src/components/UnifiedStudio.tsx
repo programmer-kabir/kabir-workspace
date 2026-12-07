@@ -38,6 +38,7 @@ import {
 import { ScriptMetadata, SystemInfo } from '../types/pywebview';
 import {
   studioApi,
+  AeStatusResponse,
   SampleScript,
   ChoreographyPlan,
   StageBundle,
@@ -258,6 +259,13 @@ export default function UnifiedStudio({
   const [svgPasteError, setSvgPasteError] = useState<string | null>(null);
   const [isExportingAe, setIsExportingAe] = useState<boolean>(false);
   const [aeExportNotice, setAeExportNotice] = useState<string | null>(null);
+  const [showAeExportModal, setShowAeExportModal] = useState<boolean>(false);
+  const [aeStatus, setAeStatus] = useState<AeStatusResponse | null>(null);
+  const [isCheckingAeStatus, setIsCheckingAeStatus] = useState<boolean>(false);
+  const [aeSelectedFormat, setAeSelectedFormat] = useState<'jsx' | 'aep'>('jsx');
+  const [aeAllowLocalExec, setAeAllowLocalExec] = useState<boolean>(false);
+  const [aeSeparateLayers, setAeSeparateLayers] = useState<boolean>(true);
+  const [aeModalError, setAeModalError] = useState<string | null>(null);
   const svgFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const clearSvgStageState = () => {
@@ -539,14 +547,46 @@ export default function UnifiedStudio({
     }
   };
 
-  const handleExportAfterEffects = async () => {
+  const refreshAeAvailability = async () => {
+    setIsCheckingAeStatus(true);
+    try {
+      const status = await studioApi.get_ae_status();
+      setAeStatus(status);
+      if (!status.installed) {
+        setAeSelectedFormat('jsx');
+        setAeAllowLocalExec(false);
+      }
+    } finally {
+      setIsCheckingAeStatus(false);
+    }
+  };
+
+  const handleExportAfterEffects = () => {
+    const rawSvg = (activeSvgSource || svgContent || '').trim();
+    if (!rawSvg) return;
+    setRenderError(null);
+    setAeModalError(null);
+    setAeAllowLocalExec(false);
+    setAeSelectedFormat('jsx');
+    setShowAeExportModal(true);
+    void refreshAeAvailability();
+  };
+
+  const runAfterEffectsExport = async (targetFormat: 'jsx' | 'aep', consented: boolean) => {
     const rawSvg = (activeSvgSource || svgContent || '').trim();
     if (!rawSvg || isExportingAe) return;
+    if (targetFormat === 'aep' && !consented) {
+      setAeModalError('Please check the permission box to allow launching Adobe After Effects on this PC, or download lightweight .jsx.');
+      return;
+    }
+
     setIsExportingAe(true);
     setRenderError(null);
+    setAeModalError(null);
     setAeExportNotice(null);
     try {
       const projStem = (svgFileName || 'RenderPy_SVG_Motion').replace(/\.svg$/i, '').trim() || 'RenderPy_SVG_Motion';
+      const fallbackFile = targetFormat === 'aep' ? `${projStem}.aep` : `${projStem}_ae.jsx`;
       const res = await studioApi.export_after_effects_jsx({
         svg_content: rawSvg,
         choreography_plan: svgChoreographyPlan || undefined,
@@ -555,13 +595,22 @@ export default function UnifiedStudio({
         fps,
         duration,
         project_name: projStem,
+        target_format: targetFormat,
+        allow_local_ae_exec: targetFormat === 'aep' ? consented : false,
+        separate_layers: aeSeparateLayers,
       });
       if (!res.success || !res.blob) {
-        setRenderError(res.error || 'Failed to generate After Effects project script.');
+        setAeModalError(res.error || 'Failed to generate After Effects export.');
         return;
       }
-      triggerBrowserBlobDownload(res.blob, res.filename || `${projStem}_ae.jsx`);
-      setAeExportNotice(`Downloaded ${res.filename || 'project_ae.jsx'} — Open After Effects → File → Scripts → Run Script File.`);
+      const downloadedName = res.filename || fallbackFile;
+      triggerBrowserBlobDownload(res.blob, downloadedName);
+      setShowAeExportModal(false);
+      setAeExportNotice(
+        targetFormat === 'aep'
+          ? `Downloaded ${downloadedName} — Native Adobe After Effects project compiled and ready to open!`
+          : `Downloaded ${downloadedName} — Open After Effects → File → Scripts → Run Script File.`
+      );
     } finally {
       setIsExportingAe(false);
     }
@@ -2908,7 +2957,7 @@ export default function UnifiedStudio({
                           ) : (
                             <FileCode2 className="h-4 w-4 text-indigo-300" />
                           )}
-                          <span>Export AE (.jsx)</span>
+                          <span>Export AE (.aep / .jsx)</span>
                         </button>
                       )}
 
@@ -3037,7 +3086,7 @@ export default function UnifiedStudio({
                       type="button"
                       onClick={handleExportAfterEffects}
                       disabled={isExportingAe || isGeneratingScript || isRendering}
-                      title="Export native After Effects ExtendScript (.jsx) directly from this SVG"
+                      title="Choose native After Effects .aep (with local AE permission) or lightweight .jsx script"
                       className="inline-flex items-center gap-1.5 rounded-2xl border border-indigo-400/40 bg-indigo-500/15 px-4 py-3 text-xs font-bold text-indigo-200 hover:bg-indigo-500/25 transition disabled:opacity-60"
                     >
                       {isExportingAe ? (
@@ -3045,7 +3094,7 @@ export default function UnifiedStudio({
                       ) : (
                         <FileCode2 className="h-4 w-4 text-indigo-300" />
                       )}
-                      <span>Export AE (.jsx)</span>
+                      <span>Export AE (.aep / .jsx)</span>
                     </button>
                   </div>
                   {aeExportNotice && (
@@ -3450,6 +3499,247 @@ export default function UnifiedStudio({
                 className="px-4 py-2 text-xs font-bold text-slate-950 bg-gradient-to-r from-sky-400 to-indigo-400 hover:brightness-110 rounded-xl transition"
               >
                 Load Into Stage
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* After Effects Export Format & Permission Modal */}
+      {showAeExportModal && (
+        <div
+          className="fixed inset-0 bg-black/75 backdrop-blur-md flex items-center justify-center p-4 z-50"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="ae-export-modal-title"
+        >
+          <div className="bg-slate-950/95 rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-white/15 space-y-4 text-left">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 id="ae-export-modal-title" className="text-base font-extrabold text-white flex items-center gap-2">
+                  <FileCode2 className="w-5 h-5 text-indigo-400" />
+                  <span>Export for Adobe After Effects</span>
+                </h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Choose lightweight <span className="font-mono text-slate-200">.jsx</span> (recommended for low-spec PCs) or permission-based direct <span className="font-mono text-slate-200">.aep</span> compilation.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close After Effects export modal"
+                disabled={isExportingAe}
+                onClick={() => setShowAeExportModal(false)}
+                className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-white/10 disabled:opacity-50"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* PC Adobe After Effects Detection Status */}
+            <div
+              className={`rounded-2xl border px-3.5 py-2.5 text-xs flex items-center justify-between gap-2 ${
+                isCheckingAeStatus
+                  ? 'border-sky-400/30 bg-sky-500/10 text-sky-200'
+                  : aeStatus?.installed
+                  ? 'border-emerald-400/35 bg-emerald-500/10 text-emerald-200'
+                  : 'border-amber-400/30 bg-amber-500/10 text-amber-200'
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                {isCheckingAeStatus ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                    <span>Scanning this PC for Adobe After Effects...</span>
+                  </>
+                ) : aeStatus?.installed ? (
+                  <>
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>
+                      Detected on this PC: <strong className="font-bold">{aeStatus.version || 'Adobe After Effects'}</strong>
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span>
+                      Adobe After Effects not detected on this PC — lightweight <span className="font-mono">.jsx</span> export works without AE installed.
+                    </span>
+                  </>
+                )}
+              </span>
+              {!isCheckingAeStatus && (
+                <button
+                  type="button"
+                  onClick={() => void refreshAeAvailability()}
+                  disabled={isExportingAe}
+                  className="text-[11px] font-semibold underline decoration-dotted hover:text-white shrink-0"
+                >
+                  Re-check
+                </button>
+              )}
+            </div>
+
+            {/* Format Choices */}
+            <div className="space-y-2.5">
+              {/* Option A: Lightweight .jsx */}
+              <button
+                type="button"
+                disabled={isExportingAe}
+                onClick={() => {
+                  setAeSelectedFormat('jsx');
+                  setAeModalError(null);
+                }}
+                className={`w-full text-left rounded-2xl border p-3.5 transition ${
+                  aeSelectedFormat === 'jsx'
+                    ? 'border-sky-400/70 bg-sky-500/10 ring-1 ring-sky-400/40'
+                    : 'border-white/10 bg-white/[0.03] hover:border-white/25'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-white flex items-center gap-2">
+                    <Zap className="w-4 h-4 text-sky-400" />
+                    <span>Lightweight Script (.jsx)</span>
+                  </span>
+                  <span className="rounded-full bg-emerald-500/15 border border-emerald-400/30 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                    Low-PC Friendly • Instant
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-300 mt-1.5 leading-relaxed">
+                  Downloads instantly (~15 KB) with <strong className="text-white">zero extra RAM</strong>. No need to launch After Effects now — open AE later via{' '}
+                  <span className="font-mono text-sky-200">File → Scripts → Run Script File</span>, then press Ctrl+S for <span className="font-mono">.aep</span>.
+                </p>
+              </button>
+
+              {/* Option B: Consent-Gated Direct .aep */}
+              <button
+                type="button"
+                disabled={isExportingAe || !aeStatus?.installed}
+                onClick={() => {
+                  if (!aeStatus?.installed) return;
+                  setAeSelectedFormat('aep');
+                  setAeModalError(null);
+                }}
+                className={`w-full text-left rounded-2xl border p-3.5 transition ${
+                  !aeStatus?.installed
+                    ? 'border-white/10 bg-slate-900/50 opacity-60 cursor-not-allowed'
+                    : aeSelectedFormat === 'aep'
+                    ? 'border-indigo-400/80 bg-indigo-500/15 ring-1 ring-indigo-400/40'
+                    : 'border-white/10 bg-white/[0.03] hover:border-white/25'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-white flex items-center gap-2">
+                    <Cpu className="w-4 h-4 text-indigo-400" />
+                    <span>Direct Project File (.aep)</span>
+                  </span>
+                  <span className="rounded-full bg-indigo-500/20 border border-indigo-400/30 px-2 py-0.5 text-[10px] font-bold text-indigo-200">
+                    {aeStatus?.installed ? 'Uses Local AE (~5–20s)' : 'Requires Local AE'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-300 mt-1.5 leading-relaxed">
+                  {aeStatus?.installed
+                    ? 'Launches your installed Adobe After Effects briefly in headless background mode to compile & download a ready .aep binary (uses AE RAM — skip on low-spec PCs).'
+                    : 'Adobe After Effects was not found on this PC. Use the lightweight .jsx script above instead.'}
+                </p>
+              </button>
+
+              {/* Explicit Permission Checkbox for .aep */}
+              {aeSelectedFormat === 'aep' && aeStatus?.installed && (
+                <label className="flex items-start gap-2.5 rounded-2xl border border-indigo-400/40 bg-indigo-950/40 p-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={aeAllowLocalExec}
+                    disabled={isExportingAe}
+                    onChange={(e) => {
+                      setAeAllowLocalExec(e.target.checked);
+                      if (e.target.checked) setAeModalError(null);
+                    }}
+                    className="mt-0.5 h-4 w-4 rounded border-indigo-400/50 bg-slate-900 text-indigo-500 focus:ring-indigo-400"
+                  />
+                  <span className="text-[11px] text-indigo-100 leading-relaxed">
+                    Yes, <strong className="text-white">{aeStatus.version || 'Adobe After Effects'}</strong> is installed on this PC and I grant permission to run AE briefly in the background to compile a direct <span className="font-mono">.aep</span> file.
+                  </span>
+                </label>
+              )}
+            </div>
+
+            {aeModalError && (
+              <div className="rounded-2xl border border-rose-400/40 bg-rose-500/10 p-3 text-[11px] text-rose-200 space-y-2">
+                <p>{aeModalError}</p>
+                <button
+                  type="button"
+                  disabled={isExportingAe}
+                  onClick={() => void runAfterEffectsExport('jsx', false)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 font-bold text-sky-200 hover:bg-sky-500/25"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download .jsx Instead</span>
+                </button>
+              </div>
+            )}
+
+            {/* Layer Structure Option */}
+            <label className="flex items-start gap-2.5 rounded-2xl border border-white/10 bg-white/[0.03] px-3 py-2.5 cursor-pointer hover:border-white/20 transition">
+              <input
+                type="checkbox"
+                checked={aeSeparateLayers}
+                disabled={isExportingAe}
+                onChange={(e) => setAeSeparateLayers(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-white/25 bg-slate-900 text-sky-400 focus:ring-sky-400"
+              />
+              <span className="text-[11px] text-slate-300 leading-relaxed">
+                <strong className="text-white">Separate Layer per Shape (Parent-Linked)</strong> — Split every folder, arrow, cloud, dot &amp; bar into its own clickable Timeline layer instead of grouping shapes inside each card.
+              </span>
+            </label>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={isExportingAe}
+                onClick={() => setShowAeExportModal(false)}
+                className="px-4 py-2 text-xs font-semibold text-slate-300 hover:bg-white/10 rounded-xl transition disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              {aeSelectedFormat === 'aep' && (
+                <button
+                  type="button"
+                  disabled={isExportingAe}
+                  onClick={() => void runAfterEffectsExport('jsx', false)}
+                  className="px-3.5 py-2 text-xs font-bold text-sky-200 border border-sky-400/35 bg-sky-500/10 hover:bg-sky-500/20 rounded-xl transition disabled:opacity-50"
+                >
+                  Take .jsx Instead
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={
+                  isExportingAe ||
+                  (aeSelectedFormat === 'aep' && (!aeStatus?.installed || !aeAllowLocalExec))
+                }
+                onClick={() => void runAfterEffectsExport(aeSelectedFormat, aeAllowLocalExec)}
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-extrabold text-slate-950 bg-gradient-to-r from-indigo-400 via-sky-400 to-teal-300 hover:brightness-110 rounded-xl transition disabled:opacity-45 disabled:cursor-not-allowed"
+              >
+                {isExportingAe ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>
+                      {aeSelectedFormat === 'aep'
+                        ? 'Compiling .aep via After Effects...'
+                        : 'Generating .jsx...'}
+                    </span>
+                  </>
+                ) : aeSelectedFormat === 'aep' ? (
+                  <>
+                    <Download className="w-4 h-4" />
+                    <span>Allow &amp; Compile .aep Project</span>
+                  </>
+                ) : (
+                  <>
+                    <Download className="w-4 h-4" />
+                    <span>Download .jsx Script (Instant)</span>
+                  </>
+                )}
               </button>
             </div>
           </div>

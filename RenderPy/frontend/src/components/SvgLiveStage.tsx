@@ -847,7 +847,7 @@ export default function SvgLiveStage({
               type="button"
               onClick={onExportAeProject}
               disabled={isExportingAe}
-              title="Download native Adobe After Effects ExtendScript (.jsx) with editable vector Shape Layers & Easy-Ease keyframes"
+              title="Export editable Adobe After Effects (.aep via local AE permission or lightweight .jsx script)"
               className="flex items-center gap-1.5 rounded-xl border border-indigo-400/40 bg-indigo-500/15 px-3 py-2 text-xs font-bold text-indigo-200 hover:bg-indigo-500/25 disabled:opacity-50 transition"
             >
               {isExportingAe ? (
@@ -855,7 +855,7 @@ export default function SvgLiveStage({
               ) : (
                 <FileCode2 className="h-3.5 w-3.5 text-indigo-300" />
               )}
-              <span>Export AE (.jsx)</span>
+              <span>Export AE (.aep / .jsx)</span>
             </button>
           )}
 

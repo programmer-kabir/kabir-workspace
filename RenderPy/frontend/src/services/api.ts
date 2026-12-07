@@ -354,6 +354,15 @@ export interface WorkspaceStateSnapshot {
   updated_at?: string;
 }
 
+export interface AeStatusResponse {
+  success: boolean;
+  installed: boolean;
+  version?: string | null;
+  aep_supported: boolean;
+  disabled?: boolean;
+  error?: string;
+}
+
 const API_BASE = '/api';
 
 async function fetchBlobDownload(
@@ -361,7 +370,7 @@ async function fetchBlobDownload(
   body: unknown,
   fallbackFilename: string,
   fallbackError: string
-): Promise<{ success: boolean; blob?: Blob; filename?: string; error?: string }> {
+): Promise<{ success: boolean; blob?: Blob; filename?: string; error?: string; code?: string }> {
   try {
     const res = await fetch(url, {
       method: 'POST',
@@ -373,7 +382,11 @@ async function fetchBlobDownload(
       const text = await res.text();
       try {
         const j = JSON.parse(text);
-        return { success: false, error: j?.error || `${fallbackError} (${res.status})` };
+        return {
+          success: false,
+          error: j?.error || `${fallbackError} (${res.status})`,
+          code: j?.code,
+        };
       } catch {
         return { success: false, error: text.slice(0, 140) || `${fallbackError} (${res.status})` };
       }
@@ -1081,6 +1094,22 @@ class StudioApiService implements PyWebViewAPI {
     );
   }
 
+  async get_ae_status(): Promise<AeStatusResponse> {
+    try {
+      return await safeJsonFetch<AeStatusResponse>(`${API_BASE}/ae/status`, {
+        method: 'GET',
+      });
+    } catch (e: any) {
+      return {
+        success: false,
+        installed: false,
+        version: null,
+        aep_supported: false,
+        error: e?.message || 'Failed to detect After Effects status.',
+      };
+    }
+  }
+
   async export_after_effects_jsx(params: {
     svg_content: string;
     choreography_plan?: ChoreographyPlan | null;
@@ -1089,11 +1118,16 @@ class StudioApiService implements PyWebViewAPI {
     fps?: number;
     duration?: number;
     project_name?: string;
-  }): Promise<{ success: boolean; blob?: Blob; filename?: string; error?: string }> {
+    target_format?: 'jsx' | 'aep';
+    allow_local_ae_exec?: boolean;
+    separate_layers?: boolean;
+  }): Promise<{ success: boolean; blob?: Blob; filename?: string; error?: string; code?: string }> {
+    const stem = (params.project_name || 'renderpy_svg_motion').replace(/[^a-zA-Z0-9._-]+/g, '_');
+    const extSuffix = params.target_format === 'aep' ? '.aep' : '_ae.jsx';
     return fetchBlobDownload(
       `${API_BASE}/svg/export-ae`,
       params,
-      `${(params.project_name || 'renderpy_svg_motion').replace(/[^a-zA-Z0-9._-]+/g, '_')}_ae.jsx`,
+      `${stem}${extSuffix}`,
       'After Effects export failed'
     );
   }

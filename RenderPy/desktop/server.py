@@ -36,7 +36,7 @@ from desktop.bridge import RenderPyBridge
 from desktop.icon_factory import ai_direct_icon, build_icon_animation_package, rig_svg_document
 from desktop.render_manager import UserRenderManager
 from desktop.svg_animator import generate_svg_animation, parse_svg_document, recompile_svg_animation
-from desktop.ae_exporter import build_after_effects_jsx
+from desktop.ae_exporter import build_after_effects_aep, build_after_effects_jsx, detect_after_effects
 
 app = Bottle()
 bridge = RenderPyBridge()
@@ -605,9 +605,26 @@ def svg_recompile():
     return _relocate_script_to_user_workspace(result, user["id"])
 
 
+@app.get("/api/ae/status")
+def ae_status():
+    """Check if local Adobe After Effects is available for consent-gated .aep builds."""
+    user = _get_current_user()
+    if not user:
+        return _auth_required_response()
+    response.content_type = "application/json"
+    info = detect_after_effects()
+    return {
+        "success": True,
+        "installed": bool(info.get("installed")),
+        "version": info.get("version"),
+        "aep_supported": bool(info.get("aep_supported")),
+        "disabled": bool(info.get("disabled")),
+    }
+
+
 @app.post("/api/svg/export-ae")
 def svg_export_after_effects():
-    """Generate a native Adobe After Effects ExtendScript (.jsx) build from SVG & choreography."""
+    """Generate a native Adobe After Effects ExtendScript (.jsx) or consent-gated .aep project."""
     user = _get_current_user()
     if not user:
         return _auth_required_response()
@@ -624,6 +641,15 @@ def svg_export_after_effects():
     if choreo is not None and not isinstance(choreo, dict):
         choreo = None
 
+    target_format = str(data.get("target_format") or "jsx").strip().lower()
+    if target_format not in ("jsx", "aep"):
+        response.status = 400
+        response.content_type = "application/json"
+        return {"success": False, "error": "Unsupported target_format; expected 'jsx' or 'aep'."}
+
+    allow_local_ae_exec = bool(data.get("allow_local_ae_exec", False))
+    separate_layers = bool(data.get("separate_layers", True))
+
     try:
         duration = float(data.get("duration", 5.0))
         width = int(data.get("width", 1920))
@@ -634,7 +660,32 @@ def svg_export_after_effects():
         response.content_type = "application/json"
         return {"success": False, "error": "Invalid numeric render specifications."}
 
+    def _send_ae_attachment(raw_bytes: bytes, out_name: str, mime: str) -> bytes:
+        response.content_type = mime
+        response.set_header("Content-Disposition", f'attachment; filename="{out_name}"')
+        response.set_header("Content-Length", str(len(raw_bytes)))
+        response.set_header("Cache-Control", "private, no-store, no-cache, must-revalidate, max-age=0")
+        return raw_bytes
+
     project_name = str(data.get("project_name") or "RenderPy_SVG_Motion")
+    if target_format == "aep":
+        result = build_after_effects_aep(
+            svg_content=svg_content,
+            choreography_plan=choreo,
+            width=width,
+            height=height,
+            fps=fps,
+            duration=duration,
+            project_name=project_name,
+            allow_local_ae_exec=allow_local_ae_exec,
+            separate_layers=separate_layers,
+        )
+        if not result.get("success"):
+            response.status = 504 if result.get("code") == "AE_TIMEOUT" else 400
+            response.content_type = "application/json"
+            return result
+        return _send_ae_attachment(result["aep_bytes"], result["filename"], "application/octet-stream")
+
     result = build_after_effects_jsx(
         svg_content=svg_content,
         choreography_plan=choreo,
@@ -643,18 +694,18 @@ def svg_export_after_effects():
         fps=fps,
         duration=duration,
         project_name=project_name,
+        separate_layers=separate_layers,
     )
     if not result.get("success"):
         response.status = 400
         response.content_type = "application/json"
         return result
 
-    payload = result["jsx_code"].encode("utf-8")
-    response.content_type = "application/javascript; charset=utf-8"
-    response.set_header("Content-Disposition", f'attachment; filename="{result["filename"]}"')
-    response.set_header("Content-Length", str(len(payload)))
-    response.set_header("Cache-Control", "private, no-store, no-cache, must-revalidate, max-age=0")
-    return payload
+    return _send_ae_attachment(
+        result["jsx_code"].encode("utf-8"),
+        result["filename"],
+        "application/javascript; charset=utf-8",
+    )
 
 
 # ── Icon Animator (AI-Powered SVG Microstock Factory) ──────────────────────
