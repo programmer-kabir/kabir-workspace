@@ -116,7 +116,7 @@
         <div class="brand">SUNAMSHOP.COM</div>
         <div class="sub">SUPPLYLINK BANGLADESH LTD. &nbsp;|&nbsp; FOUNDER INVESTOR CARD</div>
       </td>
-      <td class="badge">5% LIFETIME DISCOUNT</td>
+      <td class="badge">2% LIFETIME DISCOUNT</td>
     </tr>
   </table>
 </div>
@@ -151,7 +151,7 @@
   </table>
 
   <div class="footer-note">
-    Scan QR code at Sunamshop.com counter to verify 5% flat discount eligibility.
+    Scan QR code at Sunamshop.com counter to verify 2% flat discount eligibility.
   </div>
 </div>
 </body>

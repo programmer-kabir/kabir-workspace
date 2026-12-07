@@ -1,4 +1,4 @@
-const STORAGE_KEY = 'sunamshop_site_content_v1';
+const STORAGE_KEY = 'sunamshop_site_content_v2';
 
 export const DEFAULT_SITE_CONTENT = {
   brand: {
@@ -21,14 +21,14 @@ export const DEFAULT_SITE_CONTENT = {
     highlights: [
       { label: 'প্রতি শেয়ার', value: '৳ ২০,০০০' },
       { label: 'মুনাফা অংশ', value: '০.৬% নিট' },
-      { label: 'বাজার ছাড়', value: '৫% আজীবন' },
+      { label: 'বাজার ছাড়', value: '২% আজীবন' },
       { label: 'লক-ইন মেয়াদ', value: '২ বছর' },
     ],
   },
   demo_card: {
     brand: 'SUNAMSHOP',
     company: 'Supplylink Bangladesh Ltd.',
-    badge: 'আজীবন ৫% ছাড়',
+    badge: 'আজীবন ২% ছাড়',
     slot_code: 'SSM-001',
     full_name: 'ফাউন্ডার মেম্বার কার্ড',
     share_label: 'শেয়ার: ৳ ২০,০০০',
@@ -48,9 +48,9 @@ export const DEFAULT_SITE_CONTENT = {
           'সুপার শপের অর্জিত নিট মুনাফার ৬০% সমানভাবে ১০০টি ফাউন্ডার পরিবারের মধ্যে বণ্টন করা হবে।',
       },
       {
-        title: 'আজীবন ৫% ফ্ল্যাট ডিসকাউন্ট সুবিধা',
+        title: 'আজীবন ২% ফ্ল্যাট ডিসকাউন্ট সুবিধা',
         description:
-          'কাউন্টারে আপনার পার্সোনাল QR কার্ড স্ক্যান করে প্রতিদিনের বাজারে সরাসরি ৫% ফ্ল্যাট ছাড় পাবেন।',
+          'কাউন্টারে আপনার পার্সোনাল QR কার্ড স্ক্যান করে প্রতিদিনের বাজারে সরাসরি ২% ফ্ল্যাট ছাড় পাবেন।',
       },
       {
         title: '২ বছর লক-ইন ও নমিনি অধিকার',

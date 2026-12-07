@@ -46,7 +46,7 @@ export default function VerifyPage() {
   }, [code, hash]);
 
   return (
-    <div className="min-h-screen bg-white flex flex-col justify-center px-4 py-10 text-slate-900">
+    <div className="min-h-screen bg-slate-50 flex flex-col justify-start sm:justify-center px-4 pt-6 pb-12 sm:py-12 text-slate-900">
       <div className="mx-auto w-full max-w-md">
         <Link
           to="/"
@@ -57,7 +57,7 @@ export default function VerifyPage() {
         </Link>
 
         <div className="overflow-hidden rounded-[2rem] border border-slate-200 bg-white shadow-[0_24px_60px_-15px_rgba(15,23,42,0.12)]">
-          <div className="bg-slate-900 px-6 py-4 text-white border-b border-brass/40 flex items-center justify-between">
+          <div className="bg-[#022c22] px-6 py-4 text-white border-b border-emerald-400/20 flex items-center justify-between">
             <div>
               <p className="font-mono text-xs font-bold tracking-wider">SUNAMSHOP.COM</p>
               <p className="text-[11px] text-brass-light">QR Membership Verification • Powered by Supplylink</p>

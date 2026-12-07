@@ -61,7 +61,7 @@ export default function LoginPage() {
     <div className="min-h-screen flex flex-col bg-white text-slate-900">
       <Navbar summary={summary} />
 
-      <main className="relative flex-1 overflow-hidden px-4 py-10 sm:py-16 flex items-center">
+      <main className="relative flex-1 overflow-hidden px-4 py-10 sm:px-6 sm:py-14 flex items-center">
         <div
           className="pointer-events-none absolute inset-0 opacity-[0.45]"
           style={{
@@ -72,7 +72,7 @@ export default function LoginPage() {
         />
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(201,154,59,0.09),transparent_42%),radial-gradient(circle_at_bottom_left,rgba(14,165,233,0.06),transparent_42%)]" />
 
-        <div className="relative mx-auto w-full max-w-6xl">
+        <div className="relative mx-auto w-full max-w-5xl">
           <div className="grid grid-cols-1 overflow-hidden rounded-[1.5rem] sm:rounded-[2rem] border border-slate-200 bg-white shadow-[0_24px_60px_-15px_rgba(15,23,42,0.12)] lg:grid-cols-12">
             {/* Left on Desktop / Below on Mobile */}
             <div className="order-2 lg:order-1 flex flex-col justify-between border-t border-slate-200 bg-slate-50 p-6 text-slate-900 sm:p-10 lg:col-span-5 lg:border-t-0 lg:border-r">
@@ -104,7 +104,7 @@ export default function LoginPage() {
                       <QrCode className="h-4 w-4" />
                     </div>
                     <span className="text-xs leading-relaxed text-slate-700">
-                      ৫% আজীবন ডিসকাউন্ট QR কার্ড ও সার্টিফিকেট
+                      ২% আজীবন ডিসকাউন্ট QR কার্ড ও সার্টিফিকেট
                     </span>
                   </div>
 
@@ -148,12 +148,13 @@ export default function LoginPage() {
 
               <form onSubmit={handleLogin} className="space-y-4">
                 <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                  <label htmlFor="login-phone" className="mb-1.5 block text-xs font-semibold text-slate-700">
                     মোবাইল নম্বর (১১ ডিজিট)
                   </label>
                   <div className="relative">
                     <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                     <input
+                      id="login-phone"
                       type="tel"
                       inputMode="tel"
                       autoComplete="tel"
@@ -167,12 +168,13 @@ export default function LoginPage() {
                 </div>
 
                 <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                  <label htmlFor="login-password" className="mb-1.5 block text-xs font-semibold text-slate-700">
                     পাসওয়ার্ড
                   </label>
                   <div className="relative">
                     <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                     <input
+                      id="login-password"
                       type={showPassword ? 'text' : 'password'}
                       autoComplete="current-password"
                       required

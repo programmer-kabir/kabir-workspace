@@ -9,7 +9,7 @@ export default function MembershipCardPreview({
   qrUrl = '',
   brandTitle = 'SUNAMSHOP',
   companyName = 'Supplylink Bangladesh Ltd.',
-  discountBadge = 'আজীবন ৫% ছাড়',
+  discountBadge = 'আজীবন ২% ছাড়',
   shareLabel = 'শেয়ার: ৳ ২০,০০০',
   qrLabel = '',
 }) {

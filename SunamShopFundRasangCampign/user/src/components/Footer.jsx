@@ -6,10 +6,10 @@ export default function Footer({ withBottomNav = false, brand: brandProp }) {
   return (
     <footer
       className={`border-t border-slate-200 bg-slate-50 text-slate-900 ${
-        withBottomNav ? 'pb-20 md:pb-0' : ''
+        withBottomNav ? 'pb-24 md:pb-0' : ''
       }`}
     >
-      <div className="w-full flex flex-col items-center justify-between gap-6 px-4 py-10 text-center sm:flex-row sm:px-8 sm:text-left lg:px-14">
+      <div className="mx-auto flex w-full max-w-5xl flex-col items-center justify-between gap-6 px-4 py-10 text-center sm:flex-row sm:px-6 sm:text-left">
         <div>
           <div className="flex flex-wrap items-center justify-center gap-2.5 sm:justify-start">
             <p className="text-base font-bold text-slate-900">{brand.footer_brand}</p>

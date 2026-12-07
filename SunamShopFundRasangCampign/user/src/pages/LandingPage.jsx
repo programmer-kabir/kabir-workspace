@@ -1,22 +1,20 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
-  ShieldCheck,
-  ArrowDown,
+  ArrowRight,
   CheckCircle2,
   TrendingUp,
   Percent,
-  CalendarClock,
-  ShoppingBag,
-  Store,
-  Landmark,
+  FileCheck2,
+  Calculator,
+  PieChart,
+  ShieldCheck,
+  ChevronDown,
   Users,
-  Lock,
 } from 'lucide-react';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import MobileBottomNav from '../components/MobileBottomNav';
-import MembershipCardPreview from '../components/MembershipCardPreview';
 import LeadForm from '../components/LeadForm';
 import { apiFetch } from '../utils/api';
 import { formatBdt, toBnDigits } from '../utils/formatters';
@@ -26,28 +24,11 @@ import {
   mergeSiteContent,
 } from '../utils/siteContent';
 
-const HIGHLIGHT_VALUE_COLORS = [
-  'text-[#06241D]',
-  'text-emerald-700',
-  'text-amber-700',
-  'text-slate-900',
-];
-
-const BENEFIT_META = [
-  { Icon: TrendingUp, boxCls: 'bg-emerald-50 text-emerald-700' },
-  { Icon: Percent, boxCls: 'bg-amber-50 text-amber-700' },
-  { Icon: CalendarClock, boxCls: 'bg-slate-100 text-[#06241D]' },
-];
-
-const CAPITAL_META = [
-  { Icon: ShoppingBag, boxCls: 'bg-[#06241D] text-white', barCls: 'bg-[#06241D]', amountCls: 'text-[#06241D]' },
-  { Icon: Store, boxCls: 'bg-amber-100 text-amber-800', barCls: 'bg-brass', amountCls: 'text-amber-700' },
-  { Icon: Landmark, boxCls: 'bg-emerald-100 text-emerald-800', barCls: 'bg-emerald-600', amountCls: 'text-emerald-700' },
-];
-
 export default function LandingPage() {
   const [summary, setSummary] = useState(null);
   const [siteContent, setSiteContent] = useState(() => getInitialSiteContent());
+  const [monthlyGrocery, setMonthlyGrocery] = useState(12000);
+  const [monthlyProfit, setMonthlyProfit] = useState(150000);
   const location = useLocation();
 
   const loadSummary = useCallback(async () => {
@@ -79,266 +60,358 @@ export default function LandingPage() {
 
   const totalSlots = summary?.total_slots ?? 100;
   const approved = summary?.approved_slots ?? 0;
-  const available = summary?.available_slots ?? totalSlots;
+  const pending = summary?.active_pending_slots ?? 0;
+  const available = summary?.available_slots ?? Math.max(0, totalSlots - (approved + pending));
   const confirmedAmount = summary?.confirmed_amount ?? 0;
-  const pct = Math.min(100, Math.round((approved / totalSlots) * 100));
+  const reservedAmount = summary?.reserved_amount ?? 0;
+  const raisedAmount = confirmedAmount + reservedAmount;
+  const targetAmount = summary?.target_amount ?? 2000000;
+  const pct = Math.min(100, Math.round(((approved + pending) / totalSlots) * 100));
+  const isBookingOpen = summary ? Boolean(summary.is_booking_open) : true;
 
-  const { brand, hero, demo_card: demoCard, about, capital, steps, authority, lead_form: leadForm } = siteContent;
+  const { brand, hero, steps, authority, lead_form: leadForm } = siteContent;
+
+  const annualSavings = Math.round(monthlyGrocery * 12 * 0.02);
+  const annualDividend = Math.round(monthlyProfit * 12 * 0.006);
+  const totalReturn = annualSavings + annualDividend;
+  const roiPercent = Math.round((totalReturn / 20000) * 100);
 
   return (
     <div id="top" className="relative min-h-screen bg-white text-slate-900">
       <Navbar brand={brand} />
 
-      {/* Section 1: Editorial White Hero with Signature Emerald-Gold Passbook Card */}
-      <section className="relative overflow-hidden border-b border-slate-200/80">
-        {/* Subtle crisp architectural background lines */}
-        <div
-          className="pointer-events-none absolute inset-0 opacity-[0.35]"
-          style={{
-            backgroundImage:
-              'linear-gradient(to right, rgba(6, 36, 29, 0.04) 1px, transparent 1px), linear-gradient(to bottom, rgba(6, 36, 29, 0.04) 1px, transparent 1px)',
-            backgroundSize: '56px 56px',
-          }}
-        />
-        <div className="pointer-events-none absolute -top-24 right-0 h-96 w-96 rounded-full bg-emerald-500/[0.06] blur-3xl" />
-        <div className="pointer-events-none absolute bottom-0 left-0 h-80 w-80 rounded-full bg-amber-500/[0.07] blur-3xl" />
+      {/* Section 1: App Hero Banner & Live FOMO Funding Progress Card */}
+      <section className="relative overflow-hidden bg-gradient-to-b from-[#022c22] via-[#064e3b] to-slate-50 px-4 pt-5 pb-8 sm:pt-10 sm:pb-12">
+        <div className="mx-auto max-w-3xl space-y-4 sm:space-y-5">
+          {/* Status Pills */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/15 px-3 py-1 text-[11px] font-semibold text-emerald-50 backdrop-blur-sm sm:text-xs">
+              <span className="relative flex h-2 w-2">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
+              </span>
+              <span>{hero.badge}</span>
+            </span>
 
-        <div className="relative w-full px-4 py-8 sm:px-8 sm:py-16 lg:px-14 lg:py-20">
-          <div className="grid grid-cols-1 items-center gap-8 sm:gap-12 lg:grid-cols-12">
-            {/* Left Copy & Primary Action */}
-            <div className="lg:col-span-7">
-              <div className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50/80 px-3.5 py-1 text-[11px] font-semibold text-[#06241D] sm:px-4 sm:py-1.5 sm:text-xs">
-                <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-700 sm:h-4 sm:w-4" />
-                <span>{hero.badge}</span>
+            <span
+              className={`rounded-full px-3 py-1 text-[11px] font-bold shadow-sm ${
+                isBookingOpen
+                  ? 'bg-amber-400 text-slate-950'
+                  : 'bg-rose-500 text-white'
+              }`}
+            >
+              {isBookingOpen ? 'স্লট উন্মুক্ত' : 'স্লট বন্ধ / পূর্ণ'}
+            </span>
+          </div>
+
+          {/* Hero Headline & Subtitle */}
+          <div className="text-white">
+            <h1 className="font-serif text-2xl font-bold leading-snug sm:text-4xl">
+              {hero.title}
+            </h1>
+            <p className="mt-2 text-xs leading-relaxed text-emerald-100/90 sm:text-sm">
+              {hero.description}
+            </p>
+          </div>
+
+          {/* Elevated White Live Funding Progress Card */}
+          <div className="rounded-3xl border border-slate-100 bg-white p-5 shadow-xl shadow-slate-900/15 sm:p-6">
+            <div className="mb-2.5 flex items-end justify-between gap-3">
+              <div className="min-w-0">
+                <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  সংগৃহীত ফান্ড (Confirmed + Reserved)
+                </span>
+                <span className="whitespace-nowrap font-mono text-2xl font-bold text-emerald-700 sm:text-3xl">
+                  {formatBdt(raisedAmount)}
+                </span>
               </div>
-
-              <h1 className="mt-4 font-serif text-[28px] font-bold leading-[1.24] tracking-tight text-[#06241D] sm:mt-5 sm:text-5xl lg:text-[52px]">
-                {hero.title}
-              </h1>
-
-              <p className="mt-3.5 max-w-2xl text-sm leading-relaxed text-slate-600 sm:mt-5 sm:text-lg">
-                {hero.description}
-              </p>
-
-              {/* CTA Buttons */}
-              <div className="mt-6 grid grid-cols-1 gap-2.5 sm:mt-8 sm:flex sm:flex-wrap sm:items-center sm:gap-3.5">
-                <a
-                  href="#interest-form"
-                  className="inline-flex min-h-[50px] w-full items-center justify-center gap-2.5 rounded-xl bg-[#06241D] px-7 py-3 text-sm font-bold text-white shadow-[0_14px_28px_-10px_rgba(6,36,29,0.45)] transition-all active:scale-[0.98] hover:-translate-y-0.5 hover:bg-[#0B3329] sm:w-auto"
-                >
-                  <span>{hero.primary_cta}</span>
-                  <ArrowDown className="h-4 w-4 text-brass-light" />
-                </a>
-                <a
-                  href="#about"
-                  className="inline-flex min-h-[48px] w-full items-center justify-center rounded-xl border border-slate-300 bg-white px-6 py-3 text-sm font-semibold text-slate-800 transition-all active:scale-[0.98] hover:border-slate-400 hover:bg-slate-50 sm:w-auto"
-                >
-                  {hero.secondary_cta}
-                </a>
-              </div>
-
-              {/* Clean Architectural Key Figures Strip */}
-              <div className="mt-7 grid grid-cols-2 divide-y divide-slate-200 rounded-2xl border border-slate-200 bg-white/95 shadow-sm sm:mt-9 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-                {(hero.highlights || []).map((item, idx) => (
-                  <div
-                    key={idx}
-                    className={`p-3.5 sm:p-4 ${idx % 2 === 1 ? 'border-l border-slate-200 sm:border-l-0' : ''}`}
-                  >
-                    <p className="text-xs font-medium text-slate-600">{item.label}</p>
-                    <p className={`mt-1 font-mono text-base font-bold sm:text-lg ${HIGHLIGHT_VALUE_COLORS[idx % HIGHLIGHT_VALUE_COLORS.length]}`}>
-                      {item.value}
-                    </p>
-                  </div>
-                ))}
+              <div className="shrink-0 text-right">
+                <span className="block text-[11px] text-slate-500">মোট লক্ষ্য</span>
+                <span className="whitespace-nowrap font-mono text-sm font-bold text-slate-700 sm:text-base">
+                  {formatBdt(targetAmount)}
+                </span>
               </div>
             </div>
 
-            {/* Right Centerpiece: Executive Founder Card + Live Funding Ledger */}
-            <div className="lg:col-span-5">
-              <div className="rounded-[1.75rem] border border-slate-200/90 bg-white p-4 shadow-[0_28px_65px_-20px_rgba(6,36,29,0.16)] sm:p-5 space-y-4">
-                <MembershipCardPreview
-                  slotCode={demoCard.slot_code}
-                  fullName={demoCard.full_name}
-                  phone={demoCard.phone}
-                  brandTitle={demoCard.brand}
-                  companyName={demoCard.company}
-                  discountBadge={demoCard.badge}
-                  shareLabel={demoCard.share_label}
-                  qrLabel={demoCard.qr_label}
-                  isSample
-                />
+            {/* Animated Progress Bar */}
+            <div className="mb-2.5 h-3.5 w-full overflow-hidden rounded-full border border-slate-200/70 bg-slate-100 p-0.5">
+              <div
+                className="h-2.5 rounded-full bg-gradient-to-r from-emerald-600 via-emerald-500 to-teal-400 transition-all duration-700"
+                style={{ width: `${Math.max(pct, raisedAmount > 0 ? 4 : 0)}%` }}
+              />
+            </div>
 
-                {/* Live Ledger Box */}
-                <div className="rounded-2xl border border-slate-200/90 bg-slate-50/90 p-4 space-y-3">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-semibold text-slate-600">
-                      {demoCard.ledger_title}
-                    </span>
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-bold text-emerald-800">
-                      {toBnDigits(available)} স্লট খালি আছে
+            <div className="mb-4 flex items-center justify-between text-xs font-bold">
+              <span className="font-mono text-emerald-700">
+                {toBnDigits(pct)}% সম্পন্ন
+              </span>
+              <span className="rounded-md bg-rose-50 px-2.5 py-0.5 text-rose-600">
+                {toBnDigits(available)}টি স্লট বাকি
+              </span>
+            </div>
+
+            {/* 3-Column Metric Tiles */}
+            <div className="grid grid-cols-3 gap-2 rounded-2xl border border-slate-100 bg-slate-50 p-3 text-center">
+              <div>
+                <div className="font-mono text-lg font-bold text-emerald-700 sm:text-xl">
+                  {toBnDigits(approved)}
+                </div>
+                <div className="text-[11px] font-medium text-slate-600 sm:text-xs">
+                  ভেরিফায়েড পরিবার
+                </div>
+              </div>
+              <div className="border-x border-slate-200">
+                <div className="font-mono text-lg font-bold text-amber-600 sm:text-xl">
+                  {toBnDigits(pending)}
+                </div>
+                <div className="text-[11px] font-medium text-slate-600 sm:text-xs">
+                  যাচাই চলমান
+                </div>
+              </div>
+              <div>
+                <div className="font-mono text-lg font-bold text-slate-900 sm:text-xl">
+                  {toBnDigits(available)}
+                </div>
+                <div className="text-[11px] font-medium text-slate-600 sm:text-xs">
+                  খালি স্লট
+                </div>
+              </div>
+            </div>
+
+            {/* Primary App CTA Button */}
+            <a
+              href="#interest-form"
+              className="mt-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-5 py-3.5 text-sm font-bold text-white shadow-lg shadow-emerald-600/25 transition-all active:scale-[0.98] hover:bg-emerald-700 sm:text-base"
+            >
+              <span>{hero.primary_cta}</span>
+              <ArrowRight className="h-4 w-4" />
+            </a>
+          </div>
+        </div>
+      </section>
+
+      {/* Section 2: Benefits Carousel, Interactive Calculator & Budget/Legal Accordions */}
+      <section id="about" className="scroll-mt-20 border-b border-slate-200/80 bg-slate-50/70 py-6 sm:py-10">
+        <div className="mx-auto max-w-5xl space-y-6 px-4 sm:px-6">
+          {/* Horizontal Swipeable Feature Highlights */}
+          <div>
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-sm font-bold uppercase tracking-wider text-slate-700">
+                বিনিয়োগকারীদের বিশেষ সুবিধাসমূহ
+              </h2>
+              <span className="text-[11px] font-medium text-slate-400 md:hidden">
+                ডানে স্লাইড করুন →
+              </span>
+            </div>
+
+            <div className="no-scrollbar flex snap-x gap-3 overflow-x-auto pb-2 md:grid md:grid-cols-3 md:overflow-visible md:pb-0">
+              <div className="flex min-w-[250px] snap-start items-start gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm md:min-w-0">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+                  <Percent className="h-5 w-5" />
+                </div>
+                <div>
+                  <div className="text-sm font-bold text-slate-900">আজীবন ২% ডিসকাউন্ট</div>
+                  <p className="mt-0.5 text-xs leading-relaxed text-slate-500">
+                    QR মেম্বারশিপ কার্ড স্ক্যান করে পরিবারের প্রতিটি বাজার বিলে ২% সরাসরি ছাড়।
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex min-w-[250px] snap-start items-start gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm md:min-w-0">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
+                  <TrendingUp className="h-5 w-5" />
+                </div>
+                <div>
+                  <div className="text-sm font-bold text-slate-900">বাৎসরিক ০.৬% লভ্যাংশ</div>
+                  <p className="mt-0.5 text-xs leading-relaxed text-slate-500">
+                    প্রতি বছর নিট লাভের ৬০% সরাসরি ১০০টি পরিবারের মাঝে সমানভাবে বণ্টন।
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex min-w-[250px] snap-start items-start gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm md:min-w-0">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-100 text-indigo-700">
+                  <FileCheck2 className="h-5 w-5" />
+                </div>
+                <div>
+                  <div className="text-sm font-bold text-slate-900">৩০০/- স্ট্যাম্প আইনি চুক্তি</div>
+                  <p className="mt-0.5 text-xs leading-relaxed text-slate-500">
+                    সাপ্লাইলিংক বাংলাদেশ লিমিটেডের সিল ও ডিজিটাল স্বাক্ষরযুক্ত পূর্ণাঙ্গ চুক্তিপত্র।
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Interactive ROI & Savings Calculator */}
+          <div id="calculator" className="scroll-mt-20 rounded-3xl border border-slate-800 bg-slate-900 p-5 text-white shadow-lg sm:p-7">
+            <div className="mb-5 flex items-center gap-2.5">
+              <div className="rounded-xl bg-emerald-500/20 p-2 text-emerald-400">
+                <Calculator className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold sm:text-lg">লভ্যাংশ ও বাজার সাশ্রয় ক্যালকুলেটর</h2>
+                <p className="text-[11px] text-slate-400">স্লাইডার সরিয়ে আপনার বাৎসরিক রিটার্ন দেখুন</p>
+              </div>
+            </div>
+
+            <div className="grid items-center gap-6 md:grid-cols-12">
+              {/* Touch Sliders */}
+              <div className="space-y-5 md:col-span-7">
+                <div className="rounded-2xl border border-slate-700/80 bg-slate-800/70 p-4">
+                  <div className="mb-2 flex items-center justify-between text-xs font-medium sm:text-sm">
+                    <span className="text-slate-300">মাসিক পারিবারিক বাজার:</span>
+                    <span className="font-mono text-base font-bold text-amber-400">
+                      ৳ {monthlyGrocery.toLocaleString('en-US')}
                     </span>
                   </div>
+                  <input
+                    type="range"
+                    min={3000}
+                    max={40000}
+                    step={1000}
+                    value={monthlyGrocery}
+                    onChange={(e) => setMonthlyGrocery(Number(e.target.value))}
+                    aria-label="মাসিক পারিবারিক বাজার"
+                    className="h-2 w-full cursor-pointer appearance-none rounded-lg bg-slate-700 accent-emerald-500"
+                  />
+                  <div className="mt-1.5 flex justify-between font-mono text-[10px] text-slate-400">
+                    <span>৳ ৩,০০০</span>
+                    <span>৳ ৪০,০০০</span>
+                  </div>
+                </div>
 
-                  <div className="flex items-baseline justify-between">
-                    <p className="font-mono text-xl font-bold text-[#06241D]">
-                      {toBnDigits(approved)}
-                      <span className="ml-1.5 font-sans text-xs font-medium text-slate-600">
-                        / {toBnDigits(totalSlots)} কনফার্ম হয়েছে
-                      </span>
-                    </p>
-                    <span className="font-mono text-xs font-bold text-emerald-700">
-                      {toBnDigits(pct)}%
+                <div className="rounded-2xl border border-slate-700/80 bg-slate-800/70 p-4">
+                  <div className="mb-2 flex items-center justify-between text-xs font-medium sm:text-sm">
+                    <span className="text-slate-300">শপের সম্ভাব্য মাসিক নিট লাভ:</span>
+                    <span className="font-mono text-base font-bold text-emerald-400">
+                      ৳ {monthlyProfit.toLocaleString('en-US')}
                     </span>
                   </div>
-
-                  <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-200">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-[#06241D] via-emerald-700 to-brass transition-all duration-500"
-                      style={{ width: `${Math.max(pct, approved > 0 ? 4 : 0)}%` }}
-                    />
+                  <input
+                    type="range"
+                    min={50000}
+                    max={400000}
+                    step={10000}
+                    value={monthlyProfit}
+                    onChange={(e) => setMonthlyProfit(Number(e.target.value))}
+                    aria-label="শপের সম্ভাব্য মাসিক নিট লাভ"
+                    className="h-2 w-full cursor-pointer appearance-none rounded-lg bg-slate-700 accent-emerald-500"
+                  />
+                  <div className="mt-1.5 flex justify-between font-mono text-[10px] text-slate-400">
+                    <span>৳ ৫০,০০০</span>
+                    <span>৳ ৪,০০,০০০</span>
                   </div>
+                </div>
+              </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 pt-2.5 text-xs text-slate-600">
-                    <span>
-                      সংগৃহীত: <strong className="text-slate-900">{formatBdt(confirmedAmount)}</strong>
+              {/* Summary Card */}
+              <div className="space-y-3 rounded-2xl border border-emerald-500/30 bg-gradient-to-br from-[#065f46] to-[#022c22] p-5 md:col-span-5">
+                <div className="flex items-center justify-between border-b border-white/10 pb-2.5 text-xs">
+                  <span className="text-slate-200">২% ছাড়ে বাৎসরিক সাশ্রয়:</span>
+                  <span className="font-mono text-base font-bold text-amber-400">
+                    ৳ {annualSavings.toLocaleString('en-US')}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between border-b border-white/10 pb-2.5 text-xs">
+                  <span className="text-slate-200">০.৬% শেয়ারে বাৎসরিক লভ্যাংশ:</span>
+                  <span className="font-mono text-base font-bold text-emerald-300">
+                    ৳ {annualDividend.toLocaleString('en-US')}
+                  </span>
+                </div>
+                <div className="pt-1">
+                  <span className="block text-[11px] text-slate-300">
+                    মোট বাৎসরিক রিটার্ন (সাশ্রয় + লভ্যাংশ):
+                  </span>
+                  <div className="mt-1 flex items-center justify-between gap-2">
+                    <span className="font-mono text-2xl font-bold text-white sm:text-3xl">
+                      ৳ {totalReturn.toLocaleString('en-US')}
                     </span>
-                    <span>{demoCard.ledger_note}</span>
+                    <span className="shrink-0 rounded-full bg-emerald-500/30 px-2.5 py-1 font-mono text-xs font-bold text-emerald-100">
+                      {roiPercent}% ROI
+                    </span>
                   </div>
                 </div>
               </div>
             </div>
           </div>
-        </div>
-      </section>
 
-      {/* Section 2: Benefits & Transparent Capital Breakdown */}
-      <section id="about" className="scroll-mt-20 border-b border-slate-200/80 bg-slate-50/60">
-        <div className="w-full px-4 py-10 sm:px-8 sm:py-16 lg:px-14 lg:py-20">
-          <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start">
-            {/* Left: Editorial Overview & 3 Core Privileges */}
-            <div className="lg:col-span-6 space-y-6">
-              <div>
-                <h2 className="font-serif text-2xl font-bold leading-snug text-[#06241D] sm:text-4xl">
-                  {about.title}
-                </h2>
-                <p className="mt-2.5 text-sm leading-relaxed text-slate-600 sm:text-base">
-                  {about.subtitle}
-                </p>
-              </div>
-
-              <div className="space-y-4">
-                {(about.benefits || []).map((benefit, idx) => {
-                  const { Icon, boxCls } = BENEFIT_META[idx % BENEFIT_META.length];
-                  return (
-                    <div
-                      key={idx}
-                      className="flex items-start gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5"
-                    >
-                      <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${boxCls}`}>
-                        <Icon className="h-5 w-5" />
-                      </div>
-                      <div>
-                        <h3 className="font-serif text-base font-bold text-[#06241D] sm:text-lg">
-                          {benefit.title}
-                        </h3>
-                        <p className="mt-1 text-xs leading-relaxed text-slate-600 sm:text-sm">
-                          {benefit.description}
-                        </p>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Right: Visual Capital Allocation Charter Card */}
-            <div className="lg:col-span-6">
-              <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-8 space-y-6">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
-                  <div>
-                    <p className="text-xs font-semibold text-emerald-700">{capital.kicker}</p>
-                    <h3 className="mt-1 font-serif text-xl font-bold text-[#06241D]">
-                      {capital.title}
-                    </h3>
-                  </div>
-                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-700">
-                    <Lock className="h-3 w-3 text-emerald-700" />
-                    {capital.badge}
+          {/* Collapsible Accordions: Budget Allocation & Legal Terms */}
+          <div className="space-y-3">
+            <details className="group overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm">
+              <summary className="flex cursor-pointer list-none items-center justify-between p-4 text-sm font-bold text-slate-800 select-none sm:text-base [&::-webkit-details-marker]:hidden">
+                <span className="flex items-center gap-2.5">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+                    <PieChart className="h-4 w-4" />
                   </span>
-                </div>
-
-                {/* Segmented Allocation Bar */}
+                  <span>২০ লক্ষ টাকার স্বচ্ছ বাজেট বণ্টন দেখুন</span>
+                </span>
+                <ChevronDown className="h-5 w-5 shrink-0 text-slate-400 transition-transform group-open:rotate-180" />
+              </summary>
+              <div className="space-y-3.5 border-t border-slate-100 px-4 pb-5 pt-3 text-xs sm:text-sm">
                 <div>
-                  <div className="flex h-4 w-full overflow-hidden rounded-full bg-slate-100">
-                    {(capital.items || []).map((item, idx) => {
-                      const meta = CAPITAL_META[idx % CAPITAL_META.length];
-                      return (
-                        <div
-                          key={idx}
-                          className={`h-full ${meta.barCls}`}
-                          style={{ width: `${Math.max(0, Math.min(100, Number(item.percent) || 0))}%` }}
-                          title={`${item.title} ${item.percent}%`}
-                        />
-                      );
-                    })}
+                  <div className="mb-1 flex justify-between gap-2 font-semibold">
+                    <span>১. প্রাথমিক পণ্য ক্রয় (গ্রোসারি ও নিত্যপণ্য)</span>
+                    <span className="shrink-0 whitespace-nowrap font-mono text-emerald-700">৳ ৯,৫০,০০০ (৪৭.৫%)</span>
                   </div>
-                  <div className="mt-2.5 flex w-full text-xs font-mono font-semibold text-slate-600">
-                    {(capital.items || []).map((item, idx) => {
-                      const meta = CAPITAL_META[idx % CAPITAL_META.length];
-                      const pctVal = Math.max(0, Math.min(100, Number(item.percent) || 0));
-                      return (
-                        <span
-                          key={idx}
-                          style={{ width: `${pctVal}%` }}
-                          className={`flex items-center gap-1.5 ${
-                            idx === (capital.items || []).length - 1 ? 'justify-end gap-1' : ''
-                          }`}
-                        >
-                          <span className={`h-2 w-2 shrink-0 rounded-full ${meta.barCls}`} />
-                          <span className="truncate">{item.short_label}</span>
-                        </span>
-                      );
-                    })}
+                  <div className="h-2 w-full rounded-full bg-slate-100">
+                    <div className="h-2 rounded-full bg-emerald-600" style={{ width: '47.5%' }} />
                   </div>
                 </div>
-
-                {/* Exact Taka Breakdown Rows */}
-                <div className="divide-y divide-slate-100">
-                  {(capital.items || []).map((item, idx) => {
-                    const meta = CAPITAL_META[idx % CAPITAL_META.length];
-                    const Icon = meta.Icon;
-                    return (
-                      <div key={idx} className="flex items-center justify-between gap-3 py-3.5">
-                        <div className="flex min-w-0 items-center gap-3">
-                          <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${meta.boxCls}`}>
-                            <Icon className="h-4 w-4" />
-                          </span>
-                          <div className="min-w-0">
-                            <p className="text-sm font-bold text-slate-900">{item.title}</p>
-                            <p className="text-xs text-slate-600">{item.subtitle}</p>
-                          </div>
-                        </div>
-                        <div className="shrink-0 text-right">
-                          <p className={`whitespace-nowrap font-mono text-sm font-bold ${meta.amountCls}`}>
-                            {item.amount}
-                          </p>
-                          <p className="text-xs font-semibold text-slate-600">
-                            {toBnDigits(item.percent)}%
-                          </p>
-                        </div>
-                      </div>
-                    );
-                  })}
+                <div>
+                  <div className="mb-1 flex justify-between gap-2 font-semibold">
+                    <span>২. দোকান অ্যাডভান্স, র‍্যাক ও ইন্টেরিয়র</span>
+                    <span className="shrink-0 whitespace-nowrap font-mono text-teal-700">৳ ৬,০০,০০০ (৩০%)</span>
+                  </div>
+                  <div className="h-2 w-full rounded-full bg-slate-100">
+                    <div className="h-2 rounded-full bg-teal-500" style={{ width: '30%' }} />
+                  </div>
+                </div>
+                <div>
+                  <div className="mb-1 flex justify-between gap-2 font-semibold">
+                    <span>৩. POS সফটওয়্যার, লাইসেন্স ও ব্র্যান্ডিং</span>
+                    <span className="shrink-0 whitespace-nowrap font-mono text-amber-700">৳ ১,৫০,০০০ (৭.৫%)</span>
+                  </div>
+                  <div className="h-2 w-full rounded-full bg-slate-100">
+                    <div className="h-2 rounded-full bg-amber-500" style={{ width: '7.5%' }} />
+                  </div>
+                </div>
+                <div>
+                  <div className="mb-1 flex justify-between gap-2 font-semibold">
+                    <span>৪. জরুরি রিজার্ভ ও চলতি মূলধন</span>
+                    <span className="shrink-0 whitespace-nowrap font-mono text-indigo-700">৳ ৩,০০,০০০ (১৫%)</span>
+                  </div>
+                  <div className="h-2 w-full rounded-full bg-slate-100">
+                    <div className="h-2 rounded-full bg-indigo-500" style={{ width: '15%' }} />
+                  </div>
                 </div>
               </div>
-            </div>
+            </details>
+
+            <details className="group overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm">
+              <summary className="flex cursor-pointer list-none items-center justify-between p-4 text-sm font-bold text-slate-800 select-none sm:text-base [&::-webkit-details-marker]:hidden">
+                <span className="flex items-center gap-2.5">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
+                    <ShieldCheck className="h-4 w-4" />
+                  </span>
+                  <span>চুক্তির মূল শর্ত ও আইনি সুরক্ষা নীতিমালা</span>
+                </span>
+                <ChevronDown className="h-5 w-5 shrink-0 text-slate-400 transition-transform group-open:rotate-180" />
+              </summary>
+              <div className="space-y-2.5 border-t border-slate-100 px-4 pb-5 pt-3 text-xs leading-relaxed text-slate-600 sm:text-sm">
+                <p>• <strong>পরিচালনা পর্ষদ:</strong> সাপ্লাইলিংক বাংলাদেশ লিমিটেডের চেয়ারম্যান জনাব মো: শুকুর আলী ও এমডি জনাব শাহরিয়ার রুবেল-এর সরাসরি তত্ত্বাবধানে পরিচালিত।</p>
+                <p>• <strong>লভ্যাংশ ও অডিট:</strong> বার্ষিক অডিট শেষে বণ্টনযোগ্য নিট মুনাফার ৬০% ১০০ পরিবারের মাঝে (০.৬% হারে) ৪৫ কার্যদিবসের মধ্যে প্রদান।</p>
+                <p>• <strong>লক-ইন ও এক্সিট:</strong> প্রথম ২ বছর লক-ইন পিরিয়ড। এরপর ৬০ দিনের নোটিশে শেয়ার হস্তান্তর বা মূলধন প্রত্যাহারের সুযোগ।</p>
+                <p>• <strong>নমিনি ও প্রতিনিধি অডিট:</strong> প্রতিটি স্লটে নমিনি যুক্ত করা বাধ্যতামূলক এবং প্রতি ৬ মাসে ৩ সদস্যের প্রতিনিধি দলের মাধ্যমে স্টক অডিট।</p>
+              </div>
+            </details>
           </div>
         </div>
       </section>
 
       {/* Section 3: 4-Step Process & Supplylink Authority Charter */}
       <section id="steps" className="scroll-mt-20 border-b border-slate-200/80 bg-white">
-        <div className="w-full px-4 py-10 sm:px-8 sm:py-16 lg:px-14 lg:py-20">
+        <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-14">
           <div className="max-w-2xl">
             <h2 className="font-serif text-2xl font-bold text-[#06241D] sm:text-4xl">
               {steps.title}

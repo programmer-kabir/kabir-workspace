@@ -7,7 +7,7 @@ export default function ProfitCalculator() {
   const [shopMonthlyNetProfit, setShopMonthlyNetProfit] = useState(250000);
 
   const investment = 20000;
-  const annualDiscountSavings = monthlyGrocery * 0.05 * 12;
+  const annualDiscountSavings = monthlyGrocery * 0.02 * 12;
   const annualProfitShare = shopMonthlyNetProfit * 0.006 * 12;
   const totalAnnualBenefit = annualDiscountSavings + annualProfitShare;
   const annualRoiPercent = Math.round((totalAnnualBenefit / investment) * 100);
@@ -100,12 +100,12 @@ export default function ProfitCalculator() {
           <div className="lg:col-span-6 flex flex-col justify-between space-y-5">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="rounded-2xl border border-obsidian-border bg-obsidian-soft/50 p-5">
-                <p className="text-xs text-emerald-200/75">৫% ডিসকাউন্টে বাৎসরিক সাশ্রয়</p>
+                <p className="text-xs text-emerald-200/75">২% ডিসকাউন্টে বাৎসরিক সাশ্রয়</p>
                 <p className="mt-2 font-mono text-2xl font-bold text-emerald-300">
                   {formatBdt(annualDiscountSavings)}
                 </p>
                 <p className="mt-1 text-[11px] text-emerald-100/60">
-                  মাসিক সাশ্রয় {formatBdt(monthlyGrocery * 0.05)}
+                  মাসিক সাশ্রয় {formatBdt(monthlyGrocery * 0.02)}
                 </p>
               </div>
 

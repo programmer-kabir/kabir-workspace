@@ -78,7 +78,7 @@ export default function LeadForm({
   };
 
   return (
-    <section id="interest-form" className="scroll-mt-20 relative w-full px-4 py-8 sm:px-8 sm:py-16 lg:px-14 lg:py-20">
+    <section id="interest-form" className="scroll-mt-20 relative mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 sm:py-14">
       <div className="grid grid-cols-1 overflow-hidden rounded-[1.5rem] sm:rounded-[2rem] border border-slate-200 bg-white shadow-[0_24px_60px_-15px_rgba(15,23,42,0.10)] lg:grid-cols-12">
         {/* Left on Desktop / Below Form on Mobile */}
         <div className="order-2 lg:order-1 flex flex-col justify-between border-t border-slate-200 bg-slate-50 p-6 text-slate-900 sm:p-10 lg:col-span-5 lg:border-t-0 lg:border-r">
@@ -177,10 +177,11 @@ export default function LeadForm({
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                  <label htmlFor="lead-full-name" className="mb-1.5 block text-xs font-semibold text-slate-700">
                     আপনার পূর্ণ নাম *
                   </label>
                   <input
+                    id="lead-full-name"
                     type="text"
                     required
                     autoComplete="name"
@@ -192,10 +193,11 @@ export default function LeadForm({
                 </div>
 
                 <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                  <label htmlFor="lead-phone" className="mb-1.5 block text-xs font-semibold text-slate-700">
                     মোবাইল নম্বর (১১ ডিজিট) *
                   </label>
                   <input
+                    id="lead-phone"
                     type="tel"
                     inputMode="tel"
                     autoComplete="tel"
@@ -209,10 +211,11 @@ export default function LeadForm({
               </div>
 
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                <label htmlFor="lead-address" className="mb-1.5 block text-xs font-semibold text-slate-700">
                   বর্তমান ঠিকানা *
                 </label>
                 <input
+                  id="lead-address"
                   type="text"
                   required
                   autoComplete="street-address"
@@ -224,10 +227,11 @@ export default function LeadForm({
               </div>
 
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                <label htmlFor="lead-note" className="mb-1.5 block text-xs font-semibold text-slate-700">
                   কিছু জানার বা বলার থাকলে লিখুন (ঐচ্ছিক)
                 </label>
                 <textarea
+                  id="lead-note"
                   rows={3}
                   value={leadNote}
                   onChange={(e) => setLeadNote(e.target.value)}

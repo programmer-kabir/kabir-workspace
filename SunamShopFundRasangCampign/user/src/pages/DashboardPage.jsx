@@ -205,16 +205,32 @@ export default function DashboardPage() {
   return (
     <div id="status-top" className="min-h-screen flex flex-col bg-white text-slate-900">
       {/* Header */}
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-xl safe-pt">
-        <div className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 sm:px-8 sm:py-3 lg:px-14">
-          <Link to="/" className="flex min-w-0 items-center gap-2.5 sm:gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-900 font-serif text-base font-bold text-brass-light shadow-sm ring-1 ring-brass/40 sm:h-10 sm:w-10 sm:rounded-2xl sm:text-lg">
-              S
+      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#022c22] text-white shadow-md safe-pt">
+        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
+          <Link to="/" className="group flex min-w-0 items-center gap-2.5">
+            <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 via-emerald-500 to-teal-600 text-slate-950 shadow-lg shadow-emerald-500/25 ring-1 ring-white/25 transition-transform duration-200 group-hover:scale-105">
+              <svg
+                className="h-5 w-5 text-slate-950"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z" />
+                <path d="M3 6h18" />
+                <path d="M16 10a4 4 0 0 1-8 0" />
+              </svg>
+              <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-[#022c22]" />
             </div>
-            <div className="min-w-0">
-              <p className="truncate text-sm font-bold text-slate-900">Sunamshop.com</p>
-              <p className="truncate text-[10px] text-slate-500 sm:text-[11px]">
-                ইনভেস্টর ড্যাশবোর্ড • <span className="font-semibold text-slate-800">Supplylink</span>
+            <div className="min-w-0 leading-none">
+              <p className="truncate text-[16px] font-extrabold tracking-tight text-white">
+                Sunamshop
+              </p>
+              <p className="mt-1 truncate text-[10px] font-medium tracking-wide text-slate-300/90">
+                ইনভেস্টর ড্যাশবোর্ড • <span className="text-emerald-300">Supplylink</span>
               </p>
             </div>
           </Link>
@@ -224,7 +240,7 @@ export default function DashboardPage() {
               type="button"
               onClick={loadProfile}
               aria-label="রিফ্রেশ"
-              className="inline-flex h-9 w-9 sm:w-auto sm:min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white sm:px-3 py-1.5 text-xs font-semibold text-slate-800 active:scale-95 hover:bg-slate-50"
+              className="inline-flex h-9 w-9 sm:w-auto items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/10 sm:px-3 py-1.5 text-xs font-semibold text-white active:scale-95 hover:bg-white/15"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
               <span className="hidden sm:inline">রিফ্রেশ</span>
@@ -232,7 +248,7 @@ export default function DashboardPage() {
             <button
               type="button"
               onClick={handleLogout}
-              className="inline-flex min-h-[36px] sm:min-h-[38px] items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-800 active:scale-95 hover:bg-rose-100"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-rose-400/30 bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-100 active:scale-95 hover:bg-rose-500/25"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span>লগআউট</span>
@@ -241,7 +257,7 @@ export default function DashboardPage() {
         </div>
       </header>
 
-      <main className="w-full flex-1 space-y-6 px-4 py-6 sm:space-y-7 sm:px-8 sm:py-8 lg:px-14">
+      <main className="mx-auto w-full max-w-5xl flex-1 space-y-6 px-4 py-6 sm:space-y-7 sm:px-6 sm:py-8">
         {errorMsg && (
           <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900">
             {errorMsg}
@@ -373,7 +389,7 @@ export default function DashboardPage() {
                     <div className="flex items-center gap-3">
                       <CreditCard className="h-5 w-5 text-emerald-700 shrink-0" />
                       <div>
-                        <p className="text-xs font-bold text-slate-900">৫% ডিসকাউন্ট কার্ড (PNG)</p>
+                        <p className="text-xs font-bold text-slate-900">২% ডিসকাউন্ট কার্ড (PNG)</p>
                         <p className="text-[11px] text-slate-500">
                           {downloadingPng ? 'ইমেজ তৈরি হচ্ছে...' : 'মোবাইল ইমেজ'}
                         </p>
@@ -394,7 +410,7 @@ export default function DashboardPage() {
                     <div className="flex items-center gap-3">
                       <CreditCard className="h-5 w-5 text-sky-700 shrink-0" />
                       <div>
-                        <p className="text-xs font-bold text-slate-900">৫% ডিসকাউন্ট কার্ড (PDF)</p>
+                        <p className="text-xs font-bold text-slate-900">২% ডিসকাউন্ট কার্ড (PDF)</p>
                         <p className="text-[11px] text-slate-500">প্রিন্টেবল কার্ড</p>
                       </div>
                     </div>
@@ -585,40 +601,72 @@ export default function DashboardPage() {
             {payments.length === 0 ? (
               <p className="text-xs text-slate-500">কোনো পেমেন্ট রেকর্ড পাওয়া যায়নি।</p>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-slate-200 text-slate-500">
-                      <th className="pb-2.5 font-semibold">ট্রানজেকশন আইডি</th>
-                      <th className="pb-2.5 font-semibold">মেথড</th>
-                      <th className="pb-2.5 font-semibold">পরিমাণ</th>
-                      <th className="pb-2.5 font-semibold">স্ট্যাটাস</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {payments.map((p) => {
-                      const badge = PAYMENT_STATUS_BADGE[p.payment_status] || {
-                        label: p.payment_status,
-                        cls: 'bg-slate-100 text-slate-700',
-                      };
-                      return (
-                        <tr key={p.id}>
-                          <td className="py-3 font-mono font-bold text-slate-900">
+              <>
+                <div className="space-y-3 sm:hidden">
+                  {payments.map((p) => {
+                    const badge = PAYMENT_STATUS_BADGE[p.payment_status] || {
+                      label: p.payment_status,
+                      cls: 'bg-slate-100 text-slate-700',
+                    };
+                    return (
+                      <div
+                        key={p.id}
+                        className="rounded-2xl border border-slate-100 bg-slate-50/70 p-3.5 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono font-bold text-slate-900">
                             {p.transaction_id}
-                          </td>
-                          <td className="py-3 uppercase text-slate-600">{p.payment_method}</td>
-                          <td className="py-3 font-mono font-bold text-slate-900">{formatBdt(p.amount)}</td>
-                          <td className="py-3">
-                            <span className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${badge.cls}`}>
-                              {badge.label}
-                            </span>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                          </span>
+                          <span className={`inline-block shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${badge.cls}`}>
+                            {badge.label}
+                          </span>
+                        </div>
+                        <div className="mt-2 flex items-center justify-between gap-2 text-slate-600">
+                          <span className="uppercase">{p.payment_method}</span>
+                          <span className="whitespace-nowrap font-mono text-sm font-bold text-slate-900">
+                            {formatBdt(p.amount)}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="hidden overflow-x-auto sm:block">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 text-slate-500">
+                        <th className="whitespace-nowrap pb-2.5 pr-4 font-semibold">ট্রানজেকশন আইডি</th>
+                        <th className="whitespace-nowrap pb-2.5 pr-4 font-semibold">মেথড</th>
+                        <th className="whitespace-nowrap pb-2.5 pr-4 font-semibold">পরিমাণ</th>
+                        <th className="whitespace-nowrap pb-2.5 font-semibold">স্ট্যাটাস</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {payments.map((p) => {
+                        const badge = PAYMENT_STATUS_BADGE[p.payment_status] || {
+                          label: p.payment_status,
+                          cls: 'bg-slate-100 text-slate-700',
+                        };
+                        return (
+                          <tr key={p.id}>
+                            <td className="whitespace-nowrap py-3 pr-4 font-mono font-bold text-slate-900">
+                              {p.transaction_id}
+                            </td>
+                            <td className="whitespace-nowrap py-3 pr-4 uppercase text-slate-600">{p.payment_method}</td>
+                            <td className="whitespace-nowrap py-3 pr-4 font-mono font-bold text-slate-900">{formatBdt(p.amount)}</td>
+                            <td className="whitespace-nowrap py-3">
+                              <span className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${badge.cls}`}>
+                                {badge.label}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </div>
         </div>

@@ -1,0 +1,1676 @@
+<!DOCTYPE html>
+<html lang="bn" class="scroll-smooth">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#064e3b">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <title>SUNAM.SHOP — Powered by SupplyLink | ইনভেস্টর ও ফান্ড রেইজিং অ্যাপ</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Hind Siliguri & Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- QRCode.js Library -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Hind Siliguri', 'Inter', 'sans-serif'],
+                        eng: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#ecfdf5',
+                            100: '#d1fae5',
+                            500: '#10b981',
+                            600: '#059669',
+                            700: '#047857',
+                            800: '#065f46',
+                            900: '#064e3b',
+                            950: '#022c22',
+                        },
+                        gold: {
+                            400: '#fbbf24',
+                            500: '#f59e0b',
+                            600: '#d97706',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { 
+            font-family: 'Hind Siliguri', sans-serif; 
+            background-color: #f1f5f9; 
+            -webkit-tap-highlight-color: transparent;
+            overscroll-behavior-y: none;
+        }
+        .eng-num { font-family: 'Inter', sans-serif; }
+        
+        /* Native Android Ripple & Active Press Feedback */
+        .app-press:active { transform: scale(0.97); transition: transform 0.1s ease; }
+        
+        /* Hide scrollbars for horizontal native carousels */
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+        /* Android Bottom Sheet Animation */
+        @keyframes slideUpSheet {
+            from { transform: translateY(100%); opacity: 0.6; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+        .bottom-sheet-enter { animation: slideUpSheet 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
+
+        /* Safe Area Padding for Bottom Nav */
+        .pb-safe-nav { padding-bottom: calc(5.2rem + env(safe-area-inset-bottom)); }
+        .bottom-nav-safe { padding-bottom: env(safe-area-inset-bottom); }
+
+        @media print {
+            body * { visibility: hidden; }
+            #printableArea, #printableArea * { visibility: visible; }
+            #printableArea { position: absolute; left: 0; top: 0; width: 100%; background: white; padding: 16px; max-height: none !important; overflow: visible !important; }
+            .no-print { display: none !important; }
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased selection:bg-brand-600 selection:text-white pb-safe-nav md:pb-12">
+
+    <!-- Toast Notification Container (Android Snackbar Style) -->
+    <div id="toastContainer" class="fixed top-16 left-1/2 -translate-x-1/2 md:left-auto md:right-5 md:translate-x-0 z-50 flex flex-col gap-2 w-[92%] max-w-sm pointer-events-none"></div>
+
+    <!-- ===================================================================== -->
+    <!-- NATIVE ANDROID TOP APP BAR                                            -->
+    <!-- ===================================================================== -->
+    <header class="sticky top-0 z-40 bg-brand-950 text-white shadow-md no-print">
+        <div class="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between">
+            <!-- App Brand Identity -->
+            <div class="flex items-center gap-2.5 cursor-pointer app-press group" onclick="switchView('landing')">
+                <div class="relative w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-400 via-brand-500 to-teal-600 flex items-center justify-center text-slate-950 shadow-lg shadow-brand-500/25 ring-1 ring-white/25 group-hover:scale-105 transition-transform">
+                    <svg class="w-5 h-5 text-slate-950" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/>
+                        <path d="M3 6h18"/>
+                        <path d="M16 10a4 4 0 0 1-8 0"/>
+                    </svg>
+                    <span class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-gold-400 ring-2 ring-brand-950"></span>
+                </div>
+                <div class="leading-none">
+                    <div class="font-extrabold text-[17px] tracking-tight eng-num text-white">SUNAM<span class="text-gold-400">.</span><span class="text-emerald-400">SHOP</span></div>
+                    <span class="block text-[10px] text-slate-300/90 font-eng tracking-wide mt-1">Powered by SupplyLink</span>
+                </div>
+            </div>
+
+            <!-- Desktop Quick Tabs (Hidden on Mobile, replaced by Bottom Nav) -->
+            <div class="hidden md:flex items-center gap-5 text-xs font-semibold text-slate-300">
+                <button onclick="switchView('landing')" class="hover:text-white transition">হোম</button>
+                <button onclick="switchView('landing'); scrollToSection('calculator')" class="hover:text-white transition">ক্যালকুলেটর</button>
+                <button onclick="switchView('landing'); scrollToSection('apply')" class="hover:text-white transition">স্লট বুকিং</button>
+                <button onclick="switchView('verify')" class="hover:text-white transition">QR ভেরিফিকেশন</button>
+            </div>
+
+            <!-- Right Action Pills -->
+            <div class="flex items-center gap-2">
+                <button onclick="switchView('investorLogin')" class="hidden md:flex px-3 py-1.5 rounded-full text-xs font-bold bg-brand-600 hover:bg-brand-500 text-white items-center gap-1.5 transition">
+                    <i data-lucide="user-check" class="w-3.5 h-3.5"></i> <span id="navInvestorTextDesktop">ইনভেস্টর পোর্টাল</span>
+                </button>
+                <button onclick="switchView('adminLogin')" class="px-3 py-1.5 rounded-full text-xs font-bold bg-white/10 hover:bg-white/20 text-gold-400 border border-white/15 flex items-center gap-1.5 app-press transition">
+                    <i data-lucide="shield" class="w-3.5 h-3.5"></i> <span id="navAdminText">অ্যাডমিন</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- ===================================================================== -->
+    <!-- APP SHELL CONTAINER (MOBILE-FIRST MAX-WIDTH APP VIEWPORT)             -->
+    <!-- ===================================================================== -->
+    <div class="max-w-5xl mx-auto">
+
+        <!-- ================================================================= -->
+        <!-- VIEW 1: PUBLIC LANDING PAGE (NATIVE APP HOME FEED)                -->
+        <!-- ================================================================= -->
+        <main id="view-landing" class="view-section">
+            
+            <!-- Top App Hero Banner & Live FOMO Card -->
+            <section class="bg-gradient-to-b from-brand-950 via-brand-900 to-slate-100 pt-4 pb-6 px-4">
+                <div class="max-w-3xl mx-auto space-y-4">
+                    
+                    <!-- Company Pill -->
+                    <div class="flex items-center justify-between">
+                        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-brand-200 text-[11px] font-medium">
+                            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+                            অনুমোদিত ফান্ড রেইজিং প্রজেক্ট
+                        </span>
+                        <span id="heroSlotBadge" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-gold-500 text-slate-950 shadow-sm">
+                            স্লট উন্মুক্ত
+                        </span>
+                    </div>
+
+                    <!-- App Headline -->
+                    <div class="text-white">
+                        <h1 class="text-2xl sm:text-4xl font-bold leading-snug">
+                            আপনার পরিবারের নিজস্ব সুপার শপ—<span class="text-brand-400">সোনামশপ ডট কম</span>
+                        </h1>
+                        <p class="text-slate-300 text-xs sm:text-sm mt-1.5 leading-relaxed">
+                            ১০০টি নির্বাচিত পরিবারের যৌথ মালিকানায় ২০ লক্ষ টাকার রিটেইল চেইন। এককালীন ৳ ২০,০০০ বিনিয়োগে আজীবন ২% বাজার ছাড় ও ০.৬% লভ্যাংশ।
+                        </p>
+                    </div>
+
+                    <!-- Native Material Elevation Card: Live Funding Progress -->
+                    <div class="bg-white rounded-3xl p-5 shadow-xl shadow-slate-900/10 border border-slate-100">
+                        <div class="flex justify-between items-end mb-2">
+                            <div>
+                                <span class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">সংগৃহীত ফান্ড (Confirmed + Reserved)</span>
+                                <span id="heroRaisedAmount" class="text-2xl sm:text-3xl font-bold text-brand-700 eng-num">৳ ০</span>
+                            </div>
+                            <div class="text-right">
+                                <span class="text-[11px] text-slate-400 block">মোট লক্ষ্য</span>
+                                <span class="text-sm sm:text-base font-bold text-slate-700 eng-num">৳ ২০,০০,০০০</span>
+                            </div>
+                        </div>
+
+                        <!-- Animated Progress Bar -->
+                        <div class="w-full bg-slate-100 rounded-full h-3.5 mb-2 overflow-hidden p-0.5 border border-slate-200/60">
+                            <div id="heroProgressBar" class="bg-gradient-to-r from-brand-600 via-emerald-500 to-teal-400 h-2.5 rounded-full transition-all duration-700" style="width: 0%"></div>
+                        </div>
+
+                        <div class="flex justify-between items-center text-xs font-bold mb-4">
+                            <span id="heroPercentText" class="text-brand-700 eng-num">0% সম্পন্ন</span>
+                            <span id="heroRemainingSlotsText" class="px-2 py-0.5 rounded-md bg-rose-50 text-rose-600">১০০টি স্লট বাকি</span>
+                        </div>
+
+                        <!-- 3-Column Native Metric Tiles -->
+                        <div class="grid grid-cols-3 gap-2 bg-slate-50 p-3 rounded-2xl border border-slate-100 text-center">
+                            <div>
+                                <div id="statApproved" class="text-lg sm:text-xl font-bold text-brand-700 eng-num">0</div>
+                                <div class="text-[10px] sm:text-xs text-slate-500 font-medium">ভেরিফায়েড পরিবার</div>
+                            </div>
+                            <div class="border-x border-slate-200">
+                                <div id="statPending" class="text-lg sm:text-xl font-bold text-amber-600 eng-num">0</div>
+                                <div class="text-[10px] sm:text-xs text-slate-500 font-medium">যাচাই চলমান</div>
+                            </div>
+                            <div>
+                                <div id="statAvailable" class="text-lg sm:text-xl font-bold text-slate-900 eng-num">100</div>
+                                <div class="text-[10px] sm:text-xs text-slate-500 font-medium">খালি স্লট</div>
+                            </div>
+                        </div>
+
+                        <!-- Primary App CTA Button -->
+                        <button onclick="scrollToSection('apply')" class="mt-4 w-full py-3.5 rounded-2xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-sm sm:text-base shadow-lg shadow-brand-600/25 flex items-center justify-center gap-2 app-press transition">
+                            <span>এখনই আপনার স্লট বুক করুন (৳ ২০,০০০)</span>
+                            <i data-lucide="arrow-right" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Horizontal Swipeable Feature Highlights (Native App Carousel) -->
+            <section class="px-4 py-2">
+                <div class="flex items-center justify-between mb-2.5">
+                    <h2 class="text-sm font-bold text-slate-700 uppercase tracking-wider">বিনিয়োগকারীদের বিশেষ সুবিধাসমূহ</h2>
+                    <span class="text-[11px] text-slate-400 md:hidden">ডানে স্লাইড করুন →</span>
+                </div>
+                <div class="flex md:grid md:grid-cols-3 gap-3 overflow-x-auto no-scrollbar pb-2 snap-x">
+                    <div class="min-w-[240px] md:min-w-0 snap-start bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex items-start gap-3">
+                        <div class="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                            <i data-lucide="percent" class="w-5 h-5"></i>
+                        </div>
+                        <div>
+                            <div class="font-bold text-sm text-slate-900">আজীবন ২% ডিসকাউন্ট</div>
+                            <p class="text-xs text-slate-500 mt-0.5 leading-relaxed">QR মেম্বারশিপ কার্ড স্ক্যান করে পরিবারের প্রতিটি বাজার বিলে ২% সরাসরি ছাড়।</p>
+                        </div>
+                    </div>
+
+                    <div class="min-w-[240px] md:min-w-0 snap-start bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex items-start gap-3">
+                        <div class="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                            <i data-lucide="trending-up" class="w-5 h-5"></i>
+                        </div>
+                        <div>
+                            <div class="font-bold text-sm text-slate-900">বাৎসরিক ০.৬% লভ্যাংশ</div>
+                            <p class="text-xs text-slate-500 mt-0.5 leading-relaxed">প্রতি বছর নিট লাভের ৬০% সরাসরি ১০০টি পরিবারের মাঝে সমানভাবে বণ্টন।</p>
+                        </div>
+                    </div>
+
+                    <div class="min-w-[240px] md:min-w-0 snap-start bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex items-start gap-3">
+                        <div class="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
+                            <i data-lucide="file-check-2" class="w-5 h-5"></i>
+                        </div>
+                        <div>
+                            <div class="font-bold text-sm text-slate-900">৩০০/- স্ট্যাম্প আইনি চুক্তি</div>
+                            <p class="text-xs text-slate-500 mt-0.5 leading-relaxed">সাপ্লাইলিংক বাংলাদেশ লিমিটেডের সিল ও ডিজিটাল স্বাক্ষরযুক্ত পূর্ণাঙ্গ চুক্তিপত্র।</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Interactive ROI & Savings Calculator (App Widget Style) -->
+            <section id="calculator" class="px-4 py-4">
+                <div class="bg-slate-900 text-white rounded-3xl p-5 sm:p-7 shadow-lg border border-slate-800">
+                    <div class="flex items-center gap-2.5 mb-5">
+                        <div class="p-2 rounded-xl bg-brand-500/20 text-brand-400">
+                            <i data-lucide="calculator" class="w-5 h-5"></i>
+                        </div>
+                        <div>
+                            <h2 class="font-bold text-base sm:text-lg">লভ্যাংশ ও বাজার সাশ্রয় ক্যালকুলেটর</h2>
+                            <p class="text-[11px] text-slate-400">স্লাইডার সরিয়ে আপনার বাৎসরিক রিটার্ন দেখুন</p>
+                        </div>
+                    </div>
+
+                    <div class="grid md:grid-cols-12 gap-6 items-center">
+                        <!-- Touch Sliders -->
+                        <div class="md:col-span-7 space-y-5">
+                            <div class="bg-slate-800/70 p-4 rounded-2xl border border-slate-700/80">
+                                <div class="flex justify-between text-xs sm:text-sm font-medium mb-2">
+                                    <span class="text-slate-300">মাসিক পারিবারিক বাজার:</span>
+                                    <span id="calcGroceryVal" class="text-gold-400 font-bold text-base eng-num">৳ ১২,০০০</span>
+                                </div>
+                                <input type="range" id="calcGrocerySlider" min="3000" max="40000" step="1000" value="12000" class="w-full h-2 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-brand-500">
+                                <div class="flex justify-between text-[10px] text-slate-400 mt-1.5 eng-num">
+                                    <span>৳ ৩,০০০</span>
+                                    <span>৳ ৪০,০০০</span>
+                                </div>
+                            </div>
+
+                            <div class="bg-slate-800/70 p-4 rounded-2xl border border-slate-700/80">
+                                <div class="flex justify-between text-xs sm:text-sm font-medium mb-2">
+                                    <span class="text-slate-300">শপের সম্ভাব্য মাসিক নিট লাভ:</span>
+                                    <span id="calcProfitVal" class="text-brand-400 font-bold text-base eng-num">৳ ১,৫০,০০০</span>
+                                </div>
+                                <input type="range" id="calcProfitSlider" min="50000" max="400000" step="10000" value="150000" class="w-full h-2 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-brand-500">
+                                <div class="flex justify-between text-[10px] text-slate-400 mt-1.5 eng-num">
+                                    <span>৳ ৫০,০০০</span>
+                                    <span>৳ ৪,০০,০০০</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Summary Card -->
+                        <div class="md:col-span-5 bg-gradient-to-br from-brand-800 to-brand-950 border border-brand-500/30 rounded-2xl p-5 space-y-3">
+                            <div class="flex justify-between items-center text-xs border-b border-white/10 pb-2.5">
+                                <span class="text-slate-300">২% ছাড়ে বাৎসরিক সাশ্রয়:</span>
+                                <span id="calcAnnualSavings" class="font-bold text-base text-gold-400 eng-num">৳ ২,৮৮০</span>
+                            </div>
+                            <div class="flex justify-between items-center text-xs border-b border-white/10 pb-2.5">
+                                <span class="text-slate-300">০.৬% শেয়ারে বাৎসরিক লভ্যাংশ:</span>
+                                <span id="calcAnnualDividend" class="font-bold text-base text-brand-300 eng-num">৳ ১০,৮০০</span>
+                            </div>
+                            <div class="pt-1">
+                                <span class="text-[11px] text-slate-300 block">মোট বাৎসরিক রিটার্ন (সাশ্রয় + লভ্যাংশ):</span>
+                                <div class="flex items-center justify-between mt-1">
+                                    <span id="calcTotalReturn" class="text-2xl sm:text-3xl font-bold text-white eng-num">৳ ১৩,৬৮০</span>
+                                    <span id="calcRoiPercent" class="px-2.5 py-1 rounded-full bg-brand-500/30 text-brand-200 text-xs font-bold eng-num">৬৮% ROI</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Collapsible Accordion: Budget Allocation & Legal Terms (Saves Vertical Scroll on Mobile) -->
+            <section class="px-4 py-2 space-y-3">
+                <!-- Accordion 1: Budget -->
+                <details class="group bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
+                    <summary class="flex items-center justify-between p-4 cursor-pointer list-none font-bold text-sm sm:text-base text-slate-800 select-none">
+                        <span class="flex items-center gap-2.5">
+                            <span class="w-8 h-8 rounded-xl bg-brand-50 text-brand-700 flex items-center justify-center"><i data-lucide="pie-chart" class="w-4 h-4"></i></span>
+                            ২০ লক্ষ টাকার স্বচ্ছ বাজেট বণ্টন দেখুন
+                        </span>
+                        <i data-lucide="chevron-down" class="w-5 h-5 text-slate-400 group-open:rotate-180 transition-transform"></i>
+                    </summary>
+                    <div class="px-4 pb-5 pt-2 border-t border-slate-100 space-y-3.5 text-xs sm:text-sm">
+                        <div>
+                            <div class="flex justify-between font-semibold mb-1">
+                                <span>১. প্রাথমিক পণ্য ক্রয় (গ্রোসারি ও নিত্যপণ্য)</span>
+                                <span class="text-brand-700 eng-num">৳ ৯,৫০,০০০ (৪৭.৫%)</span>
+                            </div>
+                            <div class="w-full bg-slate-100 h-2 rounded-full"><div class="bg-brand-600 h-2 rounded-full" style="width: 47.5%"></div></div>
+                        </div>
+                        <div>
+                            <div class="flex justify-between font-semibold mb-1">
+                                <span>২. দোকান অ্যাডভান্স, র‍্যাক ও ইন্টেরিয়র</span>
+                                <span class="text-teal-700 eng-num">৳ ৬,০০,০০০ (৩০%)</span>
+                            </div>
+                            <div class="w-full bg-slate-100 h-2 rounded-full"><div class="bg-teal-500 h-2 rounded-full" style="width: 30%"></div></div>
+                        </div>
+                        <div>
+                            <div class="flex justify-between font-semibold mb-1">
+                                <span>৩. POS সফটওয়্যার, লাইসেন্স ও ব্র্যান্ডিং</span>
+                                <span class="text-amber-700 eng-num">৳ ১,৫০,০০০ (৭.৫%)</span>
+                            </div>
+                            <div class="w-full bg-slate-100 h-2 rounded-full"><div class="bg-amber-500 h-2 rounded-full" style="width: 7.5%"></div></div>
+                        </div>
+                        <div>
+                            <div class="flex justify-between font-semibold mb-1">
+                                <span>৪. জরুরি রিজার্ভ ও চলতি মূলধন</span>
+                                <span class="text-indigo-700 eng-num">৳ ৩,০০,০০০ (১৫%)</span>
+                            </div>
+                            <div class="w-full bg-slate-100 h-2 rounded-full"><div class="bg-indigo-500 h-2 rounded-full" style="width: 15%"></div></div>
+                        </div>
+                    </div>
+                </details>
+
+                <!-- Accordion 2: Legal Protection -->
+                <details class="group bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
+                    <summary class="flex items-center justify-between p-4 cursor-pointer list-none font-bold text-sm sm:text-base text-slate-800 select-none">
+                        <span class="flex items-center gap-2.5">
+                            <span class="w-8 h-8 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center"><i data-lucide="shield-check" class="w-4 h-4"></i></span>
+                            চুক্তির মূল শর্ত ও আইনি সুরক্ষা নীতিমালা
+                        </span>
+                        <i data-lucide="chevron-down" class="w-5 h-5 text-slate-400 group-open:rotate-180 transition-transform"></i>
+                    </summary>
+                    <div class="px-4 pb-5 pt-2 border-t border-slate-100 space-y-2.5 text-xs sm:text-sm text-slate-600 leading-relaxed">
+                        <p>• <strong>পরিচালনা পর্ষদ:</strong> সাপ্লাইলিংক বাংলাদেশ লিমিটেডের চেয়ারম্যান জনাব মো: শুকুর আলী ও এমডি জনাব শাহরিয়ার রুবেল-এর সরাসরি তত্ত্বাবধানে পরিচালিত।</p>
+                        <p>• <strong>লভ্যাংশ ও অডিট:</strong> বার্ষিক অডিট শেষে বণ্টনযোগ্য নিট মুনাফার ৬০% ১০০ পরিবারের মাঝে (০.৬% হারে) ৪৫ কার্যদিবসের মধ্যে প্রদান।</p>
+                        <p>• <strong>লক-ইন ও এক্সিট:</strong> প্রথম ২ বছর লক-ইন পিরিয়ড। এরপর ৬০ দিনের নোটিশে শেয়ার হস্তান্তর বা মূলধন প্রত্যাহারের সুযোগ।</p>
+                        <p>• <strong>নমিনি ও প্রতিনিধি অডিট:</strong> প্রতিটি স্লটে নমিনি যুক্ত করা বাধ্যতামূলক এবং প্রতি ৬ মাসে ৩ সদস্যের প্রতিনিধি দলের মাধ্যমে স্টক অডিট।</p>
+                    </div>
+                </details>
+            </section>
+
+            <!-- ================================================================= -->
+            <!-- STEP-BY-STEP MOBILE APPLICATION & SLOT BOOKING FORM               -->
+            <!-- ================================================================= -->
+            <section id="apply" class="px-4 py-6">
+                <div class="mb-4">
+                    <span class="text-[11px] font-bold uppercase tracking-wider text-brand-700">অনলাইন স্লট বুকিং</span>
+                    <h2 class="text-xl sm:text-2xl font-bold text-slate-900">ফাউন্ডার মেম্বারশিপ আবেদন ফর্ম</h2>
+                </div>
+
+                <!-- Native Copyable Payment Cards -->
+                <div class="bg-amber-50/90 border border-amber-200 rounded-2xl p-4 mb-5 space-y-3">
+                    <div class="text-xs font-bold text-amber-900 flex items-center gap-1.5">
+                        <i data-lucide="landmark" class="w-4 h-4 text-amber-700"></i> ধাপ ০: নিচের যেকোনো মাধ্যমে ৳ ২০,০০০ জমা দিন
+                    </div>
+                    <div class="grid sm:grid-cols-3 gap-3">
+                        <div class="bg-white p-3.5 rounded-xl border border-amber-200/80 flex items-center justify-between">
+                            <div>
+                                <div class="text-[10px] font-bold text-slate-400 uppercase">DBBL ব্যাংক অ্যাকাউন্ট</div>
+                                <div class="text-xs font-bold text-slate-800">Supplylink Bangladesh Ltd.</div>
+                                <div class="font-mono font-bold text-sm text-brand-700 eng-num mt-0.5">1051100045892</div>
+                            </div>
+                            <button type="button" onclick="copyText('1051100045892')" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1 app-press">
+                                <i data-lucide="copy" class="w-3.5 h-3.5"></i> কপি
+                            </button>
+                        </div>
+                        <div class="bg-white p-3.5 rounded-xl border border-pink-200 flex items-center justify-between">
+                            <div>
+                                <div class="text-[10px] font-bold text-pink-600 uppercase">বিকাশ পার্সোনাল (Send Money)</div>
+                                <div class="text-xs font-bold text-slate-800">SUNAM.SHOP Official</div>
+                                <div class="font-mono font-bold text-sm text-pink-700 eng-num mt-0.5">01941145876</div>
+                            </div>
+                            <button type="button" onclick="copyText('01941145876')" class="px-3 py-2 rounded-xl bg-pink-50 hover:bg-pink-100 text-pink-700 text-xs font-bold flex items-center gap-1 app-press">
+                                <i data-lucide="copy" class="w-3.5 h-3.5"></i> কপি
+                            </button>
+                        </div>
+                        <div class="bg-white p-3.5 rounded-xl border border-amber-200/80 flex items-center justify-between">
+                            <div>
+                                <div class="text-[10px] font-bold text-slate-400 uppercase">বিকাশ / নগদ মার্চেন্ট</div>
+                                <div class="text-xs font-bold text-slate-800">Sunamshop Official</div>
+                                <div class="font-mono font-bold text-sm text-brand-700 eng-num mt-0.5">01700000000</div>
+                            </div>
+                            <button type="button" onclick="copyText('01700000000')" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1 app-press">
+                                <i data-lucide="copy" class="w-3.5 h-3.5"></i> কপি
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Slot Full Banner -->
+                <div id="slotClosedBanner" class="hidden bg-rose-50 border-2 border-rose-300 rounded-3xl p-6 text-center">
+                    <i data-lucide="alert-octagon" class="w-10 h-10 text-rose-600 mx-auto mb-2"></i>
+                    <h3 class="text-lg font-bold text-rose-900">সকল ১০০টি স্লট পূর্ণ হয়ে গেছে</h3>
+                    <p class="text-rose-700 text-xs mt-1">কোনো পেন্ডিং স্লট ২৪ ঘণ্টার মধ্যে ভেরিফাই না হলে পুনরায় এখানে উন্মুক্ত হবে।</p>
+                </div>
+
+                <!-- Mobile-Optimized Form -->
+                <form id="investorApplicationForm" onsubmit="handleInvestorSubmit(event)" class="space-y-4">
+                    
+                    <!-- Card 1: Personal Info -->
+                    <div class="bg-white rounded-3xl p-5 shadow-sm border border-slate-200/90 space-y-4">
+                        <h3 class="font-bold text-sm text-brand-800 flex items-center gap-2 border-b border-slate-100 pb-2.5">
+                            <span class="w-6 h-6 rounded-full bg-brand-600 text-white text-xs flex items-center justify-center eng-num">১</span>
+                            আবেদনকারীর তথ্য (NID অনুযায়ী)
+                        </h3>
+                        <div class="grid sm:grid-cols-2 gap-3.5">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-600 mb-1">পূর্ণ নাম *</label>
+                                <input type="text" id="appFullName" required placeholder="যেমন: মো: আব্দুল করিম" class="w-full h-12 px-4 rounded-xl bg-slate-50 border border-slate-300 focus:bg-white focus:ring-2 focus:ring-brand-500 outline-none text-sm">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-600 mb-1">পিতা / স্বামীর নাম *</label>
+                                <input type="text" id="appGuardianName" required placeholder="পিতা বা স্বামীর নাম" class="w-full h-12 px-4 rounded-xl bg-slate-50 border border-slate-300 focus:bg-white focus:ring-2 focus:ring-brand-500 outline-none text-sm">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-600 mb-1">মোবাইল নম্বর (লগইন আইডি) *</label>
+                                <input type="tel" id="appPhone" required pattern="01[3-9][0-9]{8}" placeholder="017XXXXXXXX" class="w-full h-12 px-4 rounded-xl bg-slate-50 border border-slate-300 focus:bg-white focus:ring-2 focus:ring-brand-500 outline-none text-sm eng-num">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-600 mb-1">NID নম্বর (১০/১৩/১৭ ডিজিট) *</label>
+                                <input type="text" id="appNid" required placeholder="জাতীয় পরিচয়পত্র নম্বর" class="w-full h-12 px-4 rounded-xl bg-slate-50 border border-slate-300 focus:bg-white focus:ring-2 focus:ring-brand-500 outline-none text-sm eng-num">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-600 mb-1">পাসওয়ার্ড সেট করুন *</label>
+                                <input type="password" id="appPassword" required minlength="6" placeholder="কমপক্ষে ৬ অক্ষর" class="w-full h-12 px-4 rounded-xl bg-slate-50 border border-slate-300 focus:bg-white focus:ring-2 focus:ring-brand-500 outline-none text-sm">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-600 mb-1">বর্তমান ঠিকানা *</label>
+                                <input type="text" id="appAddress" required placeholder="বাসা, রোড, এলাকা, জেলা" class="w-full h-12 px-4 rounded-xl bg-slate-50 border border-slate-300 focus:bg-white focus:ring-2 focus:ring-brand-500 outline-none text-sm">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Card 2: Nominee Info -->
+                    <div class="bg-white rounded-3xl p-5 shadow-sm border border-slate-200/90 space-y-4">
+                        <h3 class="font-bold text-sm text-brand-800 flex items-center gap-2 border-b border-slate-100 pb-2.5">
+                            <span class="w-6 h-6 rounded-full bg-brand-600 text-white text-xs flex items-center justify-center eng-num">২</span>
+                            নমিনির তথ্য (উত্তরাধিকারী)
+                        </h3>
+                        <div class="grid sm:grid-cols-3 gap-3.5">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-600 mb-1">নমিনির নাম *</label>
+                                <input type="text" id="appNomineeName" required placeholder="নমিনির পূর্ণ নাম" class="w-full h-12 px-4 rounded-xl bg-slate-50 border border-slate-300 focus:bg-white focus:ring-2 focus:ring-brand-500 outline-none text-sm">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-600 mb-1">সম্পর্ক *</label>
+                                <select id="appNomineeRelation" required class="w-full h-12 px-4 rounded-xl bg-slate-50 border border-slate-300 focus:bg-white focus:ring-2 focus:ring-brand-500 outline-none text-sm">
+                                    <option value="">নির্বাচন করুন</option>
+                                    <option value="স্ত্রী / স্বামী">স্ত্রী / স্বামী</option>
+                                    <option value="পুত্র / কন্যা">পুত্র / কন্যা</option>
+                                    <option value="পিতা / মাতা">পিতা / মাতা</option>
+                                    <option value="ভাই / বোন">ভাই / বোন</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-600 mb-1">নমিনির মোবাইল / NID *</label>
+                                <input type="text" id="appNomineeContact" required placeholder="মোবাইল বা NID" class="w-full h-12 px-4 rounded-xl bg-slate-50 border border-slate-300 focus:bg-white focus:ring-2 focus:ring-brand-500 outline-none text-sm eng-num">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Card 3: Payment & Camera/File Upload -->
+                    <div class="bg-white rounded-3xl p-5 shadow-sm border border-slate-200/90 space-y-4">
+                        <h3 class="font-bold text-sm text-brand-800 flex items-center gap-2 border-b border-slate-100 pb-2.5">
+                            <span class="w-6 h-6 rounded-full bg-brand-600 text-white text-xs flex items-center justify-center eng-num">৩</span>
+                            পেমেন্ট রশিদ ও NID ছবি আপলোড
+                        </h3>
+                        <div class="grid sm:grid-cols-2 gap-3.5">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-600 mb-1">পেমেন্ট মাধ্যম *</label>
+                                <select id="appPayMethod" required class="w-full h-12 px-4 rounded-xl bg-slate-50 border border-slate-300 focus:bg-white focus:ring-2 focus:ring-brand-500 outline-none text-sm">
+                                    <option value="bKash Personal (01941145876)">বিকাশ পার্সোনাল (01941145876)</option>
+                                    <option value="Bank Deposit / Transfer (DBBL)">ব্যাংক ডিপোজিট / ট্রান্সফার (DBBL)</option>
+                                    <option value="bKash Merchant">বিকাশ মার্চেন্ট (bKash)</option>
+                                    <option value="Nagad Merchant">নগদ মার্চেন্ট (Nagad)</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-600 mb-1">ট্রানজেকশন আইডি / রশিদ নং *</label>
+                                <input type="text" id="appTrxId" required placeholder="যেমন: TRX987654321" class="w-full h-12 px-4 rounded-xl bg-slate-50 border border-slate-300 focus:bg-white focus:ring-2 focus:ring-brand-500 outline-none text-sm uppercase eng-num">
+                            </div>
+                        </div>
+
+                        <!-- Mobile Touch Upload Tiles -->
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <label class="border-2 border-dashed border-slate-300 hover:border-brand-500 rounded-2xl p-3.5 bg-slate-50 cursor-pointer flex flex-col items-center justify-center text-center transition">
+                                <i data-lucide="camera" class="w-6 h-6 text-brand-600 mb-1"></i>
+                                <span class="text-xs font-bold text-slate-700">NID সামনের ছবি *</span>
+                                <span class="text-[10px] text-slate-400">ক্যামেরা বা গ্যালারি</span>
+                                <input type="file" id="appNidFront" accept="image/*" required onchange="previewFile(this, 'prevNidFront')" class="hidden">
+                                <img id="prevNidFront" class="hidden mt-2 h-20 w-full object-cover rounded-xl border">
+                            </label>
+
+                            <label class="border-2 border-dashed border-slate-300 hover:border-brand-500 rounded-2xl p-3.5 bg-slate-50 cursor-pointer flex flex-col items-center justify-center text-center transition">
+                                <i data-lucide="camera" class="w-6 h-6 text-brand-600 mb-1"></i>
+                                <span class="text-xs font-bold text-slate-700">NID পেছনের ছবি *</span>
+                                <span class="text-[10px] text-slate-400">ক্যামেরা বা গ্যালারি</span>
+                                <input type="file" id="appNidBack" accept="image/*" required onchange="previewFile(this, 'prevNidBack')" class="hidden">
+                                <img id="prevNidBack" class="hidden mt-2 h-20 w-full object-cover rounded-xl border">
+                            </label>
+
+                            <label class="border-2 border-dashed border-amber-300 hover:border-amber-500 rounded-2xl p-3.5 bg-amber-50/50 cursor-pointer flex flex-col items-center justify-center text-center transition">
+                                <i data-lucide="receipt" class="w-6 h-6 text-amber-600 mb-1"></i>
+                                <span class="text-xs font-bold text-amber-900">ব্যাংক স্লিপ / স্ক্রিনশট *</span>
+                                <span class="text-[10px] text-amber-700">টাকা জমার প্রমাণপত্র</span>
+                                <input type="file" id="appPaySlip" accept="image/*" required onchange="previewFile(this, 'prevPaySlip')" class="hidden">
+                                <img id="prevPaySlip" class="hidden mt-2 h-20 w-full object-cover rounded-xl border">
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- Card 4: Touch Signature Pad & Consent -->
+                    <div class="bg-white rounded-3xl p-5 shadow-sm border border-slate-200/90 space-y-4">
+                        <div class="flex justify-between items-center border-b border-slate-100 pb-2.5">
+                            <h3 class="font-bold text-sm text-brand-800 flex items-center gap-2">
+                                <span class="w-6 h-6 rounded-full bg-brand-600 text-white text-xs flex items-center justify-center eng-num">৪</span>
+                                আঙুল দিয়ে ডিজিটাল স্বাক্ষর দিন *
+                            </h3>
+                            <button type="button" onclick="clearSignature()" class="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-600 text-xs font-bold flex items-center gap-1 app-press">
+                                <i data-lucide="eraser" class="w-3.5 h-3.5"></i> মুছুন
+                            </button>
+                        </div>
+
+                        <div class="border-2 border-slate-300 rounded-2xl bg-slate-50 overflow-hidden relative">
+                            <canvas id="signatureCanvas" class="w-full h-36 cursor-crosshair touch-none"></canvas>
+                            <span class="absolute bottom-2 right-3 text-[10px] text-slate-400 pointer-events-none">এখানে স্বাক্ষর করুন</span>
+                        </div>
+
+                        <label class="flex items-start gap-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
+                            <input type="checkbox" id="appConsent" required class="mt-0.5 w-5 h-5 accent-brand-600 rounded shrink-0">
+                            <span class="text-xs text-slate-700 leading-relaxed">
+                                আমি সাপ্লাইলিংক বাংলাদেশ লিমিটেডের <strong>সোনামশপ ডট কম</strong> প্রজেক্টের চুক্তিপত্রের সকল শর্ত (৬০:৪০ লভ্যাংশ, ২ বছর লক-ইন ও ২% ছাড়) বুঝিয়া স্বেচ্ছায় <strong>৳ ২০,০০০</strong> বিনিয়োগ করিতে সম্মত হইলাম।
+                            </span>
+                        </label>
+
+                        <button type="submit" class="w-full py-4 rounded-2xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-base shadow-xl shadow-brand-600/25 flex items-center justify-center gap-2 app-press transition">
+                            <i data-lucide="check-circle" class="w-5 h-5"></i> আবেদন জমা দিন ও স্লট লক করুন
+                        </button>
+                    </div>
+                </form>
+            </section>
+        </main>
+
+        <!-- ================================================================= -->
+        <!-- VIEW 2: INVESTOR LOGIN & DASHBOARD (NATIVE APP ACCOUNT VIEW)      -->
+        <!-- ================================================================= -->
+        <section id="view-investorLogin" class="view-section hidden px-4 py-8 max-w-md mx-auto">
+            <div class="bg-white rounded-3xl shadow-lg border border-slate-200 p-6 sm:p-8">
+                <div class="text-center mb-6">
+                    <div class="w-14 h-14 rounded-2xl bg-brand-100 text-brand-700 flex items-center justify-center mx-auto mb-3">
+                        <i data-lucide="user-check" class="w-7 h-7"></i>
+                    </div>
+                    <h2 class="text-xl font-bold text-slate-900">ইনভেস্টর পোর্টাল লগইন</h2>
+                    <p class="text-xs text-slate-500 mt-1">আপনার নিবন্ধিত মোবাইল নম্বর ও পাসওয়ার্ড দিন</p>
+                </div>
+
+                <form onsubmit="handleInvestorLogin(event)" class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">মোবাইল নম্বর</label>
+                        <input type="tel" id="invLoginPhone" required placeholder="017XXXXXXXX" class="w-full h-12 px-4 rounded-xl bg-slate-50 border border-slate-300 focus:bg-white focus:ring-2 focus:ring-brand-500 outline-none eng-num">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">পাসওয়ার্ড</label>
+                        <input type="password" id="invLoginPass" required placeholder="••••••" class="w-full h-12 px-4 rounded-xl bg-slate-50 border border-slate-300 focus:bg-white focus:ring-2 focus:ring-brand-500 outline-none">
+                    </div>
+                    <button type="submit" class="w-full h-12 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold shadow-md app-press transition">লগইন করুন</button>
+                </form>
+
+                <div class="mt-6 pt-4 border-t border-slate-100 text-center">
+                    <p class="text-[11px] text-slate-400 mb-2">এক ক্লিকে ডেমো ইনভেস্টর ড্যাশবোর্ড দেখুন:</p>
+                    <button onclick="fillDemoInvestor()" class="w-full py-2.5 rounded-xl text-xs font-bold text-brand-700 bg-brand-50 border border-brand-200 hover:bg-brand-100 app-press">
+                        ডেমো অ্যাকাউন্ট বসান (01711000001)
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- Investor Dashboard -->
+        <section id="view-investorDashboard" class="view-section hidden px-4 py-6 space-y-5">
+            <!-- Profile Header Card -->
+            <div class="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                    <div class="w-12 h-12 rounded-2xl bg-brand-600 text-white font-bold text-xl flex items-center justify-center shrink-0">
+                        <i data-lucide="user" class="w-6 h-6"></i>
+                    </div>
+                    <div>
+                        <span class="text-[10px] font-bold text-brand-600 uppercase tracking-wider">Founder Investor</span>
+                        <h2 id="dashInvName" class="text-lg font-bold text-slate-900 leading-tight">স্বাগতম</h2>
+                        <p id="dashInvMeta" class="text-[11px] text-slate-500 eng-num mt-0.5"></p>
+                    </div>
+                </div>
+                <button onclick="logoutInvestor()" class="p-2.5 rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-100 app-press" title="লগআউট">
+                    <i data-lucide="log-out" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- Status Banner -->
+            <div id="dashStatusBanner"></div>
+
+            <!-- Approved Wallet Card & Legal Docs -->
+            <div id="dashApprovedContent" class="hidden space-y-5">
+                
+                <!-- Google Wallet / Native Privilege QR Card -->
+                <div>
+                    <h3 class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2.5 px-1">ডিজিটাল মেম্বারশিপ ও ডিসকাউন্ট কার্ড</h3>
+                    <div class="bg-gradient-to-br from-slate-900 via-brand-950 to-slate-900 text-white rounded-3xl p-6 shadow-2xl border border-gold-500/40 relative overflow-hidden max-w-md mx-auto">
+                        <div class="flex justify-between items-start mb-6">
+                            <div class="flex items-center gap-2.5">
+                                <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-400 to-brand-600 flex items-center justify-center text-slate-950 shadow">
+                                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/>
+                                        <path d="M3 6h18"/>
+                                        <path d="M16 10a4 4 0 0 1-8 0"/>
+                                    </svg>
+                                </div>
+                                <div class="leading-none">
+                                    <div class="text-base font-extrabold tracking-tight eng-num text-white">SUNAM<span class="text-gold-400">.</span><span class="text-emerald-400">SHOP</span></div>
+                                    <div class="text-[9px] text-slate-400 tracking-wide font-eng mt-1">Powered by SupplyLink</div>
+                                </div>
+                            </div>
+                            <span class="px-3 py-1 rounded-full bg-gold-500 text-slate-950 text-xs font-bold shadow">2% OFF</span>
+                        </div>
+
+                        <div class="flex justify-between items-end gap-4">
+                            <div class="space-y-1">
+                                <div class="text-[9px] text-slate-400 uppercase">স্লট আইডি</div>
+                                <div id="cardSlotCode" class="text-2xl font-bold text-gold-400 font-mono">SSM-001</div>
+                                <div id="cardHolderName" class="text-sm font-bold text-white pt-1">নাম</div>
+                                <div id="cardHolderPhone" class="text-xs text-slate-300 eng-num">01700000000</div>
+                                <div class="text-[10px] text-brand-300 pt-1.5">বিনিয়োগ: ৳ ২০,০০০ | শেয়ার: ০.৬%</div>
+                            </div>
+
+                            <div class="bg-white p-2 rounded-2xl shrink-0 shadow-md">
+                                <div id="investorQrCode"></div>
+                            </div>
+                        </div>
+                    </div>
+                    <p class="text-[11px] text-slate-500 mt-2.5 text-center">দোকানের ক্যাশ কাউন্টারে এই QR কোড দেখালেই ২% ডিসকাউন্ট যুক্ত হবে।</p>
+                </div>
+
+                <!-- Action Tiles for Legal Documents -->
+                <div class="grid sm:grid-cols-2 gap-3.5 max-w-2xl mx-auto">
+                    <button onclick="openDocumentModal('certificate')" class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-3.5 text-left hover:border-brand-500 app-press transition">
+                        <div class="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                            <i data-lucide="award" class="w-6 h-6"></i>
+                        </div>
+                        <div class="flex-1">
+                            <div class="font-bold text-sm text-slate-900">ইনভেস্টমেন্ট সার্টিফিকেট</div>
+                            <div class="text-[11px] text-slate-500">সিল ও স্বাক্ষরযুক্ত সনদ প্রিন্ট/PDF করুন</div>
+                        </div>
+                        <i data-lucide="chevron-right" class="w-5 h-5 text-slate-400"></i>
+                    </button>
+
+                    <button onclick="openDocumentModal('agreement')" class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-3.5 text-left hover:border-brand-500 app-press transition">
+                        <div class="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                            <i data-lucide="scroll-text" class="w-6 h-6"></i>
+                        </div>
+                        <div class="flex-1">
+                            <div class="font-bold text-sm text-slate-900">৩০০/- স্ট্যাম্প চুক্তিপত্র</div>
+                            <div class="text-[11px] text-slate-500">ডিজিটাল স্বাক্ষরযুক্ত চুক্তি দেখুন</div>
+                        </div>
+                        <i data-lucide="chevron-right" class="w-5 h-5 text-slate-400"></i>
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ================================================================= -->
+        <!-- VIEW 3: PUBLIC QR VERIFICATION PAGE                               -->
+        <!-- ================================================================= -->
+        <section id="view-verify" class="view-section hidden px-4 py-8 max-w-md mx-auto">
+            <div class="bg-white rounded-3xl shadow-lg border border-slate-200 p-6 text-center">
+                <div class="w-14 h-14 rounded-2xl bg-brand-100 text-brand-700 flex items-center justify-center mx-auto mb-3">
+                    <i data-lucide="qr-code" class="w-7 h-7"></i>
+                </div>
+                <h2 class="text-xl font-bold text-slate-900">মেম্বারশিপ ও QR ভেরিফিকেশন</h2>
+                <p class="text-xs text-slate-500 mt-1 mb-5">স্লট আইডি (যেমন: SSM-001) বা মোবাইল নম্বর লিখুন</p>
+
+                <div class="space-y-3 mb-5">
+                    <input type="text" id="verifySearchInput" placeholder="SSM-001 অথবা 01711000001" class="w-full h-12 px-4 rounded-xl bg-slate-50 border border-slate-300 focus:bg-white focus:ring-2 focus:ring-brand-500 outline-none text-sm text-center uppercase eng-num font-bold">
+                    <button onclick="verifyInvestorRecord()" class="w-full h-12 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-sm shadow-md app-press">যাচাই করুন</button>
+                </div>
+
+                <div id="verifyResultBox" class="hidden text-left"></div>
+            </div>
+        </section>
+
+        <!-- ================================================================= -->
+        <!-- VIEW 4: SUPER ADMIN LOGIN & CONTROL CENTER                        -->
+        <!-- ================================================================= -->
+        <section id="view-adminLogin" class="view-section hidden px-4 py-8 max-w-md mx-auto">
+            <div class="bg-slate-900 text-white rounded-3xl shadow-2xl border border-slate-800 p-6 sm:p-8">
+                <div class="text-center mb-6">
+                    <div class="w-14 h-14 rounded-2xl bg-gold-500/20 text-gold-400 flex items-center justify-center mx-auto mb-3 border border-gold-500/30">
+                        <i data-lucide="shield" class="w-7 h-7"></i>
+                    </div>
+                    <h2 class="text-xl font-bold">সুপার অ্যাডমিন প্যানেল</h2>
+                    <p class="text-xs text-slate-400 mt-1">Supplylink Bangladesh Ltd. — Management</p>
+                </div>
+
+                <form onsubmit="handleAdminLogin(event)" class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-300 mb-1">অ্যাডমিন ইমেইল</label>
+                        <input type="email" id="adminEmail" required value="admin@sunamshop.com" class="w-full h-12 px-4 rounded-xl bg-slate-800 border border-slate-700 text-white focus:ring-2 focus:ring-gold-500 outline-none text-sm eng-num">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-300 mb-1">পাসওয়ার্ড</label>
+                        <input type="password" id="adminPass" required value="admin123" class="w-full h-12 px-4 rounded-xl bg-slate-800 border border-slate-700 text-white focus:ring-2 focus:ring-gold-500 outline-none text-sm">
+                    </div>
+                    <button type="submit" class="w-full h-12 rounded-xl bg-gold-500 hover:bg-gold-600 text-slate-950 font-bold shadow-lg app-press transition">প্রবেশ করুন</button>
+                </form>
+            </div>
+        </section>
+
+        <!-- Admin Control Center -->
+        <section id="view-adminDashboard" class="view-section hidden px-4 py-6 space-y-5">
+            <div class="bg-slate-900 text-white p-5 rounded-3xl shadow-lg flex flex-wrap justify-between items-center gap-3">
+                <div>
+                    <span class="text-[10px] font-bold text-gold-400 uppercase tracking-wider">Chairman & MD Control</span>
+                    <h2 class="text-lg sm:text-xl font-bold">অ্যাডমিন কন্ট্রোল সেন্টার</h2>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button onclick="exportInvestorsCSV()" class="px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-bold flex items-center gap-1.5 app-press">
+                        <i data-lucide="download" class="w-4 h-4"></i> CSV
+                    </button>
+                    <button onclick="logoutAdmin()" class="px-3.5 py-2 rounded-xl bg-slate-800 text-slate-200 text-xs font-bold border border-slate-700 app-press">
+                        লগআউট
+                    </button>
+                </div>
+            </div>
+
+            <!-- 2x2 Mobile KPI Grid -->
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+                    <span class="text-[11px] text-slate-500 font-semibold">ভেরিফায়েড টাকা</span>
+                    <div id="admConfirmedMoney" class="text-xl font-bold text-brand-700 mt-0.5 eng-num">৳ ০</div>
+                </div>
+                <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+                    <span class="text-[11px] text-slate-500 font-semibold">পেন্ডিং আবেদন</span>
+                    <div id="admPendingCount" class="text-xl font-bold text-amber-600 mt-0.5 eng-num">0 টি</div>
+                </div>
+                <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+                    <span class="text-[11px] text-slate-500 font-semibold">অ্যাপ্রুভড স্লট</span>
+                    <div id="admApprovedCount" class="text-xl font-bold text-slate-900 mt-0.5 eng-num">0 / 100</div>
+                </div>
+                <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+                    <span class="text-[11px] text-slate-500 font-semibold">খালি স্লট</span>
+                    <div id="admAvailableCount" class="text-xl font-bold text-emerald-600 mt-0.5 eng-num">100 টি</div>
+                </div>
+            </div>
+
+            <!-- Filter Chips & Search -->
+            <div class="space-y-3">
+                <div class="flex gap-2 overflow-x-auto no-scrollbar">
+                    <button onclick="filterAdminTable('all')" class="adm-filter-btn px-3.5 py-2 rounded-full text-xs font-bold bg-slate-900 text-white shrink-0" data-filter="all">সকল আবেদন</button>
+                    <button onclick="filterAdminTable('pending')" class="adm-filter-btn px-3.5 py-2 rounded-full text-xs font-bold bg-white border border-slate-200 text-slate-700 shrink-0" data-filter="pending">Pending</button>
+                    <button onclick="filterAdminTable('approved')" class="adm-filter-btn px-3.5 py-2 rounded-full text-xs font-bold bg-white border border-slate-200 text-slate-700 shrink-0" data-filter="approved">Approved</button>
+                    <button onclick="filterAdminTable('rejected')" class="adm-filter-btn px-3.5 py-2 rounded-full text-xs font-bold bg-white border border-slate-200 text-slate-700 shrink-0" data-filter="rejected">Rejected</button>
+                </div>
+                <input type="text" id="adminSearchBox" onkeyup="renderAdminTable()" placeholder="নাম, মোবাইল বা TrxID লিখে খুঁজুন..." class="w-full h-11 px-4 rounded-2xl bg-white border border-slate-300 text-xs outline-none focus:border-brand-500">
+            </div>
+
+            <!-- Mobile-Friendly Investor Cards List -->
+            <div id="adminCardList" class="space-y-3"></div>
+        </section>
+
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- NATIVE ANDROID BOTTOM NAVIGATION BAR (MOBILE-FIRST THUMB ZONE)        -->
+    <!-- ===================================================================== -->
+    <nav class="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_20px_rgba(0,0,0,0.06)] md:hidden bottom-nav-safe no-print">
+        <div class="grid grid-cols-5 h-16 items-center text-[10px] font-bold">
+            <button onclick="switchView('landing')" id="bnav-landing" class="bnav-item flex flex-col items-center justify-center gap-1 text-brand-700 app-press">
+                <div class="bnav-pill px-3.5 py-1 rounded-full bg-brand-100 transition-colors">
+                    <i data-lucide="home" class="w-5 h-5"></i>
+                </div>
+                <span>হোম</span>
+            </button>
+
+            <button onclick="switchView('landing'); scrollToSection('calculator')" id="bnav-calc" class="bnav-item flex flex-col items-center justify-center gap-1 text-slate-500 app-press">
+                <div class="bnav-pill px-3.5 py-1 rounded-full transition-colors">
+                    <i data-lucide="calculator" class="w-5 h-5"></i>
+                </div>
+                <span>হিসাব</span>
+            </button>
+
+            <button onclick="switchView('landing'); scrollToSection('apply')" id="bnav-apply" class="bnav-item flex flex-col items-center justify-center gap-1 text-slate-500 app-press">
+                <div class="w-11 h-11 -mt-4 rounded-2xl bg-brand-600 text-white shadow-lg shadow-brand-600/30 flex items-center justify-center border-2 border-white">
+                    <i data-lucide="plus-circle" class="w-6 h-6"></i>
+                </div>
+                <span class="text-brand-700">বুকিং</span>
+            </button>
+
+            <button onclick="switchView('verify')" id="bnav-verify" class="bnav-item flex flex-col items-center justify-center gap-1 text-slate-500 app-press">
+                <div class="bnav-pill px-3.5 py-1 rounded-full transition-colors">
+                    <i data-lucide="qr-code" class="w-5 h-5"></i>
+                </div>
+                <span>QR যাচাই</span>
+            </button>
+
+            <button onclick="switchView('investorLogin')" id="bnav-portal" class="bnav-item flex flex-col items-center justify-center gap-1 text-slate-500 app-press">
+                <div class="bnav-pill px-3.5 py-1 rounded-full transition-colors">
+                    <i data-lucide="user-check" class="w-5 h-5"></i>
+                </div>
+                <span id="navInvestorTextMobile">পোর্টাল</span>
+            </button>
+        </div>
+    </nav>
+
+    <!-- ===================================================================== -->
+    <!-- BOTTOM SHEET MODAL 1: ADMIN KYC & PAYMENT VERIFICATION                -->
+    <!-- ===================================================================== -->
+    <div id="kycModal" class="fixed inset-0 z-50 hidden bg-slate-900/75 backdrop-blur-sm flex items-end md:items-center justify-center">
+        <div class="bg-white rounded-t-3xl md:rounded-3xl max-w-2xl w-full p-5 sm:p-7 shadow-2xl max-h-[90vh] overflow-y-auto bottom-sheet-enter">
+            <div class="w-12 h-1.5 bg-slate-300 rounded-full mx-auto mb-4 md:hidden"></div>
+            <div class="flex justify-between items-center border-b border-slate-100 pb-3 mb-4">
+                <h3 class="text-lg font-bold text-slate-900">আবেদন ও পেমেন্ট যাচাই</h3>
+                <button onclick="closeModal('kycModal')" class="p-2 rounded-full bg-slate-100 hover:bg-slate-200"><i data-lucide="x" class="w-4 h-4"></i></button>
+            </div>
+            <div id="kycModalBody" class="space-y-4 text-sm"></div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- BOTTOM SHEET MODAL 2: PRINTABLE CERTIFICATE & 300 TK STAMP AGREEMENT  -->
+    <!-- ===================================================================== -->
+    <div id="docModal" class="fixed inset-0 z-50 hidden bg-slate-900/80 backdrop-blur-sm flex items-end md:items-center justify-center">
+        <div class="bg-white rounded-t-3xl md:rounded-3xl max-w-4xl w-full p-5 sm:p-6 shadow-2xl max-h-[92vh] flex flex-col bottom-sheet-enter">
+            <div class="w-12 h-1.5 bg-slate-300 rounded-full mx-auto mb-3 md:hidden no-print"></div>
+            <div class="flex justify-between items-center border-b border-slate-200 pb-3 mb-3 no-print shrink-0">
+                <span class="font-bold text-sm sm:text-base text-slate-800">অফিশিয়াল ডকুমেন্ট</span>
+                <div class="flex gap-2">
+                    <button onclick="window.print()" class="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold flex items-center gap-1.5 app-press">
+                        <i data-lucide="printer" class="w-4 h-4"></i> প্রিন্ট / PDF
+                    </button>
+                    <button onclick="closeModal('docModal')" class="px-3 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">বন্ধ</button>
+                </div>
+            </div>
+            <div id="printableArea" class="bg-white text-slate-900 p-4 sm:p-6 border border-slate-200 rounded-2xl overflow-y-auto"></div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- JAVASCRIPT APPLICATION ENGINE                                         -->
+    <!-- ===================================================================== -->
+    <script>
+        const STORAGE_KEY = 'sunamshop_investors_db_v1';
+        const TOTAL_SLOTS = 100;
+        const PER_SLOT_AMOUNT = 20000;
+
+        function initDatabase() {
+            if (!localStorage.getItem(STORAGE_KEY)) {
+                const now = new Date();
+                const seedData = [
+                    {
+                        id: 'INV-1001',
+                        slotCode: 'SSM-001',
+                        fullName: 'মো: তানভীর আহমেদ',
+                        guardianName: 'মরহুম আব্দুল হক',
+                        phone: '01711000001',
+                        nid: '1988269451234',
+                        password: '123456',
+                        address: 'বাড়ি ১২, রোড ৫, উত্তরা, ঢাকা',
+                        nomineeName: 'ফারজানা আক্তার',
+                        nomineeRelation: 'স্ত্রী / স্বামী',
+                        nomineeContact: '01711000099',
+                        payMethod: 'Bank Deposit / Transfer (DBBL)',
+                        trxId: 'DBBL9981201',
+                        nidFront: 'https://placehold.co/400x250/e2e8f0/1e293b?text=NID+Front+Verified',
+                        nidBack: 'https://placehold.co/400x250/e2e8f0/1e293b?text=NID+Back+Verified',
+                        paySlip: 'https://placehold.co/400x250/fef3c7/92400e?text=DBBL+Deposit+Slip+20,000+BDT',
+                        signature: '',
+                        status: 'approved',
+                        rejectReason: '',
+                        createdAt: new Date(now.getTime() - 86400000 * 3).toISOString(),
+                        approvedAt: new Date(now.getTime() - 86400000 * 2).toISOString(),
+                        expiresAt: null,
+                        ip: '103.145.12.44',
+                        hash: 'SHA256-9F8A7B6C5D4E3F2A'
+                    },
+                    {
+                        id: 'INV-1002',
+                        slotCode: 'SSM-002',
+                        fullName: 'ডা. মাহফুজুর রহমান',
+                        guardianName: 'মো: শফিকুর রহমান',
+                        phone: '01819223344',
+                        nid: '1985478965412',
+                        password: '123456',
+                        address: 'ফ্ল্যাট ৪বি, ধানমন্ডি, ঢাকা',
+                        nomineeName: 'সাদিয়া রহমান',
+                        nomineeRelation: 'স্ত্রী / স্বামী',
+                        nomineeContact: '01819223355',
+                        payMethod: 'bKash Merchant',
+                        trxId: 'BKS8845120',
+                        nidFront: 'https://placehold.co/400x250/e2e8f0/1e293b?text=NID+Front+Verified',
+                        nidBack: 'https://placehold.co/400x250/e2e8f0/1e293b?text=NID+Back+Verified',
+                        paySlip: 'https://placehold.co/400x250/fce7f3/9d174d?text=bKash+Receipt+20,000+BDT',
+                        signature: '',
+                        status: 'approved',
+                        rejectReason: '',
+                        createdAt: new Date(now.getTime() - 86400000 * 2).toISOString(),
+                        approvedAt: new Date(now.getTime() - 86400000 * 1).toISOString(),
+                        expiresAt: null,
+                        ip: '103.145.18.90',
+                        hash: 'SHA256-4E3D2C1B0A9F8E7D'
+                    },
+                    {
+                        id: 'INV-1003',
+                        slotCode: null,
+                        fullName: 'ইঞ্জি. কামরুল হাসান',
+                        guardianName: 'মো: আবুল কাশেম',
+                        phone: '01911556677',
+                        nid: '1990123456789',
+                        password: '123456',
+                        address: 'মিরপুর ডিওএইচএস, ঢাকা',
+                        nomineeName: 'তাসনিম হাসান',
+                        nomineeRelation: 'পুত্র / কন্যা',
+                        nomineeContact: '01911556688',
+                        payMethod: 'Bank Deposit / Transfer (DBBL)',
+                        trxId: 'DBBL7741258',
+                        nidFront: 'https://placehold.co/400x250/e2e8f0/1e293b?text=NID+Front+Pending',
+                        nidBack: 'https://placehold.co/400x250/e2e8f0/1e293b?text=NID+Back+Pending',
+                        paySlip: 'https://placehold.co/400x250/fef3c7/92400e?text=Bank+Slip+20,000+BDT',
+                        signature: '',
+                        status: 'pending',
+                        rejectReason: '',
+                        createdAt: new Date().toISOString(),
+                        approvedAt: null,
+                        expiresAt: new Date(now.getTime() + 86400000).toISOString(),
+                        ip: '118.179.45.12',
+                        hash: 'SHA256-7C6B5A4F3E2D1C0B'
+                    }
+                ];
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(seedData));
+            }
+        }
+
+        function getInvestors() {
+            let list = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+            const now = Date.now();
+            let modified = false;
+            list = list.map(inv => {
+                if (inv.status === 'pending' && inv.expiresAt && new Date(inv.expiresAt).getTime() < now) {
+                    inv.status = 'rejected';
+                    inv.rejectReason = '২৪ ঘণ্টার মধ্যে পেমেন্ট ভেরিফাই না হওয়ায় স্লট রিজার্ভেশন বাতিল হয়েছে।';
+                    modified = true;
+                }
+                return inv;
+            });
+            if (modified) saveInvestors(list);
+            return list;
+        }
+
+        function saveInvestors(list) {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+            updateLiveStats();
+        }
+
+        function updateLiveStats() {
+            const list = getInvestors();
+            const approved = list.filter(i => i.status === 'approved');
+            const pending = list.filter(i => i.status === 'pending');
+            
+            const bookedSlots = approved.length + pending.length;
+            const availableSlots = Math.max(0, TOTAL_SLOTS - bookedSlots);
+            const raisedAmount = bookedSlots * PER_SLOT_AMOUNT;
+            const percent = Math.min(100, Math.round((bookedSlots / TOTAL_SLOTS) * 100));
+
+            document.getElementById('heroRaisedAmount').innerText = '৳ ' + raisedAmount.toLocaleString('bn-BD');
+            document.getElementById('heroProgressBar').style.width = percent + '%';
+            document.getElementById('heroPercentText').innerText = percent + '% সম্পন্ন';
+            document.getElementById('heroRemainingSlotsText').innerText = availableSlots > 0 ? `${availableSlots}টি স্লট বাকি` : '১০০ স্লট পূর্ণ!';
+            
+            document.getElementById('statApproved').innerText = approved.length;
+            document.getElementById('statPending').innerText = pending.length;
+            document.getElementById('statAvailable').innerText = availableSlots;
+
+            const formEl = document.getElementById('investorApplicationForm');
+            const closedBanner = document.getElementById('slotClosedBanner');
+            const badge = document.getElementById('heroSlotBadge');
+
+            if (availableSlots === 0) {
+                formEl.classList.add('hidden');
+                closedBanner.classList.remove('hidden');
+                badge.innerText = 'স্লট পূর্ণ';
+                badge.className = 'text-[11px] font-bold px-2.5 py-1 rounded-full bg-rose-500 text-white';
+            } else {
+                formEl.classList.remove('hidden');
+                closedBanner.classList.add('hidden');
+                badge.innerText = 'স্লট উন্মুক্ত';
+                badge.className = 'text-[11px] font-bold px-2.5 py-1 rounded-full bg-gold-500 text-slate-950';
+            }
+
+            document.getElementById('admConfirmedMoney').innerText = '৳ ' + (approved.length * PER_SLOT_AMOUNT).toLocaleString('en-US');
+            document.getElementById('admPendingCount').innerText = pending.length + ' টি';
+            document.getElementById('admApprovedCount').innerText = approved.length + ' / 100';
+            document.getElementById('admAvailableCount').innerText = availableSlots + ' টি';
+        }
+
+        function initCalculator() {
+            const gSlider = document.getElementById('calcGrocerySlider');
+            const pSlider = document.getElementById('calcProfitSlider');
+
+            function recalc() {
+                const monthlyGrocery = parseInt(gSlider.value);
+                const monthlyShopProfit = parseInt(pSlider.value);
+
+                const annualSavings = Math.round(monthlyGrocery * 12 * 0.02);
+                const annualDividend = Math.round(monthlyShopProfit * 12 * 0.006);
+                const totalReturn = annualSavings + annualDividend;
+                const roiPct = Math.round((totalReturn / 20000) * 100);
+
+                document.getElementById('calcGroceryVal').innerText = '৳ ' + monthlyGrocery.toLocaleString('en-US');
+                document.getElementById('calcProfitVal').innerText = '৳ ' + monthlyShopProfit.toLocaleString('en-US');
+                document.getElementById('calcAnnualSavings').innerText = '৳ ' + annualSavings.toLocaleString('en-US');
+                document.getElementById('calcAnnualDividend').innerText = '৳ ' + annualDividend.toLocaleString('en-US');
+                document.getElementById('calcTotalReturn').innerText = '৳ ' + totalReturn.toLocaleString('en-US');
+                document.getElementById('calcRoiPercent').innerText = roiPct + '% ROI';
+            }
+
+            gSlider.addEventListener('input', recalc);
+            pSlider.addEventListener('input', recalc);
+            recalc();
+        }
+
+        let canvas, ctx, isDrawing = false, hasSigned = false;
+
+        function initSignaturePad() {
+            canvas = document.getElementById('signatureCanvas');
+            ctx = canvas.getContext('2d');
+            
+            function resizeCanvas() {
+                const ratio = Math.max(window.devicePixelRatio || 1, 1);
+                canvas.width = canvas.offsetWidth * ratio;
+                canvas.height = canvas.offsetHeight * ratio;
+                ctx.scale(ratio, ratio);
+                ctx.strokeStyle = '#0f172a';
+                ctx.lineWidth = 2.4;
+                ctx.lineCap = 'round';
+            }
+            resizeCanvas();
+
+            const getPos = (e) => {
+                const rect = canvas.getBoundingClientRect();
+                const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+                const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+                return { x: clientX - rect.left, y: clientY - rect.top };
+            };
+
+            const start = (e) => { isDrawing = true; hasSigned = true; const p = getPos(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); };
+            const draw = (e) => { if (!isDrawing) return; e.preventDefault(); const p = getPos(e); ctx.lineTo(p.x, p.y); ctx.stroke(); };
+            const end = () => { isDrawing = false; };
+
+            canvas.addEventListener('mousedown', start);
+            canvas.addEventListener('mousemove', draw);
+            canvas.addEventListener('mouseup', end);
+            canvas.addEventListener('touchstart', start, { passive: false });
+            canvas.addEventListener('touchmove', draw, { passive: false });
+            canvas.addEventListener('touchend', end);
+        }
+
+        function clearSignature() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            hasSigned = false;
+        }
+
+        function previewFile(input, imgId) {
+            const img = document.getElementById(imgId);
+            if (input.files && input.files[0]) {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    img.src = e.target.result;
+                    img.classList.remove('hidden');
+                };
+                reader.readAsDataURL(input.files[0]);
+            }
+        }
+
+        function handleInvestorSubmit(e) {
+            e.preventDefault();
+            const list = getInvestors();
+
+            const activeCount = list.filter(i => i.status === 'approved' || i.status === 'pending').length;
+            if (activeCount >= TOTAL_SLOTS) {
+                showToast('দুঃখিত! ১০০টি স্লট ইতিমধ্যে পূর্ণ হয়ে গেছে।', 'error');
+                updateLiveStats();
+                return;
+            }
+
+            const phone = document.getElementById('appPhone').value.trim();
+            const nid = document.getElementById('appNid').value.trim();
+            const trxId = document.getElementById('appTrxId').value.trim().toUpperCase();
+
+            if (list.some(i => i.nid === nid && i.status !== 'rejected')) {
+                showToast('এই NID নম্বর দিয়ে ইতিমধ্যে একটি আবেদন নিবন্ধিত আছে!', 'error');
+                return;
+            }
+            if (list.some(i => i.phone === phone && i.status !== 'rejected')) {
+                showToast('এই মোবাইল নম্বর দিয়ে ইতিমধ্যে অ্যাকাউন্ট তৈরি করা হয়েছে!', 'error');
+                return;
+            }
+            if (list.some(i => i.trxId === trxId && i.status !== 'rejected')) {
+                showToast('এই ট্রানজেকশন আইডি (TrxID) ইতিমধ্যে ব্যবহৃত হয়েছে!', 'error');
+                return;
+            }
+            if (!hasSigned) {
+                showToast('অনুগ্রহ করে নির্ধারিত বক্সে আঙুল দিয়ে স্বাক্ষর দিন।', 'error');
+                return;
+            }
+
+            const now = new Date();
+            const newInvestor = {
+                id: 'INV-' + Math.floor(1000 + Math.random() * 9000),
+                slotCode: null,
+                fullName: document.getElementById('appFullName').value.trim(),
+                guardianName: document.getElementById('appGuardianName').value.trim(),
+                phone: phone,
+                nid: nid,
+                password: document.getElementById('appPassword').value,
+                address: document.getElementById('appAddress').value.trim(),
+                nomineeName: document.getElementById('appNomineeName').value.trim(),
+                nomineeRelation: document.getElementById('appNomineeRelation').value,
+                nomineeContact: document.getElementById('appNomineeContact').value.trim(),
+                payMethod: document.getElementById('appPayMethod').value,
+                trxId: trxId,
+                nidFront: document.getElementById('prevNidFront').src || '',
+                nidBack: document.getElementById('prevNidBack').src || '',
+                paySlip: document.getElementById('prevPaySlip').src || '',
+                signature: canvas.toDataURL('image/png'),
+                status: 'pending',
+                rejectReason: '',
+                createdAt: now.toISOString(),
+                approvedAt: null,
+                expiresAt: new Date(now.getTime() + 86400000).toISOString(),
+                ip: '103.145.' + Math.floor(Math.random()*255) + '.' + Math.floor(Math.random()*255),
+                hash: 'SHA256-' + Math.random().toString(36).substring(2, 14).toUpperCase()
+            };
+
+            list.unshift(newInvestor);
+            saveInvestors(list);
+
+            sessionStorage.setItem('current_investor_phone', phone);
+            e.target.reset();
+            clearSignature();
+            ['prevNidFront', 'prevNidBack', 'prevPaySlip'].forEach(id => document.getElementById(id).classList.add('hidden'));
+
+            showToast('সফল! আপনার স্লটটি ২৪ ঘণ্টার জন্য লক করা হয়েছে।', 'success');
+            loadInvestorDashboard();
+        }
+
+        function handleInvestorLogin(e) {
+            e.preventDefault();
+            const phone = document.getElementById('invLoginPhone').value.trim();
+            const pass = document.getElementById('invLoginPass').value;
+            const user = getInvestors().find(i => i.phone === phone && i.password === pass);
+
+            if (!user) {
+                showToast('মোবাইল নম্বর বা পাসওয়ার্ড সঠিক নয়!', 'error');
+                return;
+            }
+            sessionStorage.setItem('current_investor_phone', phone);
+            showToast('সফলভাবে লগইন হয়েছে!', 'success');
+            loadInvestorDashboard();
+        }
+
+        function fillDemoInvestor() {
+            document.getElementById('invLoginPhone').value = '01711000001';
+            document.getElementById('invLoginPass').value = '123456';
+        }
+
+        function loadInvestorDashboard() {
+            const phone = sessionStorage.getItem('current_investor_phone');
+            if (!phone) { switchView('investorLogin'); return; }
+
+            const user = getInvestors().find(i => i.phone === phone);
+            if (!user) { logoutInvestor(); return; }
+
+            const firstName = user.fullName.split(' ')[0];
+            document.getElementById('navInvestorTextDesktop').innerText = firstName;
+            document.getElementById('navInvestorTextMobile').innerText = firstName;
+            document.getElementById('dashInvName').innerText = user.fullName;
+            document.getElementById('dashInvMeta').innerText = `NID: ${user.nid} | ${user.phone}`;
+
+            const statusBox = document.getElementById('dashStatusBanner');
+            const approvedArea = document.getElementById('dashApprovedContent');
+
+            if (user.status === 'pending') {
+                approvedArea.classList.add('hidden');
+                statusBox.innerHTML = `
+                    <div class="bg-amber-50 border border-amber-300 rounded-3xl p-5 flex items-start gap-3.5">
+                        <div class="p-2.5 rounded-2xl bg-amber-100 text-amber-700 shrink-0"><i data-lucide="clock" class="w-6 h-6"></i></div>
+                        <div>
+                            <h3 class="font-bold text-base text-amber-900">পেমেন্ট যাচাই চলমান (Pending)</h3>
+                            <p class="text-xs text-amber-800 mt-1 leading-relaxed">আপনার স্লটটি ২৪ ঘণ্টার জন্য লক আছে। অ্যাডমিন পেমেন্ট যাচাই করলেই আপনার QR কার্ড ও চুক্তিপত্র এখানে আনলক হবে।</p>
+                        </div>
+                    </div>`;
+            } else if (user.status === 'rejected') {
+                approvedArea.classList.add('hidden');
+                statusBox.innerHTML = `
+                    <div class="bg-rose-50 border border-rose-300 rounded-3xl p-5 flex items-start gap-3.5">
+                        <div class="p-2.5 rounded-2xl bg-rose-100 text-rose-700 shrink-0"><i data-lucide="x-circle" class="w-6 h-6"></i></div>
+                        <div>
+                            <h3 class="font-bold text-base text-rose-900">আবেদনটি বাতিল (Rejected) হয়েছে</h3>
+                            <p class="text-xs text-rose-800 mt-1"><strong>কারণ:</strong> ${user.rejectReason}</p>
+                        </div>
+                    </div>`;
+            } else if (user.status === 'approved') {
+                approvedArea.classList.remove('hidden');
+                statusBox.innerHTML = `
+                    <div class="bg-emerald-50 border border-brand-300 rounded-2xl p-4 flex items-center gap-3">
+                        <div class="p-2 rounded-xl bg-brand-600 text-white shrink-0"><i data-lucide="check-circle-2" class="w-5 h-5"></i></div>
+                        <div>
+                            <h3 class="font-bold text-sm text-brand-900">ভেরিফায়েড স্লট: <span class="font-mono text-base">${user.slotCode}</span></h3>
+                            <p class="text-[11px] text-brand-700">আপনার ৳ ২০,০০০ বিনিয়োগ সফলভাবে গৃহীত হয়েছে।</p>
+                        </div>
+                    </div>`;
+
+                document.getElementById('cardSlotCode').innerText = user.slotCode;
+                document.getElementById('cardHolderName').innerText = user.fullName;
+                document.getElementById('cardHolderPhone').innerText = user.phone;
+
+                const qrContainer = document.getElementById('investorQrCode');
+                qrContainer.innerHTML = '';
+                new QRCode(qrContainer, {
+                    text: `https://sunamshop.com/verify?slot=${user.slotCode}&hash=${user.hash}`,
+                    width: 80,
+                    height: 80,
+                    colorDark: "#064e3b",
+                    colorLight: "#ffffff",
+                });
+            }
+
+            switchView('investorDashboard');
+            lucide.createIcons();
+        }
+
+        function logoutInvestor() {
+            sessionStorage.removeItem('current_investor_phone');
+            document.getElementById('navInvestorTextDesktop').innerText = 'ইনভেস্টর পোর্টাল';
+            document.getElementById('navInvestorTextMobile').innerText = 'পোর্টাল';
+            switchView('landing');
+        }
+
+        function openDocumentModal(type) {
+            const phone = sessionStorage.getItem('current_investor_phone');
+            const user = getInvestors().find(i => i.phone === phone);
+            if (!user) return;
+
+            const area = document.getElementById('printableArea');
+            const appDate = new Date(user.approvedAt || user.createdAt).toLocaleDateString('bn-BD', { year: 'numeric', month: 'long', day: 'numeric' });
+
+            if (type === 'certificate') {
+                area.innerHTML = `
+                    <div class="border-4 sm:border-8 border-double border-brand-800 p-5 sm:p-8 text-center bg-gradient-to-b from-emerald-50/30 to-white">
+                        <div class="inline-flex items-center justify-center w-11 h-11 rounded-2xl bg-brand-900 text-emerald-400 mx-auto mb-2 shadow">
+                            <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/>
+                                <path d="M3 6h18"/>
+                                <path d="M16 10a4 4 0 0 1-8 0"/>
+                            </svg>
+                        </div>
+                        <h1 class="text-xl sm:text-3xl font-extrabold tracking-tight text-slate-900 eng-num">SUNAM<span class="text-gold-600">.</span><span class="text-brand-700">SHOP</span> <span class="text-lg sm:text-2xl font-sans font-bold text-slate-700">(সোনামশপ)</span></h1>
+                        <div class="text-[10px] sm:text-xs font-semibold tracking-wide text-slate-500 eng-num mt-0.5">Powered by SupplyLink (Supplylink Bangladesh Limited)</div>
+                        <div class="inline-block px-3.5 py-1 bg-gold-500 text-slate-950 font-bold text-xs rounded-full mt-3">FOUNDER INVESTOR CERTIFICATE</div>
+                        
+                        <div class="mt-4 text-xs text-slate-600">স্লট আইডি: <strong class="font-mono text-slate-900">${user.slotCode}</strong> | Hash: <span class="font-mono text-[10px]">${user.hash}</span></div>
+
+                        <p class="mt-5 text-xs sm:text-base leading-relaxed text-slate-800 max-w-2xl mx-auto">
+                            এই মর্মে প্রত্যয়ন করা যাইতেছে যে, জনাব/বেগম <strong class="text-base sm:text-xl text-brand-900 underline">${user.fullName}</strong> (পিতা/স্বামী: ${user.guardianName}, NID: <span class="eng-num">${user.nid}</span>) সাপ্লাইলিংক বাংলাদেশ লিমিটেডের অধীনে পরিচালিত <strong>"সোনামশপ ডট কম"</strong> প্রজেক্টে এককালীন <strong>৳ ২০,০০০/- (বিশ হাজার) টাকা</strong> বিনিয়োগ করিয়া ১০০টি নির্বাচিত পরিবারের মধ্যে একজন গর্বিত ফাউন্ডার ইনভেস্টর হিসাবে অন্তর্ভুক্ত হইয়াছেন।
+                        </p>
+
+                        <div class="my-5 inline-block bg-brand-50 border border-brand-200 px-4 py-2.5 rounded-xl text-xs sm:text-sm text-brand-900">
+                            অধিকার ও সুবিধা: <strong>বণ্টনযোগ্য নিট মুনাফার ০.৬% লভ্যাংশ</strong> ও <strong>আজীবন ২% বাজার ডিসকাউন্ট</strong>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-4 mt-8 pt-6 text-xs sm:text-sm">
+                            <div class="text-center">
+                                <div class="font-serif italic text-brand-800 text-base mb-1">Md. Shukur Ali</div>
+                                <div class="border-t border-slate-400 pt-1 font-bold">জনাব মো: শুকুর আলী</div>
+                                <div class="text-[10px] text-slate-500">চেয়ারম্যান, সাপ্লাইলিংক বাংলাদেশ লিমিটেড</div>
+                            </div>
+                            <div class="text-center">
+                                <div class="font-serif italic text-brand-800 text-base mb-1">Shahriar Rubel</div>
+                                <div class="border-t border-slate-400 pt-1 font-bold">জনাব শাহরিয়ার রুবেল</div>
+                                <div class="text-[10px] text-slate-500">ব্যবস্থাপনা পরিচালক, সাপ্লাইলিংক বাংলাদেশ লিমিটেড</div>
+                            </div>
+                        </div>
+                        <div class="text-[10px] text-slate-400 mt-5">ইস্যুর তারিখ: ${appDate}</div>
+                    </div>
+                `;
+            } else {
+                area.innerHTML = `
+                    <div class="space-y-3 text-xs sm:text-sm leading-relaxed text-slate-800">
+                        <div class="text-center border-b border-slate-300 pb-3">
+                            <div class="text-[10px] text-slate-500">[৩০০/- টাকার নন-জুডিশিয়াল স্ট্যাম্পে প্রিন্টযোগ্য অফিশিয়াল কপি]</div>
+                            <h2 class="text-lg sm:text-2xl font-bold text-slate-900 mt-1">প্রকল্প বিনিয়োগ ও লভ্যাংশ বণ্টন চুক্তিপত্র</h2>
+                            <div class="text-[11px] font-mono mt-1">স্লট আইডি: <strong>${user.slotCode}</strong> | তারিখ: ${appDate}</div>
+                        </div>
+
+                        <p><strong>প্রথম পক্ষ:</strong> সাপ্লাইলিংক বাংলাদেশ লিমিটেড, পক্ষে চেয়ারম্যান <strong>জনাব মো: শুকুর আলী</strong> এবং এমডি <strong>জনাব শাহরিয়ার রুবেল</strong>।</p>
+                        <p><strong>দ্বিতীয় পক্ষ:</strong> নাম: <strong>${user.fullName}</strong>, পিতা/স্বামী: <strong>${user.guardianName}</strong>, NID: <strong class="eng-num">${user.nid}</strong>, মোবাইল: <strong class="eng-num">${user.phone}</strong>, ঠিকানা: ${user.address}।</p>
+                        <p><strong>নমিনি:</strong> <strong>${user.nomineeName}</strong> (${user.nomineeRelation} - <span class="eng-num">${user.nomineeContact}</span>)।</p>
+
+                        <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-2 text-xs">
+                            <p><strong>ধারা ১ (বিনিয়োগ):</strong> দ্বিতীয় পক্ষ কোম্পানির নির্ধারিত হিসাবে এককালীন <strong>৳ ২০,০০০/-</strong> জমা প্রদান করিয়াছেন (TrxID: <span class="eng-num font-bold">${user.trxId}</span>) এবং সোনামশপ ডট কম প্রজেক্টের <strong>০.৬%</strong> লভ্যাংশের অংশীদার হইলেন।</p>
+                            <p><strong>ধারা ২ (মালিকানা ও IP):</strong> মূল কোম্পানি সাপ্লাইলিংক বাংলাদেশ লিমিটেড এবং <code>sunamshop.com</code> ডোমেইনের একক মালিকানা প্রথম পক্ষের থাকিবে।</p>
+                            <p><strong>ধারা ৩ (৬০:৪০ লভ্যাংশ বণ্টন):</strong> বার্ষিক অডিট শেষে নিট মুনাফার সর্বোচ্চ ১০% রিজার্ভ ফান্ডে রাখিয়া অবশিষ্ট বণ্টনযোগ্য মুনাফার <strong>৬০%</strong> ১০০ পরিবারের মধ্যে (০.৬% হারে) এবং <strong>৪০%</strong> প্রথম পক্ষের মধ্যে ৪৫ কার্যদিবসের মধ্যে বণ্টিত হইবে।</p>
+                            <p><strong>ধারা ৪ (২% ডিসকাউন্ট):</strong> নিজস্ব পারিবারিক ভোগের জন্য কার্ড ব্যবহার করিয়া ক্রয়কৃত পণ্যে <strong>২% বিশেষ ছাড়</strong> পাইবেন।</p>
+                            <p><strong>ধারা ৫ (২ বছর লক-ইন):</strong> প্রথম ২ বছর মূলধন প্রত্যাহার করা যাইবে না। ২ বছর পর ৬০ দিনের নোটিশে শেয়ার হস্তান্তর বা বার্ষিক সর্বোচ্চ ১৫% ক্যাপ সাপেক্ষে মূলধন প্রত্যাহার করা যাইবে।</p>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-4 pt-4 mt-4 border-t border-slate-200">
+                            <div>
+                                <div class="font-bold text-xs">প্রথম পক্ষের স্বাক্ষর:</div>
+                                <div class="text-[11px] text-slate-600 mt-3">১. মো: শুকুর আলী (চেয়ারম্যান)<br>২. শাহরিয়ার রুবেল (এমডি)</div>
+                            </div>
+                            <div class="text-right">
+                                <div class="font-bold text-xs">দ্বিতীয় পক্ষের ডিজিটাল স্বাক্ষর:</div>
+                                ${user.signature ? `<img src="${user.signature}" class="h-10 ml-auto my-1 border border-slate-200 rounded bg-slate-50">` : '<div class="italic text-slate-400 my-1 text-[11px]">[ডিজিটাল স্বাক্ষর সংরক্ষিত]</div>'}
+                                <div class="text-xs font-bold">${user.fullName}</div>
+                                <div class="text-[9px] text-slate-400 eng-num">IP: ${user.ip} | Hash: ${user.hash}</div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+
+            document.getElementById('docModal').classList.remove('hidden');
+        }
+
+        function verifyInvestorRecord() {
+            const q = document.getElementById('verifySearchInput').value.trim().toUpperCase();
+            const box = document.getElementById('verifyResultBox');
+            if (!q) return;
+
+            const found = getInvestors().find(i => (i.slotCode && i.slotCode.toUpperCase() === q) || i.phone === q);
+
+            box.classList.remove('hidden');
+            if (found && found.status === 'approved') {
+                box.innerHTML = `
+                    <div class="bg-emerald-50 border-2 border-brand-500 rounded-2xl p-4 space-y-2.5">
+                        <div class="flex items-center gap-2 text-brand-700 font-bold text-base">
+                            <i data-lucide="badge-check" class="w-5 h-5"></i> ভেরিফায়েড মেম্বার (ACTIVE)
+                        </div>
+                        <div class="grid grid-cols-2 gap-1.5 text-xs pt-2 border-t border-brand-200">
+                            <span class="text-slate-500">স্লট আইডি:</span><span class="font-bold font-mono text-slate-900">${found.slotCode}</span>
+                            <span class="text-slate-500">নাম:</span><span class="font-bold text-slate-900">${found.fullName}</span>
+                            <span class="text-slate-500">বিনিয়োগ:</span><span class="font-bold text-brand-700 eng-num">৳ ২০,০০০</span>
+                            <span class="text-slate-500">সুবিধা:</span><span class="font-bold text-amber-700">২% ছাড় সক্রিয়</span>
+                        </div>
+                    </div>`;
+            } else if (found && found.status === 'pending') {
+                box.innerHTML = `<div class="bg-amber-50 border border-amber-300 rounded-2xl p-4 text-xs text-amber-900 font-semibold">আবেদনটি বর্তমানে পেমেন্ট যাচাইয়ের অপেক্ষায় (Pending) রয়েছে।</div>`;
+            } else {
+                box.innerHTML = `<div class="bg-rose-50 border border-rose-300 rounded-2xl p-4 text-xs text-rose-800 font-semibold">দুঃখিত! কোনো ভেরিফায়েড ইনভেস্টর পাওয়া যায়নি।</div>`;
+            }
+            lucide.createIcons();
+        }
+
+        let currentAdminFilter = 'all';
+
+        function handleAdminLogin(e) {
+            e.preventDefault();
+            const email = document.getElementById('adminEmail').value.trim();
+            const pass = document.getElementById('adminPass').value;
+
+            if (email === 'admin@sunamshop.com' && pass === 'admin123') {
+                sessionStorage.setItem('sunamshop_admin_logged', 'true');
+                document.getElementById('navAdminText').innerText = 'ড্যাশবোর্ড';
+                showToast('অ্যাডমিন প্যানেলে স্বাগতম!', 'success');
+                loadAdminDashboard();
+            } else {
+                showToast('ভুল ইমেইল বা পাসওয়ার্ড!', 'error');
+            }
+        }
+
+        function loadAdminDashboard() {
+            if (sessionStorage.getItem('sunamshop_admin_logged') !== 'true') {
+                switchView('adminLogin');
+                return;
+            }
+            updateLiveStats();
+            renderAdminTable();
+            switchView('adminDashboard');
+        }
+
+        function filterAdminTable(status) {
+            currentAdminFilter = status;
+            document.querySelectorAll('.adm-filter-btn').forEach(btn => {
+                if (btn.dataset.filter === status) {
+                    btn.className = 'adm-filter-btn px-3.5 py-2 rounded-full text-xs font-bold bg-slate-900 text-white shrink-0';
+                } else {
+                    btn.className = 'adm-filter-btn px-3.5 py-2 rounded-full text-xs font-bold bg-white border border-slate-200 text-slate-700 shrink-0';
+                }
+            });
+            renderAdminTable();
+        }
+
+        function renderAdminTable() {
+            const list = getInvestors();
+            const q = document.getElementById('adminSearchBox').value.trim().toLowerCase();
+            const container = document.getElementById('adminCardList');
+
+            const filtered = list.filter(inv => {
+                const matchStatus = currentAdminFilter === 'all' || inv.status === currentAdminFilter;
+                const matchQuery = !q || inv.fullName.toLowerCase().includes(q) || inv.phone.includes(q) || inv.trxId.toLowerCase().includes(q) || (inv.slotCode && inv.slotCode.toLowerCase().includes(q));
+                return matchStatus && matchQuery;
+            });
+
+            if (filtered.length === 0) {
+                container.innerHTML = `<div class="bg-white rounded-2xl p-8 text-center text-slate-400 text-sm border border-slate-200">কোনো আবেদন পাওয়া যায়নি।</div>`;
+                return;
+            }
+
+            container.innerHTML = filtered.map(inv => {
+                let statusBadge = '';
+                if (inv.status === 'approved') statusBadge = `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">Approved</span>`;
+                else if (inv.status === 'pending') statusBadge = `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">Pending</span>`;
+                else statusBadge = `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800">Rejected</span>`;
+
+                return `
+                    <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div class="space-y-1">
+                            <div class="flex items-center gap-2">
+                                <span class="font-mono font-bold text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-800">${inv.slotCode || 'অপেক্ষমাণ'}</span>
+                                ${statusBadge}
+                                <span class="text-[11px] text-slate-400 eng-num">${new Date(inv.createdAt).toLocaleDateString('en-GB')}</span>
+                            </div>
+                            <div class="font-bold text-base text-slate-900">${inv.fullName}</div>
+                            <div class="text-xs text-slate-500 eng-num">${inv.phone} • TrxID: <strong class="text-slate-800">${inv.trxId}</strong></div>
+                        </div>
+                        <button onclick="openKycModal('${inv.id}')" class="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 app-press">
+                            <i data-lucide="eye" class="w-4 h-4"></i> ডকুমেন্ট যাচাই করুন
+                        </button>
+                    </div>
+                `;
+            }).join('');
+            lucide.createIcons();
+        }
+
+        function openKycModal(id) {
+            const inv = getInvestors().find(i => i.id === id);
+            if (!inv) return;
+
+            const body = document.getElementById('kycModalBody');
+            body.innerHTML = `
+                <div class="grid sm:grid-cols-2 gap-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-200 text-xs">
+                    <div><span class="text-slate-400 block">নাম ও পিতা:</span><strong>${inv.fullName}</strong> (${inv.guardianName})</div>
+                    <div><span class="text-slate-400 block">মোবাইল ও NID:</span><strong class="eng-num">${inv.phone}</strong> | ${inv.nid}</div>
+                    <div><span class="text-slate-400 block">পেমেন্ট ও TrxID:</span><strong>${inv.payMethod}</strong> — <span class="font-mono font-bold text-brand-700">${inv.trxId}</span></div>
+                    <div><span class="text-slate-400 block">নমিনি:</span><strong>${inv.nomineeName}</strong> (${inv.nomineeRelation})</div>
+                </div>
+
+                <div class="grid grid-cols-3 gap-2.5">
+                    <div>
+                        <span class="text-[11px] font-bold text-slate-600 block mb-1">NID Front</span>
+                        <img src="${inv.nidFront}" class="w-full h-24 sm:h-32 object-cover rounded-xl border border-slate-300">
+                    </div>
+                    <div>
+                        <span class="text-[11px] font-bold text-slate-600 block mb-1">NID Back</span>
+                        <img src="${inv.nidBack}" class="w-full h-24 sm:h-32 object-cover rounded-xl border border-slate-300">
+                    </div>
+                    <div>
+                        <span class="text-[11px] font-bold text-amber-700 block mb-1">পেমেন্ট স্লিপ</span>
+                        <img src="${inv.paySlip}" class="w-full h-24 sm:h-32 object-cover rounded-xl border-2 border-amber-400">
+                    </div>
+                </div>
+
+                ${inv.status === 'pending' ? `
+                    <div class="pt-3 border-t border-slate-200 space-y-3">
+                        <input type="text" id="rejectReasonInput" placeholder="বাতিল করতে চাইলে কারণ লিখুন..." class="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-xs outline-none">
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <button onclick="rejectInvestor('${inv.id}')" class="h-11 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold app-press">Reject (বাতিল)</button>
+                            <button onclick="approveInvestor('${inv.id}')" class="h-11 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-lg app-press">
+                                <i data-lucide="check-circle" class="w-4 h-4"></i> Approve স্লট
+                            </button>
+                        </div>
+                    </div>
+                ` : `
+                    <div class="p-3 rounded-xl bg-slate-100 text-xs font-semibold text-slate-700">
+                        স্ট্যাটাস: <span class="uppercase font-bold">${inv.status}</span> ${inv.slotCode ? `| স্লট: <strong>${inv.slotCode}</strong>` : ''} ${inv.rejectReason ? `| কারণ: ${inv.rejectReason}` : ''}
+                    </div>
+                `}
+            `;
+
+            document.getElementById('kycModal').classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function approveInvestor(id) {
+            const list = getInvestors();
+            const approvedCount = list.filter(i => i.status === 'approved').length;
+
+            if (approvedCount >= TOTAL_SLOTS) {
+                showToast('১০০টি স্লট ইতিমধ্যে পূর্ণ হয়ে গেছে!', 'error');
+                return;
+            }
+
+            const slotCode = 'SSM-' + String(approvedCount + 1).padStart(3, '0');
+            const idx = list.findIndex(i => i.id === id);
+            if (idx !== -1) {
+                list[idx].status = 'approved';
+                list[idx].slotCode = slotCode;
+                list[idx].approvedAt = new Date().toISOString();
+                list[idx].expiresAt = null;
+                saveInvestors(list);
+                closeModal('kycModal');
+                renderAdminTable();
+                showToast(`অ্যাপ্রুভ হয়েছে! স্লট নম্বর: ${slotCode}`, 'success');
+            }
+        }
+
+        function rejectInvestor(id) {
+            const reason = document.getElementById('rejectReasonInput').value.trim();
+            if (!reason) {
+                showToast('অনুগ্রহ করে বাতিল করার কারণ লিখুন।', 'error');
+                return;
+            }
+            const list = getInvestors();
+            const idx = list.findIndex(i => i.id === id);
+            if (idx !== -1) {
+                list[idx].status = 'rejected';
+                list[idx].rejectReason = reason;
+                list[idx].expiresAt = null;
+                saveInvestors(list);
+                closeModal('kycModal');
+                renderAdminTable();
+                showToast('আবেদনটি বাতিল করা হয়েছে।', 'info');
+            }
+        }
+
+        function exportInvestorsCSV() {
+            const list = getInvestors();
+            let csv = 'Slot ID,Full Name,Guardian,Phone,NID,Nominee,Relation,Payment Method,Transaction ID,Status,Created At\n';
+            list.forEach(i => {
+                csv += `"${i.slotCode || 'Pending'}","${i.fullName}","${i.guardianName}","${i.phone}","${i.nid}","${i.nomineeName}","${i.nomineeRelation}","${i.payMethod}","${i.trxId}","${i.status}","${i.createdAt}"\n`;
+            });
+            const blob = new Blob(["\uFEFF" + csv], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = `Sunamshop_Investors_${new Date().toISOString().slice(0,10)}.csv`;
+            link.click();
+        }
+
+        function logoutAdmin() {
+            sessionStorage.removeItem('sunamshop_admin_logged');
+            document.getElementById('navAdminText').innerText = 'অ্যাডমিন';
+            switchView('landing');
+        }
+
+        function updateBottomNavActive(viewName) {
+            document.querySelectorAll('.bnav-item').forEach(el => {
+                el.classList.remove('text-brand-700');
+                el.classList.add('text-slate-500');
+                const pill = el.querySelector('.bnav-pill');
+                if (pill) pill.classList.remove('bg-brand-100');
+            });
+
+            let activeId = 'bnav-landing';
+            if (viewName === 'verify') activeId = 'bnav-verify';
+            else if (viewName === 'investorLogin' || viewName === 'investorDashboard') activeId = 'bnav-portal';
+
+            const activeEl = document.getElementById(activeId);
+            if (activeEl) {
+                activeEl.classList.remove('text-slate-500');
+                activeEl.classList.add('text-brand-700');
+                const pill = activeEl.querySelector('.bnav-pill');
+                if (pill) pill.classList.add('bg-brand-100');
+            }
+        }
+
+        function switchView(viewName) {
+            if (viewName === 'investorLogin' && sessionStorage.getItem('current_investor_phone')) {
+                loadInvestorDashboard();
+                return;
+            }
+            if (viewName === 'adminLogin' && sessionStorage.getItem('sunamshop_admin_logged') === 'true') {
+                loadAdminDashboard();
+                return;
+            }
+
+            document.querySelectorAll('.view-section').forEach(el => el.classList.add('hidden'));
+            const target = document.getElementById('view-' + viewName);
+            if (target) target.classList.remove('hidden');
+            updateBottomNavActive(viewName);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            lucide.createIcons();
+        }
+
+        function scrollToSection(id) {
+            setTimeout(() => {
+                const el = document.getElementById(id);
+                if (el) {
+                    const y = el.getBoundingClientRect().top + window.scrollY - 64;
+                    window.scrollTo({ top: y, behavior: 'smooth' });
+                }
+            }, 80);
+        }
+
+        function closeModal(id) {
+            document.getElementById(id).classList.add('hidden');
+        }
+
+        function copyText(txt) {
+            const tempInput = document.createElement('input');
+            tempInput.value = txt;
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            document.execCommand('copy');
+            document.body.removeChild(tempInput);
+            showToast('কপি হয়েছে: ' + txt, 'success');
+        }
+
+        function showToast(msg, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            const colors = {
+                success: 'bg-slate-900 text-white border-brand-500',
+                error: 'bg-rose-600 text-white border-rose-400',
+                info: 'bg-slate-800 text-white border-slate-600'
+            };
+            const toast = document.createElement('div');
+            toast.className = `px-4 py-3 rounded-2xl shadow-2xl border-l-4 text-xs sm:text-sm font-medium transition-all duration-300 text-center md:text-left ${colors[type]}`;
+            toast.innerText = msg;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                setTimeout(() => toast.remove(), 300);
+            }, 3200);
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            initDatabase();
+            updateLiveStats();
+            initCalculator();
+            initSignaturePad();
+            lucide.createIcons();
+        });
+    </script>
+</body>
+</html>

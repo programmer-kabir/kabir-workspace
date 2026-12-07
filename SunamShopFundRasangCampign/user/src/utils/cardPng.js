@@ -83,7 +83,7 @@ export async function downloadMembershipCardPng(investor) {
     ctx.fillStyle = '#34D399';
     ctx.font = '700 26px "Hind Siliguri", system-ui, sans-serif';
     ctx.textAlign = 'right';
-    ctx.fillText('5% LIFETIME DISCOUNT', W - 72, 102);
+    ctx.fillText('2% LIFETIME DISCOUNT', W - 72, 102);
     ctx.textAlign = 'left';
 
     // Left details column
@@ -125,7 +125,7 @@ export async function downloadMembershipCardPng(investor) {
 
     ctx.fillStyle = '#B4D2C6';
     ctx.font = '500 20px "Hind Siliguri", system-ui, sans-serif';
-    ctx.fillText('Scan QR code at Sunamshop.com counter to verify 5% flat discount eligibility.', leftX, 840);
+    ctx.fillText('Scan QR code at Sunamshop.com counter to verify 2% flat discount eligibility.', leftX, 840);
 
     // Right QR Card Box
     const boxX = 1005;

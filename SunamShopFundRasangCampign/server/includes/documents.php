@@ -200,7 +200,7 @@ function render_membership_card_png(array $investor, string $verifyUrl): string
     imagettftext($card, 14, 0, 48, 92, $gold, $fontRegular, 'SUPPLYLINK BANGLADESH LTD.  |  FOUNDER INVESTOR CARD');
 
     // Badge on top right
-    imagettftext($card, 18, 0, 710, 68, $emerald, $fontBold, '5% LIFETIME DISCOUNT');
+    imagettftext($card, 18, 0, 710, 68, $emerald, $fontBold, '2% LIFETIME DISCOUNT');
 
     // Member Details
     imagettftext($card, 14, 0, 48, 185, $muted, $fontRegular, 'FOUNDER SLOT ID');
@@ -217,7 +217,7 @@ function render_membership_card_png(array $investor, string $verifyUrl): string
     imagettftext($card, 16, 0, 48, 504, $emerald, $fontBold, (string) $investor['phone'] . '  •  VERIFIED & ACTIVE');
 
     // Footer Note
-    imagettftext($card, 12, 0, 48, 560, $muted, $fontRegular, 'Scan QR code at Sunamshop.com counter to verify 5% flat discount eligibility.');
+    imagettftext($card, 12, 0, 48, 560, $muted, $fontRegular, 'Scan QR code at Sunamshop.com counter to verify 2% flat discount eligibility.');
 
     // QR Box on Right
     $qrX = 685;
@@ -290,7 +290,7 @@ function verify_membership_token(PDO $pdo, string $code, string $hash): ?array
         'slot_code'    => (string) $row['slot_code'],
         'full_name'    => (string) $row['full_name'],
         'amount'       => (float) $row['per_slot_amount'],
-        'discount'     => '৫% ফ্ল্যাট ডিসকাউন্ট (আজীবন)',
+        'discount'     => '২% ফ্ল্যাট ডিসকাউন্ট (আজীবন)',
         'status_label' => 'VERIFIED & ACTIVE',
         'approved_at'  => (string) ($row['approved_at'] ?? ''),
     ];
