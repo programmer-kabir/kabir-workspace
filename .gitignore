@@ -16,14 +16,17 @@
 **/.env
 **/.env.local
 **/.env.*
-!**/.env.example
+!**/.env*.example
 **/google_drive_credentials.json
 **/*credentials*.json
+**/*credentials*.txt
 **/*token_cache*.json
 
 
 # Database & Large Dumps
 **/*.sql
+!SunamShop/database/schema.sql
+!SunamShop/database/seed.sql
 **/*.db
 **/*.db-wal
 **/*.db-shm

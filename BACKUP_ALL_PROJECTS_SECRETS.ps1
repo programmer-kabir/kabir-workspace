@@ -40,7 +40,7 @@ function Find-SecretFiles($dir) {
 }
 
 Write-Host "`n=================================================" -ForegroundColor Cyan
-Write-Host " 📦 KABIR WORKSPACE: MASTER SECRETS AUTO-BACKUP" -ForegroundColor Cyan
+Write-Host " [BACKUP] KABIR WORKSPACE: MASTER SECRETS AUTO-BACKUP" -ForegroundColor Cyan
 Write-Host " Scanning all projects in: $workspaceRoot" -ForegroundColor Gray
 Write-Host "=================================================" -ForegroundColor Cyan
 
@@ -78,12 +78,12 @@ Remove-Item -Recurse -Force $tempDir
 $zipSizeKb = [Math]::Round((Get-Item $targetZip).Length / 1024, 2)
 
 Write-Host "`n=================================================" -ForegroundColor Cyan
-Write-Host " ✓ Master Backup Complete!" -ForegroundColor Green
+Write-Host " [OK] Master Backup Complete!" -ForegroundColor Green
 Write-Host " Total Files Packaged: $count files" -ForegroundColor White
 Write-Host " Archive Created: KABIR_WORKSPACE_ALL_SECRETS_BACKUP.zip ($zipSizeKb KB)" -ForegroundColor Yellow
 Write-Host " Location: $targetZip" -ForegroundColor Gray
 Write-Host "=================================================" -ForegroundColor Cyan
-Write-Host "👉 What to do for New PC:" -ForegroundColor White
+Write-Host "-> What to do for New PC:" -ForegroundColor White
 Write-Host " 1. Take 'KABIR_WORKSPACE_ALL_SECRETS_BACKUP.zip' via Pendrive/Drive/Telegram."
 Write-Host " 2. On your new PC, clone your repos into your workspace folder."
 Write-Host " 3. Place 'KABIR_WORKSPACE_ALL_SECRETS_BACKUP.zip' in the workspace root."
