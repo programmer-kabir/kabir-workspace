@@ -8,14 +8,20 @@ send_cors_headers();
 require_method('POST');
 verify_csrf_token();
 
+$storedPhotoPath = null;
+
 try {
     $pdo = get_db();
     $admin = require_admin_session_record($pdo, false);
 
-    $raw = file_get_contents('php://input');
-    $body = json_decode($raw ?: '', true);
-    if (!is_array($body)) {
-        $body = $_POST;
+    // Support both multipart/form-data (with optional profile photo) and JSON payloads
+    $body = $_POST;
+    if ($body === []) {
+        $raw = file_get_contents('php://input');
+        $decoded = json_decode($raw ?: '', true);
+        if (is_array($decoded)) {
+            $body = $decoded;
+        }
     }
 
     $fullName = trim((string) ($body['full_name'] ?? ''));
@@ -35,22 +41,33 @@ try {
 
     assert_unique_investor_identity($pdo, $phone);
 
+    $investorPhotoFile = '';
+    if (!empty($_FILES['investor_photo']) && ($_FILES['investor_photo']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+        try {
+            $investorPhotoFile = sanitize_and_store_image($_FILES['investor_photo'], KYC_DOCS_PATH);
+            $storedPhotoPath = KYC_DOCS_PATH . DIRECTORY_SEPARATOR . $investorPhotoFile;
+        } catch (RuntimeException $fileErr) {
+            json_error($fileErr->getMessage(), 422);
+        }
+    }
+
     $ins = $pdo->prepare(
         "INSERT INTO investors (
-            full_name, phone, address, lead_note, source, added_by_admin_id,
+            full_name, phone, address, investor_photo, lead_note, source, added_by_admin_id,
             ip_address, status, expires_at
         ) VALUES (
-            :full_name, :phone, :address, :lead_note, 'admin', :admin_id,
+            :full_name, :phone, :address, :investor_photo, :lead_note, 'admin', :admin_id,
             :ip_address, 'lead', NOW()
         )"
     );
     $ins->execute([
-        ':full_name'  => $fullName,
-        ':phone'      => $phone,
-        ':address'    => $address,
-        ':lead_note'  => $leadNote !== '' ? $leadNote : null,
-        ':admin_id'   => (int) $admin['id'],
-        ':ip_address' => get_client_ip(),
+        ':full_name'      => $fullName,
+        ':phone'          => $phone,
+        ':address'        => $address,
+        ':investor_photo' => $investorPhotoFile,
+        ':lead_note'      => $leadNote !== '' ? $leadNote : null,
+        ':admin_id'       => (int) $admin['id'],
+        ':ip_address'     => get_client_ip(),
     ]);
 
     $leadId = (int) $pdo->lastInsertId();
@@ -58,21 +75,29 @@ try {
         insert_investor_note($pdo, $leadId, (int) $admin['id'], 'note', 'none', $leadNote, null, false);
     }
     write_audit_log($pdo, (int) $admin['id'], 'admin_add_lead', $leadId, [
-        'added_by' => $admin['name'],
+        'added_by'           => $admin['name'],
+        'has_investor_photo' => $investorPhotoFile !== '',
     ]);
 
     json_response([
-        'ok'      => true,
-        'lead_id' => $leadId,
-        'message' => 'নতুন আগ্রহী ব্যক্তি আপনার নামে তালিকায় যুক্ত হয়েছে।',
+        'ok'                 => true,
+        'lead_id'            => $leadId,
+        'has_investor_photo' => $investorPhotoFile !== '',
+        'message'            => 'নতুন আগ্রহী ব্যক্তি আপনার নামে তালিকায় যুক্ত হয়েছে।',
     ], 201);
 } catch (PDOException $e) {
+    if ($storedPhotoPath !== null && is_file($storedPhotoPath)) {
+        @unlink($storedPhotoPath);
+    }
     if ((string) $e->getCode() === '23000') {
         json_error('এই মোবাইল নম্বরটি ইতিমধ্যে তালিকায় রয়েছে।', 409);
     }
     error_log('Admin add_lead PDO error: ' . $e->getMessage());
     json_error('এন্ট্রি সেভ করা যায়নি।', 500);
 } catch (Throwable $e) {
+    if ($storedPhotoPath !== null && is_file($storedPhotoPath)) {
+        @unlink($storedPhotoPath);
+    }
     error_log('Admin add_lead error: ' . $e->getMessage());
     json_error('এন্ট্রি প্রক্রিয়াকরণে সমস্যা হয়েছে।', 500);
 }

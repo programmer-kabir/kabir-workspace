@@ -1,4 +1,4 @@
-﻿# ============================================================
+# ============================================================
 # KABIR WORKSPACE — ALL PROJECTS SECRETS AUTO-BACKUP
 # Automatically discovers and packages all .env and secret
 # configs across all projects in kabir-workspace.
@@ -6,6 +6,7 @@
 
 $workspaceRoot = $PSScriptRoot
 if (-not $workspaceRoot) { $workspaceRoot = (Get-Item ".").FullName }
+$ProgressPreference = 'SilentlyContinue'
 
 $targetZip = Join-Path $workspaceRoot "KABIR_WORKSPACE_ALL_SECRETS_BACKUP.zip"
 $tempDir = Join-Path $env:TEMP "kabir_secrets_$(Get-Random)"

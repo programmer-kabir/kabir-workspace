@@ -116,10 +116,6 @@ export default function LeadForm({
               })}
             </div>
           </div>
-
-          <div className="mt-8 border-t border-slate-200 pt-4 text-[11px] text-slate-500">
-            Powered by <strong className="text-slate-900">{companyName}</strong>
-          </div>
         </div>
 
         {/* Right on Desktop / First on Mobile */}

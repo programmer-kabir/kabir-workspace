@@ -28,6 +28,7 @@ export interface StudioSummary {
   assetKey: string;
   iconName?: string;
   preferredModel?: string;
+  strictModel?: boolean;
 }
 
 export interface UndoEntry {
@@ -107,6 +108,8 @@ const DEFAULT_SUMMARY: StudioSummary = {
   isGenerating: false,
   errorText: null,
   assetKey: 'default',
+  preferredModel: 'gemini-4-hydrogen',
+  strictModel: true,
 };
 
 const StudioAgentContext = createContext<StudioAgentContextValue | null>(null);
@@ -184,6 +187,7 @@ export function StudioAgentProvider({ children }: { children: React.ReactNode })
       is_rendering: cur.isRendering,
       error_text: cur.errorText,
       preferred_model: cur.preferredModel,
+      strict_model: cur.strictModel ?? true,
     };
     if (cur.mode === 'icon_animator' && iconRef.current) {
       return { ...base, ...iconRef.current.getContext() };

@@ -34,10 +34,14 @@ import {
   Play,
   Eye,
   Save,
+  KeyRound,
+  Lock,
+  Unlock,
 } from 'lucide-react';
 import { ScriptMetadata, SystemInfo } from '../types/pywebview';
 import {
   studioApi,
+  AiStatusResponse,
   AeStatusResponse,
   SampleScript,
   ChoreographyPlan,
@@ -372,9 +376,11 @@ export default function UnifiedStudio({
     'Multi-layered soft white circular snowflakes and delicate six-pointed geometric crystals drifting diagonally at varying parallax speeds on a winter twilight gradient'
   );
   const [selectedModel, setSelectedModel] = useState<string>('gemini-4-hydrogen');
+  const [strictModel, setStrictModel] = useState<boolean>(true);
   const [availableModels, setAvailableModels] = useState<AIModelOption[]>(DEFAULT_AI_MODELS);
   const [lastUsedModel, setLastUsedModel] = useState<string>('');
-  const [aiStatus, setAiStatus] = useState<{ ready: boolean; masked_key?: string } | null>(null);
+  const [modelFallbackNotice, setModelFallbackNotice] = useState<string | null>(null);
+  const [aiStatus, setAiStatus] = useState<AiStatusResponse | null>(null);
   const [isGeneratingScript, setIsGeneratingScript] = useState(false);
   const [aiStepText, setAiStepText] = useState('');
 
@@ -764,7 +770,7 @@ export default function UnifiedStudio({
   useEffect(() => {
     let active = true;
     studioApi
-      .get_ai_status()
+      .get_ai_status(selectedModel)
       .then((status) => {
         if (!active) return;
         setAiStatus(status);
@@ -777,7 +783,20 @@ export default function UnifiedStudio({
         }
       })
       .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [selectedModel]);
+
+  useEffect(() => {
+    let active = true;
     studioApi.get_sample_scripts().then((s) => active && setSamples(s)).catch(() => {});
+
+    const onKeysUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<AiStatusResponse>)?.detail;
+      if (active && detail) setAiStatus(detail);
+    };
+    window.addEventListener('renderpy:ai-keys-updated', onKeysUpdated);
 
     // Hydrate saved per-user workspace snapshot from SQLite
     (async () => {
@@ -796,6 +815,10 @@ export default function UnifiedStudio({
         if (typeof us.selectedModel === 'string' && us.selectedModel) {
           setSelectedModel(us.selectedModel);
           liveRef.current.selectedModel = us.selectedModel;
+        }
+        if (typeof us.strictModel === 'boolean') {
+          setStrictModel(us.strictModel);
+          liveRef.current.strictModel = us.strictModel;
         }
         if (typeof us.duration === 'number') setDuration(us.duration);
         if (typeof us.width === 'number') setWidth(us.width);
@@ -908,6 +931,7 @@ export default function UnifiedStudio({
 
     return () => {
       active = false;
+      window.removeEventListener('renderpy:ai-keys-updated', onKeysUpdated);
       if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
       if (wsSaveTimerRef.current) clearTimeout(wsSaveTimerRef.current);
     };
@@ -1100,9 +1124,10 @@ export default function UnifiedStudio({
       }
 
       const activeModelObj = availableModels.find((m) => m.id === selectedModel);
-      const modelDisplayName = activeModelObj ? activeModelObj.name : 'Gemini AI';
+      const modelDisplayName = activeModelObj ? activeModelObj.name : selectedModel;
 
       setIsGeneratingScript(true);
+      setModelFallbackNotice(null);
       setAiStepText(`${modelDisplayName} is analyzing your prompt...`);
 
       try {
@@ -1117,10 +1142,19 @@ export default function UnifiedStudio({
           height,
           fps,
           model: selectedModel,
+          strict_model: strictModel,
         });
 
         if (!aiRes.success || !aiRes.script_path) {
           throw new Error(aiRes.error || 'AI script generation failed.');
+        }
+
+        if (aiRes.fallback_used && aiRes.model_used) {
+          setModelFallbackNotice(
+            `Requested ${aiRes.requested_model || selectedModel}, switched to ${aiRes.model_used}${
+              aiRes.fallback_reason ? ` (${aiRes.fallback_reason})` : ''
+            }`
+          );
         }
 
         const nextAiMeta: ScriptMetadata = aiRes.inspection || {
@@ -1150,14 +1184,17 @@ export default function UnifiedStudio({
         return;
       }
 
+      const activeModelObj = availableModels.find((m) => m.id === selectedModel);
+      const modelDisplayName = activeModelObj ? activeModelObj.name : selectedModel;
       const customConcept = svgCustomPrompt.trim();
       setIsGeneratingScript(true);
+      setModelFallbackNotice(null);
       setSvgChoreographySummary(null);
       setSvgQaReport(null);
       setAiStepText(
         customConcept
-          ? 'Inspecting #ID SVG Sight Map, choreographing & self-checking frames...'
-          : 'Thinking like a choreographer & self-verifying preview frames...'
+          ? `${modelDisplayName}: inspecting SVG & choreographing...`
+          : `${modelDisplayName}: analyzing SVG & verifying preview frames...`
       );
 
       try {
@@ -1170,10 +1207,19 @@ export default function UnifiedStudio({
           height,
           fps,
           model: selectedModel,
+          strict_model: strictModel,
         });
 
         if (!svgRes.success || !svgRes.script_path) {
           throw new Error(svgRes.error || 'SVG animation script generation failed.');
+        }
+
+        if (svgRes.fallback_used && svgRes.model_used) {
+          setModelFallbackNotice(
+            `Requested ${svgRes.requested_model || selectedModel}, switched to ${svgRes.model_used}${
+              svgRes.fallback_reason ? ` (${svgRes.fallback_reason})` : ''
+            }`
+          );
         }
 
         if (svgRes.metadata) setSvgScriptMeta(svgRes.metadata);
@@ -1280,6 +1326,7 @@ export default function UnifiedStudio({
     creationMode,
     prompt,
     selectedModel,
+    strictModel,
     svgContent,
     svgFileName,
     activeSvgSource,
@@ -1313,6 +1360,7 @@ export default function UnifiedStudio({
     creationMode,
     prompt,
     selectedModel,
+    strictModel,
     svgContent,
     svgFileName,
     activeSvgSource,
@@ -1374,6 +1422,7 @@ export default function UnifiedStudio({
       errorText: renderError,
       assetKey: activeAssetKey,
       preferredModel: selectedModel,
+      strictModel,
     });
   }, [
     creationMode,
@@ -1399,6 +1448,7 @@ export default function UnifiedStudio({
     renderError,
     activeAssetKey,
     selectedModel,
+    strictModel,
     updateSummary,
   ]);
 
@@ -1413,6 +1463,7 @@ export default function UnifiedStudio({
         unified_studio: {
           prompt: s.prompt,
           selectedModel: s.selectedModel,
+          strictModel: s.strictModel,
           duration: s.duration,
           width: s.width,
           height: s.height,
@@ -1441,6 +1492,7 @@ export default function UnifiedStudio({
     creationMode,
     prompt,
     selectedModel,
+    strictModel,
     duration,
     width,
     height,
@@ -1471,6 +1523,7 @@ export default function UnifiedStudio({
           unified_studio: {
             prompt: s.prompt,
             selectedModel: s.selectedModel,
+            strictModel: s.strictModel,
             duration: s.duration,
             width: s.width,
             height: s.height,
@@ -1791,6 +1844,7 @@ export default function UnifiedStudio({
                 height: nextHeight,
                 fps: nextFps,
                 model: liveRef.current.selectedModel,
+                strict_model: liveRef.current.strictModel,
               });
               if (svgRes.success && svgRes.script_path) {
                 if (svgRes.metadata) {
@@ -2053,12 +2107,25 @@ export default function UnifiedStudio({
                   >
                     Describe Animation
                   </label>
-                  {aiStatus?.masked_key && (
-                    <span className="text-[10px] font-mono text-emerald-400 flex items-center gap-1 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
-                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                      Gemini Active
+                  <button
+                    type="button"
+                    onClick={() => window.dispatchEvent(new Event('renderpy:open-api-keys'))}
+                    title="Manage Gemini API keys (min 3 active for rotation)"
+                    className={`text-[10px] font-mono flex items-center gap-1 px-2 py-0.5 rounded-full border transition ${
+                      aiStatus?.ready
+                        ? 'text-emerald-300 bg-emerald-500/10 border-emerald-500/25 hover:bg-emerald-500/20'
+                        : 'text-amber-300 bg-amber-500/10 border-amber-500/30 hover:bg-amber-500/20'
+                    }`}
+                  >
+                    <KeyRound className="h-2.5 w-2.5" />
+                    <span>
+                      {aiStatus?.ready
+                        ? `Gemini (${aiStatus.active_keys_count ?? 1} Key${
+                            (aiStatus.active_keys_count ?? 1) === 1 ? '' : 's'
+                          })`
+                        : 'Add 3+ Keys'}
                     </span>
-                  )}
+                  </button>
                 </div>
 
                 <textarea
@@ -2126,6 +2193,36 @@ export default function UnifiedStudio({
                       ))}
                     </select>
                     <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-sky-400" />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-1 text-[10px]">
+                    <button
+                      type="button"
+                      onClick={() => setStrictModel((v) => !v)}
+                      disabled={isGeneratingScript || isRendering}
+                      title="When locked, RenderPy strictly runs the selected model across your keys and reports errors instead of silently switching models."
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-semibold transition ${
+                        strictModel
+                          ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200'
+                          : 'border-amber-500/40 bg-amber-500/10 text-amber-200'
+                      }`}
+                    >
+                      {strictModel ? <Lock className="h-2.5 w-2.5" /> : <Unlock className="h-2.5 w-2.5" />}
+                      <span>{strictModel ? 'Strict Model Lock' : 'Auto-Fallback On'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => window.dispatchEvent(new Event('renderpy:open-api-keys'))}
+                      className="inline-flex items-center gap-1 text-sky-300 hover:text-sky-200 font-semibold transition"
+                    >
+                      <KeyRound className="h-2.5 w-2.5" />
+                      <span>
+                        Keys ({aiStatus?.active_keys_count ?? 0})
+                        {aiStatus?.pool_summary?.focus_remaining_est != null
+                          ? ` • ~${aiStatus.pool_summary.focus_remaining_est} left`
+                          : ''}
+                      </span>
+                    </button>
                   </div>
                 </div>
               </div>
@@ -2266,9 +2363,19 @@ export default function UnifiedStudio({
 
                 {/* AI Model selector in SVG mode too */}
                 <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-2.5 space-y-1.5">
-                  <label htmlFor="svg-ai-model" className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">
-                    Choreography AI Model
-                  </label>
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor="svg-ai-model" className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">
+                      Choreography AI Model
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => window.dispatchEvent(new Event('renderpy:open-api-keys'))}
+                      className="inline-flex items-center gap-1 text-[10px] font-semibold text-sky-300 hover:text-sky-200 transition"
+                    >
+                      <KeyRound className="h-2.5 w-2.5" />
+                      <span>Keys ({aiStatus?.active_keys_count ?? 0})</span>
+                    </button>
+                  </div>
                   <div className="relative">
                     <select
                       id="svg-ai-model"
@@ -2285,6 +2392,27 @@ export default function UnifiedStudio({
                       ))}
                     </select>
                     <ChevronDown className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-sky-400" />
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-0.5 text-[10px]">
+                    <button
+                      type="button"
+                      onClick={() => setStrictModel((v) => !v)}
+                      disabled={isGeneratingScript || isRendering}
+                      title="When locked, RenderPy strictly runs the selected model across your keys and reports errors instead of silently switching models."
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-semibold transition ${
+                        strictModel
+                          ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200'
+                          : 'border-amber-500/40 bg-amber-500/10 text-amber-200'
+                      }`}
+                    >
+                      {strictModel ? <Lock className="h-2.5 w-2.5" /> : <Unlock className="h-2.5 w-2.5" />}
+                      <span>{strictModel ? 'Strict Lock' : 'Auto-Fallback'}</span>
+                    </button>
+                    {aiStatus?.pool_summary && (
+                      <span className="font-mono text-slate-400">
+                        {aiStatus.pool_summary.focus_working} OK • {aiStatus.pool_summary.focus_exhausted} Limit
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -2821,6 +2949,23 @@ export default function UnifiedStudio({
           </div>
         )}
 
+        {modelFallbackNotice && (
+          <div className="rounded-2xl border border-amber-500/35 bg-amber-950/25 px-4 py-3 text-xs text-amber-200 flex items-center justify-between gap-3 animate-fadeIn">
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
+              <span>{modelFallbackNotice}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setModelFallbackNotice(null)}
+              className="text-amber-300 hover:text-white shrink-0"
+              aria-label="Dismiss notice"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
         {renderError && (
           <div className="rounded-2xl border border-rose-500/30 bg-rose-950/25 p-4 space-y-3 animate-fadeIn">
             <div className="flex items-start gap-3 text-xs text-rose-300">
@@ -2831,6 +2976,16 @@ export default function UnifiedStudio({
               </div>
             </div>
             <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-rose-500/20">
+              {/(api key|quota|429|401|403|gemini)/i.test(renderError) && (
+                <button
+                  type="button"
+                  onClick={() => window.dispatchEvent(new Event('renderpy:open-api-keys'))}
+                  className="flex items-center gap-1.5 rounded-xl bg-amber-500/20 px-4 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/30 transition border border-amber-400/40"
+                >
+                  <KeyRound className="h-3.5 w-3.5" />
+                  <span>Add / Rotate API Keys</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() =>

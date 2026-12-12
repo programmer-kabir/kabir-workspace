@@ -36,6 +36,8 @@ import {
   Menu,
   X,
   Plus,
+  Pencil,
+  Trash2,
 } from 'lucide-react';
 import { apiFetch, apiUrl, formatBdt } from '../utils/api';
 import FilterSelect from '../components/FilterSelect';
@@ -45,6 +47,7 @@ import AddLeadForm from '../components/AddLeadForm';
 import TeamManagementPanel from '../components/TeamManagementPanel';
 import SettingsPanel from '../components/SettingsPanel';
 import InvestorNotesModal from '../components/InvestorNotesModal';
+import EditInvestorModal from '../components/EditInvestorModal';
 import ReportsPanel from '../components/ReportsPanel';
 
 const STATUS_TABS = [
@@ -90,6 +93,56 @@ function getInitials(name) {
   return clean.slice(0, 1).toUpperCase();
 }
 
+function InvestorAvatar({ investor, sizeCls = 'h-9 w-9 text-xs', onPreview, photoRev = 0 }) {
+  const [imgErr, setImgErr] = useState(false);
+  const photoUrl = investor?.has_investor_photo
+    ? apiUrl(
+        `/api/admin/view_doc.php?investor_id=${encodeURIComponent(
+          investor.id
+        )}&doc_type=investor_photo&r=${photoRev}`
+      )
+    : '';
+
+  useEffect(() => {
+    setImgErr(false);
+  }, [photoUrl, investor?.has_investor_photo]);
+
+  const showPhoto = Boolean(photoUrl && !imgErr);
+  const clickable = Boolean(showPhoto && onPreview);
+
+  const inner = showPhoto ? (
+    <img
+      src={photoUrl}
+      alt={investor.full_name}
+      onError={() => setImgErr(true)}
+      className="h-full w-full object-cover"
+    />
+  ) : (
+    getInitials(investor?.full_name)
+  );
+
+  if (clickable) {
+    return (
+      <button
+        type="button"
+        onClick={() => onPreview(investor)}
+        title="ছবি বড় করে দেখুন"
+        className={`flex ${sizeCls} shrink-0 items-center justify-center overflow-hidden rounded-full bg-slate-100 font-bold text-slate-700 ring-1 ring-slate-200/80 transition-transform hover:scale-105`}
+      >
+        {inner}
+      </button>
+    );
+  }
+
+  return (
+    <div
+      className={`flex ${sizeCls} shrink-0 items-center justify-center overflow-hidden rounded-full bg-slate-100 font-bold text-slate-700 ring-1 ring-slate-200/80`}
+    >
+      {inner}
+    </div>
+  );
+}
+
 export default function AdminDashboardPage() {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
@@ -132,7 +185,10 @@ export default function AdminDashboardPage() {
   // Modals
   const [viewerInvestor, setViewerInvestor] = useState(null);
   const [confirmTarget, setConfirmTarget] = useState(null);
+  const [editTarget, setEditTarget] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
   const [notesTarget, setNotesTarget] = useState(null);
+  const [photoRev, setPhotoRev] = useState(0);
   const [rejectTarget, setRejectTarget] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
   const [refundNote, setRefundNote] = useState('');
@@ -256,6 +312,27 @@ export default function AdminDashboardPage() {
       await loadAll();
     } catch (err) {
       setActionErr(err.message);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!deleteTarget) return;
+    setBusyId(deleteTarget.id);
+    setActionMsg('');
+    setActionErr('');
+    try {
+      const res = await apiFetch('/api/admin/delete_investor.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ investor_id: deleteTarget.id }),
+      });
+      setActionMsg(res.message);
+      setDeleteTarget(null);
+      await loadAll();
+    } catch (err) {
+      setActionErr(err.message || 'রেকর্ডটি মুছে ফেলা যায়নি।');
     } finally {
       setBusyId(null);
     }
@@ -486,6 +563,17 @@ export default function AdminDashboardPage() {
           </button>
         )}
 
+        {(isSuper || (Number(inv.added_by_admin_id) === Number(admin?.id) && inv.status !== 'approved')) && (
+          <button
+            type="button"
+            onClick={() => setEditTarget(inv)}
+            className={`${btnBase} border border-slate-200 bg-white text-slate-700 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-800`}
+          >
+            <Pencil className="h-3.5 w-3.5 text-amber-600" />
+            Edit
+          </button>
+        )}
+
         {isSuper && (inv.has_slip || inv.has_nid_front || inv.has_nid_back || inv.has_investor_photo || inv.has_signature) && (
           <button
             type="button"
@@ -587,6 +675,17 @@ export default function AdminDashboardPage() {
           )}
           {copiedId === inv.id ? 'Copied' : 'Msg'}
         </button>
+        {isSuper && (
+          <button
+            type="button"
+            onClick={() => setDeleteTarget(inv)}
+            className={`${btnBase} border border-rose-200 bg-white text-rose-700 hover:bg-rose-50`}
+            title="রেকর্ড সম্পূর্ণ রিমুভ করুন"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            Delete
+          </button>
+        )}
       </>
     );
   };
@@ -1193,9 +1292,12 @@ export default function AdminDashboardPage() {
                         <div key={inv.id} className="p-4 space-y-3">
                           <div className="flex items-start justify-between gap-2">
                             <div className="flex items-start gap-3">
-                              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-100 text-sm font-bold text-slate-700">
-                                {getInitials(inv.full_name)}
-                              </div>
+                              <InvestorAvatar
+                                investor={inv}
+                                sizeCls="h-10 w-10 text-sm"
+                                photoRev={photoRev}
+                                onPreview={isSuper ? setViewerInvestor : undefined}
+                              />
                               <div>
                                 <p className="text-sm font-bold text-slate-900">{inv.full_name}</p>
                                 <p className="text-xs text-slate-500">{inv.address}</p>
@@ -1320,9 +1422,12 @@ export default function AdminDashboardPage() {
                             <tr key={inv.id} className="transition-colors hover:bg-slate-50/80">
                               <td className="py-4 px-5 align-top">
                                 <div className="flex items-start gap-3">
-                                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-bold text-slate-700 ring-1 ring-slate-200/80">
-                                    {getInitials(inv.full_name)}
-                                  </div>
+                                  <InvestorAvatar
+                                    investor={inv}
+                                    sizeCls="h-9 w-9 text-xs"
+                                    photoRev={photoRev}
+                                    onPreview={isSuper ? setViewerInvestor : undefined}
+                                  />
                                   <div>
                                     <p className="font-bold text-slate-900">{inv.full_name}</p>
                                     <a
@@ -1543,6 +1648,65 @@ export default function AdminDashboardPage() {
           onClose={() => setConfirmTarget(null)}
           onConfirmed={loadAll}
         />
+      )}
+
+      {editTarget && (
+        <EditInvestorModal
+          investor={editTarget}
+          isSuper={isSuper}
+          onClose={() => setEditTarget(null)}
+          onSaved={async (msg) => {
+            setPhotoRev((r) => r + 1);
+            if (msg) setActionMsg(msg);
+            await loadAll();
+          }}
+        />
+      )}
+
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 p-0 sm:p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-t-3xl sm:rounded-3xl border border-slate-200 bg-white p-6 space-y-4 shadow-2xl">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-rose-100 text-rose-700">
+                <Trash2 className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  রেকর্ড রিমুভ / ডিলিট করুন
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                  আপনি কি নিশ্চিতভাবে <strong className="text-slate-900">{deleteTarget.full_name}</strong> ({deleteTarget.phone})
+                  {deleteTarget.slot_code ? ` — স্লট ${deleteTarget.slot_code}` : ''}-এর সকল তথ্য, পেমেন্ট ও নথি স্থায়ীভাবে মুছে ফেলতে চান?
+                </p>
+              </div>
+            </div>
+
+            {deleteTarget.slot_code && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+                মুছে ফেললে <strong>{deleteTarget.slot_code}</strong> স্লটটি আবার খালি হয়ে যাবে।
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="min-h-[40px] rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                বাতিল
+              </button>
+              <button
+                type="button"
+                disabled={busyId === deleteTarget.id}
+                onClick={handleDeleteConfirm}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
+              >
+                {busyId === deleteTarget.id && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                স্থায়ীভাবে Delete করুন
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {notesTarget && (

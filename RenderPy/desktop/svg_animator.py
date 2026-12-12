@@ -28,7 +28,15 @@ if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 from desktop.bridge import RenderPyBridge
-from desktop.ai_generator import _call_gemini, _get_api_key, _validate_script
+from desktop.ai_generator import (
+    _call_gemini,
+    _get_api_key,
+    _scrub_key_secrets,
+    _validate_script,
+    get_last_gemini_call_info,
+    is_strict_model_active,
+    strict_model_scope,
+)
 
 
 # ── Color Utilities ───────────────────────────────────────────────────────────
@@ -448,9 +456,10 @@ def _extract_style(
 
     # 1. Attributes
     for attr in (
-        "fill", "stroke", "stroke-width", "opacity", "fill-opacity",
-        "stroke-opacity", "stroke-linecap", "stroke-linejoin",
-        "mask", "filter", "display", "visibility",
+        "fill", "fill-rule", "stroke", "stroke-width", "stroke-dasharray",
+        "opacity", "fill-opacity", "stroke-opacity", "stroke-linecap", "stroke-linejoin",
+        "mask", "clip-path", "filter", "display", "visibility",
+        "font-family", "font-size", "font-weight", "font-style", "text-anchor",
     ):
         val = elem.get(attr)
         if val is not None:
@@ -727,39 +736,102 @@ def _resolve_paint(
     sc_base = parse_color(stroke_str, (0.0, 0.0, 0.0, 0.0))
     sc = (sc_base[0], sc_base[1], sc_base[2], sc_base[3] * stroke_op)
 
+    fill_rule = str(node_style.get("fill-rule", "nonzero")).strip().lower()
+    if fill_rule not in ("nonzero", "evenodd"):
+        fill_rule = "nonzero"
+
+    line_cap = str(node_style.get("stroke-linecap", "butt")).strip().lower()
+    if line_cap not in ("butt", "round", "square"):
+        line_cap = "butt"
+    line_join = str(node_style.get("stroke-linejoin", "miter")).strip().lower()
+    if line_join not in ("miter", "round", "bevel"):
+        line_join = "miter"
+
+    dash_raw = str(node_style.get("stroke-dasharray", "")).strip()
+    stroke_dash: List[float] = []
+    if dash_raw and dash_raw.lower() != "none":
+        for tok in re.split(r"[\s,]+", dash_raw):
+            try:
+                dv = float(tok)
+                if dv > 0.0:
+                    stroke_dash.append(round(dv, 3))
+            except Exception:
+                pass
+        if len(stroke_dash) == 1:
+            stroke_dash = [stroke_dash[0], stroke_dash[0]]
+
     if fc[3] <= 0.002 and sc[3] <= 0.002:
         return None
 
     return {
         "fill": fill_str,
+        "fill_rule": fill_rule,
         "stroke": stroke_str,
         "stroke_width": sw,
+        "line_cap": line_cap,
+        "line_join": line_join,
+        "stroke_dash": stroke_dash,
         "fill_color": fc,
         "stroke_color": sc,
         "fill_gradient": fill_grad,
     }
 
 
-def _measure_calls_bounds(calls: List[Tuple[str, Tuple[float, ...]]]) -> Tuple[float, float, float, float]:
+def _measure_calls_bounds(
+    calls: List[Tuple[str, Tuple[float, ...]]],
+    text_spec: Optional[Dict[str, Any]] = None,
+) -> Tuple[float, float, float, float]:
     """Use PyCairo path_extents on a 1x1 surface to compute exact tight bounds (x1, y1, x2, y2)."""
     surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1, 1)
     cr = cairo.Context(surf)
-    cr.new_sub_path()
-    for cmd, args in calls:
-        if cmd == "move_to":
-            cr.move_to(args[0], args[1])
-        elif cmd == "line_to":
-            cr.line_to(args[0], args[1])
-        elif cmd == "curve_to":
-            cr.curve_to(args[0], args[1], args[2], args[3], args[4], args[5])
-        elif cmd == "arc":
-            cr.arc(args[0], args[1], args[2], args[3], args[4])
-        elif cmd == "close_path":
-            cr.close_path()
+    if text_spec:
+        _trace_text_spec(cr, text_spec)
+    else:
+        cr.new_sub_path()
+        for cmd, args in calls:
+            if cmd == "move_to":
+                cr.move_to(args[0], args[1])
+            elif cmd == "line_to":
+                cr.line_to(args[0], args[1])
+            elif cmd == "curve_to":
+                cr.curve_to(args[0], args[1], args[2], args[3], args[4], args[5])
+            elif cmd == "arc":
+                cr.arc(args[0], args[1], args[2], args[3], args[4])
+            elif cmd == "close_path":
+                cr.close_path()
     x1, y1, x2, y2 = cr.path_extents()
     if x2 <= x1 and y2 <= y1:
         return (0.0, 0.0, 1.0, 1.0)
     return (x1, y1, x2, y2)
+
+
+def _trace_text_spec(cr: cairo.Context, text_spec: Dict[str, Any]) -> None:
+    """Trace an SVG <text> specification onto a PyCairo context as crisp glyph paths."""
+    txt = str(text_spec.get("text") or "")
+    if not txt:
+        return
+    fam = str(text_spec.get("font_family") or "sans-serif")
+    fsize = max(1.0, float(text_spec.get("font_size") or 16.0))
+    slant = cairo.FONT_SLANT_ITALIC if text_spec.get("italic") else cairo.FONT_SLANT_NORMAL
+    weight = cairo.FONT_WEIGHT_BOLD if text_spec.get("bold") else cairo.FONT_WEIGHT_NORMAL
+    anchor = str(text_spec.get("anchor") or "start")
+    x = float(text_spec.get("x") or 0.0)
+    y = float(text_spec.get("y") or 0.0)
+    mat = text_spec.get("mat") or _AFFINE_IDENTITY
+
+    cr.save()
+    cr.transform(cairo.Matrix(mat[0], mat[1], mat[2], mat[3], mat[4], mat[5]))
+    cr.select_font_face(fam, slant, weight)
+    cr.set_font_size(fsize)
+    ext = cr.text_extents(txt)
+    dx = 0.0
+    if anchor == "middle":
+        dx = -(ext.width * 0.5 + ext.x_bearing)
+    elif anchor == "end":
+        dx = -(ext.width + ext.x_bearing)
+    cr.move_to(x + dx, y)
+    cr.text_path(txt)
+    cr.restore()
 
 
 def _rounded_rect_calls(x: float, y: float, w: float, h: float, rx: float, ry: float, as_bezier: bool = False) -> List[Tuple[str, Tuple[float, ...]]]:
@@ -803,8 +875,76 @@ def _rounded_rect_calls(x: float, y: float, w: float, h: float, rx: float, ry: f
     ]
 
 
+def _extract_svg_clip_paths_and_ids(root: ET.Element) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, ET.Element]]:
+    """Index SVG id->element targets (for <use>) and compile <clipPath> vector boundaries."""
+    id_map: Dict[str, ET.Element] = {}
+    clip_paths: Dict[str, Dict[str, Any]] = {}
+
+    def _shape_calls(node: ET.Element, mat: Tuple[float, float, float, float, float, float]) -> List[Tuple[str, Tuple[float, ...]]]:
+        tag = node.tag.split("}")[-1].lower()
+        cur_mat = _mul_affine(mat, _parse_svg_transform(node.get("transform")))
+        pure_trans = _is_pure_translate(cur_mat)
+        calls: List[Tuple[str, Tuple[float, ...]]] = []
+        if tag == "path":
+            d = (node.get("d") or "").strip()
+            if d:
+                calls.extend(_transform_calls(parse_svg_path(d), cur_mat))
+        elif tag == "rect":
+            x = float(node.get("x", "0") or "0")
+            y = float(node.get("y", "0") or "0")
+            w = float(node.get("width", "0") or "0")
+            h = float(node.get("height", "0") or "0")
+            rx = float(node.get("rx", "0") or "0")
+            ry = float(node.get("ry", str(rx)) or str(rx))
+            if w > 0 and h > 0:
+                calls.extend(_transform_calls(_rounded_rect_calls(x, y, w, h, rx, ry, as_bezier=not pure_trans), cur_mat))
+        elif tag == "circle":
+            cx = float(node.get("cx", "0") or "0")
+            cy = float(node.get("cy", "0") or "0")
+            r = float(node.get("r", "0") or "0")
+            if r > 0:
+                base = [("arc", (cx, cy, r, 0.0, 2.0 * math.pi))] if pure_trans else _ellipse_bezier_calls(cx, cy, r, r)
+                calls.extend(_transform_calls(base, cur_mat))
+        elif tag == "ellipse":
+            cx = float(node.get("cx", "0") or "0")
+            cy = float(node.get("cy", "0") or "0")
+            rx = float(node.get("rx", "0") or "0")
+            ry = float(node.get("ry", "0") or "0")
+            if rx > 0 and ry > 0:
+                calls.extend(_transform_calls(_ellipse_bezier_calls(cx, cy, rx, ry), cur_mat))
+        elif tag in ("polygon", "polyline"):
+            pts_str = (node.get("points") or "").strip()
+            if pts_str:
+                raw_nums = [float(p) for p in re.split(r"[\s,]+", pts_str) if p]
+                if len(raw_nums) >= 4:
+                    c_pts: List[Tuple[str, Tuple[float, ...]]] = [("move_to", (raw_nums[0], raw_nums[1]))]
+                    for k in range(2, len(raw_nums) - 1, 2):
+                        c_pts.append(("line_to", (raw_nums[k], raw_nums[k + 1])))
+                    if tag == "polygon":
+                        c_pts.append(("close_path", ()))
+                    calls.extend(_transform_calls(c_pts, cur_mat))
+        for ch in node:
+            calls.extend(_shape_calls(ch, cur_mat))
+        return calls
+
+    for elem in root.iter():
+        tag = elem.tag.split("}")[-1].lower()
+        eid = (elem.get("id") or "").strip()
+        if eid and tag not in ("lineargradient", "radialgradient", "stop", "filter", "clippath", "mask"):
+            id_map.setdefault(eid, elem)
+        if tag == "clippath" and eid:
+            units = (elem.get("clipPathUnits") or "userSpaceOnUse").strip()
+            clip_mat = _parse_svg_transform(elem.get("transform"))
+            c_calls: List[Tuple[str, Tuple[float, ...]]] = []
+            for ch in elem:
+                c_calls.extend(_shape_calls(ch, clip_mat))
+            if c_calls:
+                clip_paths[eid] = {"units": units, "calls": c_calls}
+    return clip_paths, id_map
+
+
 def parse_svg_document(svg_text: str) -> Dict[str, Any]:
-    """Parse complete SVG XML into structured vector geometry elements."""
+    """Parse complete SVG XML into structured vector geometry elements preserving <g> hierarchy, clips, uses & text."""
     clean_svg = svg_text.strip()
     if clean_svg.startswith("<?xml"):
         clean_svg = re.sub(r"<\?xml[^>]*\?>", "", clean_svg).strip()
@@ -831,6 +971,7 @@ def parse_svg_document(svg_text: str) -> Dict[str, Any]:
 
     class_map = _extract_css_classes(root)
     gradients, bitmap_mask_ids = _extract_svg_gradients(root)
+    clip_paths, id_map = _extract_svg_clip_paths_and_ids(root)
     elements: List[Dict[str, Any]] = []
     palette_set = set()
 
@@ -840,22 +981,49 @@ def parse_svg_document(svg_text: str) -> Dict[str, Any]:
         node_style: Dict[str, Any],
         default_fill: str,
         default_stroke: str,
-        top_group: str = "",
+        group_chain: Tuple[str, ...] = (),
+        elem_id: str = "",
+        text_spec: Optional[Dict[str, Any]] = None,
     ) -> None:
-        if not calls:
+        if not calls and not text_spec:
             return
         paint = _resolve_paint(node_style, default_fill, default_stroke, gradients, calls)
         if paint is None:
             return
+
+        clip_calls: Optional[List[Tuple[str, Tuple[float, ...]]]] = None
+        clip_raw = str(node_style.get("clip-path", "")).strip()
+        if clip_raw and clip_raw.lower() != "none":
+            m_clip = re.search(r"url\(\s*#?([^)\s'\"]+)\s*\)", clip_raw, re.IGNORECASE)
+            if m_clip and m_clip.group(1) in clip_paths:
+                cp = clip_paths[m_clip.group(1)]
+                if cp["units"] == "objectBoundingBox":
+                    bx1, by1, bx2, by2 = _measure_calls_bounds(calls, text_spec=text_spec)
+                    bw_c, bh_c = max(1.0, bx2 - bx1), max(1.0, by2 - by1)
+                    clip_calls = _transform_calls(cp["calls"], (bw_c, 0.0, 0.0, bh_c, bx1, by1))
+                else:
+                    clip_calls = list(cp["calls"])
+
+        top_grp = group_chain[0] if group_chain else ""
+        leaf_grp = group_chain[-1] if group_chain else ""
         elem_dict: Dict[str, Any] = {
             "type": shape_type,
+            "id": elem_id,
             "calls": calls,
+            "text_spec": text_spec,
+            "clip_calls": clip_calls,
             "fill": paint["fill"],
+            "fill_rule": paint["fill_rule"],
             "stroke": paint["stroke"],
             "stroke_width": paint["stroke_width"],
+            "line_cap": paint["line_cap"],
+            "line_join": paint["line_join"],
+            "stroke_dash": paint["stroke_dash"],
             "fill_color": paint["fill_color"],
             "stroke_color": paint["stroke_color"],
-            "top_group": top_group,
+            "top_group": top_grp,
+            "leaf_group": leaf_grp,
+            "group_chain": list(group_chain),
         }
         if paint.get("fill_gradient"):
             elem_dict["fill_gradient"] = paint["fill_gradient"]
@@ -872,11 +1040,24 @@ def parse_svg_document(svg_text: str) -> Dict[str, Any]:
         if paint["stroke"] != "none" and not paint["stroke"].lower().startswith("url("):
             palette_set.add(paint["stroke"])
 
+    def _collect_text_content(t_node: ET.Element) -> str:
+        buf: List[str] = []
+        if t_node.text:
+            buf.append(t_node.text)
+        for ch in t_node:
+            ctag = ch.tag.split("}")[-1].lower()
+            if ctag in ("tspan", "tref"):
+                buf.append(_collect_text_content(ch))
+            if ch.tail:
+                buf.append(ch.tail)
+        return " ".join(" ".join(buf).split())
+
     def walk_tree(
         node: ET.Element,
         current_style: Dict[str, Any],
         parent_mat: Tuple[float, float, float, float, float, float] = _AFFINE_IDENTITY,
-        top_group: str = "",
+        group_chain: Tuple[str, ...] = (),
+        use_depth: int = 0,
     ):
         tag = node.tag.split("}")[-1].lower()
         if tag in ("defs", "clippath", "mask", "style", "filter", "lineargradient", "radialgradient", "pattern", "symbol"):
@@ -894,13 +1075,38 @@ def parse_svg_document(svg_text: str) -> Dict[str, Any]:
 
         cur_mat = _mul_affine(parent_mat, _parse_svg_transform(node.get("transform")))
         pure_trans = _is_pure_translate(cur_mat)
-        cur_top_group = top_group or (node.get("id") or "" if tag == "g" else "")
+        node_eid = (node.get("id") or "").strip()
+        next_chain = group_chain
+        if tag == "g":
+            g_label = (node.get("id") or node.get("data-name") or "").strip()
+            if g_label:
+                next_chain = group_chain + (g_label,)
+
+        if tag == "use":
+            if use_depth < 6:
+                href = (
+                    node.get("href")
+                    or node.get("{http://www.w3.org/1999/xlink}href")
+                    or ""
+                ).strip().lstrip("#")
+                target_el = id_map.get(href)
+                if target_el is not None:
+                    ux = float(re.sub(r"[^\d.-]", "", node.get("x", "0") or "0") or "0")
+                    uy = float(re.sub(r"[^\d.-]", "", node.get("y", "0") or "0") or "0")
+                    use_mat = _mul_affine(cur_mat, (1.0, 0.0, 0.0, 1.0, ux, uy))
+                    target_tag = target_el.tag.split("}")[-1].lower()
+                    if target_tag == "symbol":
+                        for sym_ch in target_el:
+                            walk_tree(sym_ch, node_style, use_mat, next_chain, use_depth + 1)
+                    else:
+                        walk_tree(target_el, node_style, use_mat, next_chain, use_depth + 1)
+            return
 
         if tag == "path":
             d = node.get("d", "").strip()
             if d:
                 calls = _transform_calls(parse_svg_path(d), cur_mat)
-                _emit_element("path", calls, node_style, "black", "none", cur_top_group)
+                _emit_element("path", calls, node_style, "black", "none", next_chain, node_eid)
 
         elif tag == "rect":
             x = float(node.get("x", "0") or "0")
@@ -911,7 +1117,7 @@ def parse_svg_document(svg_text: str) -> Dict[str, Any]:
             ry = float(node.get("ry", str(rx)) or str(rx))
             if w > 0 and h > 0:
                 calls = _transform_calls(_rounded_rect_calls(x, y, w, h, rx, ry, as_bezier=not pure_trans), cur_mat)
-                _emit_element("rect", calls, node_style, "black", "none", cur_top_group)
+                _emit_element("rect", calls, node_style, "black", "none", next_chain, node_eid)
 
         elif tag == "circle":
             cx = float(node.get("cx", "0") or "0")
@@ -920,7 +1126,7 @@ def parse_svg_document(svg_text: str) -> Dict[str, Any]:
             if r > 0:
                 base_calls = [("arc", (cx, cy, r, 0.0, 2.0 * math.pi))] if pure_trans else _ellipse_bezier_calls(cx, cy, r, r)
                 calls = _transform_calls(base_calls, cur_mat)
-                _emit_element("circle", calls, node_style, "black", "none", cur_top_group)
+                _emit_element("circle", calls, node_style, "black", "none", next_chain, node_eid)
 
         elif tag == "ellipse":
             cx = float(node.get("cx", "0") or "0")
@@ -929,7 +1135,7 @@ def parse_svg_document(svg_text: str) -> Dict[str, Any]:
             ry = float(node.get("ry", "0") or "0")
             if rx > 0 and ry > 0:
                 calls = _transform_calls(_ellipse_bezier_calls(cx, cy, rx, ry), cur_mat)
-                _emit_element("ellipse", calls, node_style, "black", "none", cur_top_group)
+                _emit_element("ellipse", calls, node_style, "black", "none", next_chain, node_eid)
 
         elif tag in ("polygon", "polyline"):
             pts_str = node.get("points", "").strip()
@@ -944,7 +1150,7 @@ def parse_svg_document(svg_text: str) -> Dict[str, Any]:
                     calls = _transform_calls(calls, cur_mat)
                     def_fill = "black" if tag == "polygon" else "none"
                     def_stroke = "black" if tag == "polyline" else "none"
-                    _emit_element(tag, calls, node_style, def_fill, def_stroke, cur_top_group)
+                    _emit_element(tag, calls, node_style, def_fill, def_stroke, next_chain, node_eid)
 
         elif tag == "line":
             x1 = float(node.get("x1", "0") or "0")
@@ -952,10 +1158,40 @@ def parse_svg_document(svg_text: str) -> Dict[str, Any]:
             x2 = float(node.get("x2", "0") or "0")
             y2 = float(node.get("y2", "0") or "0")
             calls = _transform_calls([("move_to", (x1, y1)), ("line_to", (x2, y2))], cur_mat)
-            _emit_element("line", calls, node_style, "none", "black", cur_top_group)
+            _emit_element("line", calls, node_style, "none", "black", next_chain, node_eid)
+
+        elif tag == "text":
+            txt_val = _collect_text_content(node)
+            if txt_val:
+                tx_raw = float(re.sub(r"[^\d.-]", "", (node.get("x") or "0").split()[0]) or "0")
+                ty_raw = float(re.sub(r"[^\d.-]", "", (node.get("y") or "0").split()[0]) or "0")
+                fsize_str = str(node_style.get("font-size", "16"))
+                try:
+                    fsize = max(2.0, float(re.sub(r"[^\d.]", "", fsize_str) or "16"))
+                except Exception:
+                    fsize = 16.0
+                fam = str(node_style.get("font-family", "sans-serif")).split(",")[0].strip().strip("'\"") or "sans-serif"
+                fw = str(node_style.get("font-weight", "normal")).lower()
+                fs = str(node_style.get("font-style", "normal")).lower()
+                is_bold = fw in ("bold", "bolder", "600", "700", "800", "900")
+                is_italic = fs in ("italic", "oblique")
+                anchor = str(node_style.get("text-anchor", "start")).strip().lower()
+                tspec = {
+                    "text": txt_val,
+                    "x": tx_raw,
+                    "y": ty_raw,
+                    "font_family": fam,
+                    "font_size": fsize,
+                    "bold": is_bold,
+                    "italic": is_italic,
+                    "anchor": anchor if anchor in ("start", "middle", "end") else "start",
+                    "mat": list(cur_mat),
+                }
+                _emit_element("text", [], node_style, "black", "none", next_chain, node_eid, text_spec=tspec)
+            return
 
         for child in node:
-            walk_tree(child, node_style, cur_mat, cur_top_group)
+            walk_tree(child, node_style, cur_mat, next_chain, use_depth)
 
     default_root_style = {
         "fill": "black",
@@ -965,7 +1201,7 @@ def parse_svg_document(svg_text: str) -> Dict[str, Any]:
         "fill-opacity": "1.0",
         "stroke-opacity": "1.0",
     }
-    walk_tree(root, default_root_style, _AFFINE_IDENTITY, "")
+    walk_tree(root, default_root_style, _AFFINE_IDENTITY, ())
 
     total_path_len = 0.0
     for el in elements:
@@ -992,9 +1228,11 @@ def parse_svg_document(svg_text: str) -> Dict[str, Any]:
                 cur_x, cur_y = p3[0], p3[1]
             elif cmd == "arc":
                 el_len += 2.0 * math.pi * args[2]
-        bx1, by1, bx2, by2 = _measure_calls_bounds(el["calls"])
+        bx1, by1, bx2, by2 = _measure_calls_bounds(el["calls"], text_spec=el.get("text_spec"))
         bw = max(1.0, bx2 - bx1)
         bh = max(1.0, by2 - by1)
+        if el.get("text_spec") and el_len < 1.0:
+            el_len = bw * 2.0 + bh * 2.0
         el["bbox"] = [round(bx1, 2), round(by1, 2), round(bx2, 2), round(by2, 2)]
         el["center"] = [round((bx1 + bx2) / 2.0, 2), round((by1 + by2) / 2.0, 2)]
         el["area"] = round(bw * bh, 2)
@@ -1170,9 +1408,10 @@ def _human_layer_label(group: Dict[str, Any], counters: Dict[str, int]) -> str:
     if name.startswith("mascot_"):
         return "Mascot Character"
     if role in ("emblem", "hero"):
-        counters["emblem"] = counters.get("emblem", 0) + 1
-        return "Center Emblem" if counters["emblem"] == 1 else f"Emblem {counters['emblem']}"
-    return name.replace("_", " ").strip().title() or "Layer"
+        if name.startswith(("screen_emblem", "hero_cluster", "emblem_")):
+            counters["emblem"] = counters.get("emblem", 0) + 1
+            return "Center Emblem" if counters["emblem"] == 1 else f"Emblem {counters['emblem']}"
+    return name.replace("__", " · ").replace("_", " ").strip().title() or "Layer"
 
 
 def _detect_card_wave_order(groups: List[Dict[str, Any]], explicit_order: Optional[str] = None) -> str:
@@ -2302,6 +2541,345 @@ def _classify_ui_scene(
     return meta, canvas_bg_color
 
 
+def _detect_named_illustration_groups(
+    elements: List[Dict[str, Any]],
+    vb_min_x: float,
+    vb_min_y: float,
+    vb_w: float,
+    vb_h: float,
+    fit_vb: List[float],
+) -> Optional[Dict[str, Any]]:
+    """
+    Build a painter-order, anatomically & semantically grouped ChoreographyPlan
+    whenever an illustration SVG carries meaningful `<g id="...">` hierarchy
+    (e.g., Woman/Head/Body/Hands, Desk, Laptop, Heart_Bubble, Coffee_Mug, Sparkle_1..6).
+    Returns None for window UI mockups or flat ungrouped SVGs so their pipelines run cleanly.
+    """
+    n = len(elements)
+    if n <= 3:
+        return None
+
+    vb_area = max(1.0, vb_w * vb_h)
+    fit_area = max(1.0, fit_vb[2] * fit_vb[3])
+
+    # Identify full-canvas background fill element
+    canvas_bg_idx = -1
+    canvas_bg_color: Optional[Tuple[float, float, float, float]] = None
+    first_chain_low = " ".join(str(s).lower() for s in (elements[0].get("group_chain") or []))
+    if elements[0].get("type") == "rect" and (
+        elements[0].get("area", 0.0) >= 0.65 * vb_area
+        or (elements[0].get("area", 0.0) >= 0.45 * vb_area and any(w in first_chain_low for w in ("background", "canvas", "backdrop_bg")))
+    ):
+        canvas_bg_idx = 0
+        fc0 = elements[0].get("fill_color", (0.58, 0.71, 1.0, 1.0))
+        if fc0[3] > 0.1:
+            canvas_bg_color = fc0
+
+    # Strip any shared outer artboard/layer wrapper common to every foreground element
+    chains: List[List[str]] = []
+    for idx, el in enumerate(elements):
+        if idx == canvas_bg_idx:
+            chains.append([])
+        else:
+            chains.append([str(s).strip() for s in (el.get("group_chain") or []) if str(s).strip()])
+
+    fg_chains = [c for idx, c in enumerate(chains) if idx != canvas_bg_idx]
+    while fg_chains and all(len(c) > 0 for c in fg_chains) and len({c[0] for c in fg_chains}) == 1 and any(len(c) > 1 for c in fg_chains):
+        for c in chains:
+            if c:
+                c.pop(0)
+        fg_chains = [c for idx, c in enumerate(chains) if idx != canvas_bg_idx]
+
+    top_groups = {c[0] for c in fg_chains if c}
+    leaf_groups = {c[-1] for c in fg_chains if c}
+    if len(leaf_groups) < 2 and len(top_groups) < 2:
+        return None
+
+    # Require enough named illustration coverage so one stray <g> on a flat UI mockup doesn't hijack it
+    named_count = sum(1 for c in fg_chains if c)
+    if named_count < max(2, int(len(fg_chains) * 0.45)):
+        return None
+
+    char_words = {"woman", "man", "girl", "boy", "person", "character", "human", "avatar", "people", "user", "figure", "mascot", "cat", "dog", "bird"}
+    head_words = {"head", "face", "hair", "eye", "eyes", "glasses", "mouth", "ear", "ears", "neck", "hat", "cap", "brow", "nose"}
+    hand_words = {"hand", "hands", "arm", "arms", "palm", "finger", "fingers"}
+    leg_words = {"leg", "legs", "foot", "feet", "shoe", "shoes"}
+    body_words = {"body", "torso", "shirt", "jacket", "dress", "skirt", "pants", "hoodie", "sweater", "coat", "chest"}
+    surface_words = {"desk", "table", "counter", "shelf", "bench", "platform", "stand", "chassis", "floor", "ground"}
+    hw_words = {"laptop", "computer", "monitor", "keyboard", "screen", "pc", "tv", "tablet", "desk_lamp"}
+    prop_words = {"mug", "cup", "glass", "bottle", "vase", "pot", "plant", "book", "notebook", "plate", "bowl", "chair"}
+    bubble_words = {"bubble", "chat", "speech", "message", "heart", "notification", "alert", "badge", "popup", "dialog", "cloud"}
+    steam_words = {"steam", "smoke", "vapor", "wisp", "aroma"}
+    sparkle_words = {"sparkle", "sparkles", "star", "stars", "twinkle", "glitter", "shine", "confetti"}
+    blob_words = {"blob", "backdrop", "aura", "spot"}
+
+    def _tokens(label: str) -> set:
+        return {t for t in re.split(r"[^a-zA-Z0-9]+", (label or "").lower()) if t}
+
+    def _slug(label: str) -> str:
+        s = re.sub(r"[^a-zA-Z0-9]+", "_", (label or "").strip().lower()).strip("_")
+        return s or "layer"
+
+    # Count sub-groups inside each top_group so Sparkles->Sparkle_1..6 splits cleanly while single-layer top groups unify
+    top_to_leaves: Dict[str, set] = {}
+    for c in fg_chains:
+        if len(c) >= 2:
+            top_to_leaves.setdefault(c[0], set()).add(c[-1])
+
+    # Determine group key per element while keeping exact XML painter order
+    elem_group_keys: List[str] = [""] * n
+    group_elems: Dict[str, List[int]] = {}
+    group_meta_hints: Dict[str, Dict[str, Any]] = {}
+    group_order: List[str] = []
+
+    for i in range(n):
+        if i == canvas_bg_idx:
+            continue
+        c = chains[i]
+        if not c:
+            gkey = f"detail_{i}"
+            top_tok = set()
+            leaf_tok = set()
+        else:
+            top_raw = c[0]
+            leaf_raw = c[-1]
+            top_tok = _tokens(top_raw)
+            leaf_tok = _tokens(leaf_raw)
+            is_char_top = bool(top_tok & char_words)
+            sub_leaves = top_to_leaves.get(top_raw, set())
+            if is_char_top and len(sub_leaves) >= 2 and len(c) >= 2:
+                base = _slug(top_raw)
+                if leaf_tok & head_words:
+                    gkey = f"{base}__head"
+                    sub_role = "char_head"
+                elif leaf_tok & hand_words:
+                    gkey = f"{base}__hands"
+                    sub_role = "char_hands"
+                elif leaf_tok & leg_words:
+                    gkey = f"{base}__legs"
+                    sub_role = "char_legs"
+                elif leaf_tok & body_words:
+                    gkey = f"{base}__body"
+                    sub_role = "char_body"
+                else:
+                    gkey = f"{base}__{_slug(leaf_raw)}"
+                    sub_role = "char_part"
+            elif len(sub_leaves) >= 2 and len(c) >= 2:
+                gkey = _slug(leaf_raw)
+                sub_role = "leaf"
+            else:
+                gkey = _slug(top_raw)
+                sub_role = "char_body" if is_char_top else "top"
+
+        if gkey not in group_elems:
+            group_elems[gkey] = []
+            group_order.append(gkey)
+            group_meta_hints[gkey] = {
+                "top_tokens": set(top_tok),
+                "leaf_tokens": set(leaf_tok),
+                "sub_role": sub_role if c else "detail",
+                "char_prefix": _slug(c[0]) if (c and bool(top_tok & char_words)) else "",
+            }
+        else:
+            group_meta_hints[gkey]["top_tokens"].update(top_tok)
+            group_meta_hints[gkey]["leaf_tokens"].update(leaf_tok)
+        elem_group_keys[i] = gkey
+        group_elems[gkey].append(i)
+
+    if len(group_order) < 2:
+        return None
+
+    # Resolve character body parent targets if both head/hands and body exist
+    char_body_target: Dict[str, str] = {}
+    for gkey in group_order:
+        h = group_meta_hints[gkey]
+        if h["char_prefix"] and h["sub_role"] == "char_body":
+            char_body_target[h["char_prefix"]] = gkey
+
+    bg_top, bg_bot = _pick_studio_background(elements, canvas_bg_color)
+    groups: List[Dict[str, Any]] = []
+    sparkle_rank = 0
+    generic_rank = 0
+
+    for gkey in group_order:
+        elems = group_elems[gkey]
+        ub, u_piv = _union_bbox(elements, elems)
+        uw = max(1.0, ub[2] - ub[0])
+        uh = max(1.0, ub[3] - ub[1])
+        u_area = uw * uh
+        hint = group_meta_hints[gkey]
+        toks = hint["top_tokens"] | hint["leaf_tokens"] | _tokens(gkey)
+        sub_role = hint["sub_role"]
+        cpref = hint["char_prefix"]
+
+        parent_group: Optional[str] = None
+        role = "detail"
+        grounded = False
+        shadow = False
+        enter_delay = min(0.26, 0.04 + generic_rank * 0.03)
+        enter_dur = 0.13
+        enter_from = "zoom"
+        bob_y = 0.0
+        levitate_y = 0.0
+        sway_x = 0.0
+        tilt_rot = 0.0
+        breath = 0.0
+        phase = round((generic_rank % 7) * 0.85, 3)
+        gestures: Dict[str, Dict[str, Any]] = {}
+        pivot = [round(u_piv[0], 2), round(u_piv[1], 2)]
+
+        if toks & blob_words or (u_area >= 0.25 * fit_area and elements[elems[0]].get("type") == "path" and not (toks & surface_words) and not (toks & char_words)):
+            role = "backdrop"
+            grounded = False
+            shadow = False
+            enter_delay = 0.0
+            enter_dur = 0.10
+            breath = 0.014
+            tilt_rot = 0.010
+        elif toks & {"ground_shadow", "cast_shadow"} or (gkey in ("shadow", "ground_shadow") and (uw / uh) >= 2.4):
+            role = "shadow_base"
+            grounded = True
+            enter_delay = 0.02
+            enter_dur = 0.11
+        elif toks & surface_words:
+            role = "chassis"
+            grounded = True
+            enter_delay = 0.02
+            enter_dur = 0.12
+        elif toks & hw_words:
+            role = "hero"
+            grounded = True
+            pivot = [round(u_piv[0], 2), round(ub[3], 2)]
+            enter_delay = 0.06
+            enter_dur = 0.13
+        elif toks & prop_words:
+            role = "detail"
+            grounded = True
+            pivot = [round(u_piv[0], 2), round(ub[3], 2)]
+            enter_delay = 0.08
+            enter_dur = 0.12
+        elif sub_role == "char_body":
+            role = "hero"
+            grounded = False
+            pivot = [round(u_piv[0], 2), round(ub[3], 2)]
+            enter_delay = 0.04
+            enter_dur = 0.14
+            breath = 0.008
+        elif sub_role == "char_head" and cpref in char_body_target and char_body_target[cpref] != gkey:
+            parent_group = char_body_target[cpref]
+            role = "detail"
+            grounded = False
+            pivot = [round(u_piv[0], 2), round(ub[3] - 0.14 * uh, 2)]
+            enter_delay = 0.0
+            enter_dur = 0.001
+            enter_from = "none"
+            tilt_rot = 0.014
+        elif sub_role == "char_hands" and cpref in char_body_target and char_body_target[cpref] != gkey:
+            parent_group = char_body_target[cpref]
+            role = "detail"
+            grounded = False
+            enter_delay = 0.0
+            enter_dur = 0.001
+            enter_from = "none"
+            bob_y = 0.003
+        elif sub_role in ("char_part", "char_legs") and cpref in char_body_target and char_body_target[cpref] != gkey:
+            parent_group = char_body_target[cpref]
+            role = "detail"
+            grounded = False
+            enter_delay = 0.0
+            enter_dur = 0.001
+            enter_from = "none"
+        elif toks & bubble_words and u_area < 0.22 * fit_area:
+            role = "floating_badge"
+            grounded = False
+            shadow = True
+            enter_delay = 0.14
+            enter_dur = 0.14
+            levitate_y = 0.016
+            tilt_rot = 0.020
+            breath = 0.010
+            # Pulse inner warm heart / emblem glyph inside chat bubble
+            for idx_e in elems[1:]:
+                fc_e = elements[idx_e].get("fill_color", (0, 0, 0, 0))
+                ea_e = elements[idx_e].get("area", 0.0)
+                if ea_e < 0.30 * u_area and fc_e[3] > 0.25 and fc_e[0] > 0.72 and fc_e[1] < 0.65:
+                    gestures[str(idx_e)] = {"kind": "pulse", "amp": 0.07, "freq": 2.0, "phase": 0.2}
+                    break
+        elif toks & steam_words:
+            role = "detail"
+            grounded = False
+            pivot = [round(u_piv[0], 2), round(ub[3], 2)]
+            enter_delay = 0.13
+            enter_dur = 0.14
+            levitate_y = -0.010
+            sway_x = 0.005
+            breath = 0.014
+            for w_rank, idx_e in enumerate(elems):
+                gestures[str(idx_e)] = {
+                    "kind": "peek_y",
+                    "amp": 0.008,
+                    "freq": 1.3,
+                    "phase": round(w_rank * 1.45, 2),
+                }
+        elif toks & sparkle_words:
+            role = "detail"
+            grounded = False
+            enter_delay = round(min(0.32, 0.15 + sparkle_rank * 0.025), 3)
+            enter_dur = 0.11
+            breath = 0.08
+            tilt_rot = 0.06 if (sparkle_rank % 2 == 0) else -0.06
+            phase = round(sparkle_rank * 1.15, 2)
+            sparkle_rank += 1
+        else:
+            is_low_wide = ub[1] >= fit_vb[1] + 0.58 * fit_vb[3] and (uw / uh) >= 2.2
+            is_upper_float = ub[3] <= fit_vb[1] + 0.52 * fit_vb[3] and u_area <= 0.14 * fit_area
+            if is_low_wide:
+                grounded = True
+                role = "detail"
+            elif is_upper_float:
+                role = "floating_badge"
+                levitate_y = 0.014
+                tilt_rot = 0.018
+                breath = 0.010
+            else:
+                role = "detail"
+                breath = 0.012
+            generic_rank += 1
+
+        groups.append({
+            "name": gkey,
+            "role": role,
+            "parent_group": parent_group,
+            "elements": elems,
+            "pivot": pivot,
+            "shadow": shadow,
+            "grounded": grounded,
+            "enter_delay": round(float(enter_delay), 3),
+            "enter_dur": round(float(enter_dur), 3),
+            "enter_from": enter_from,
+            "hover_idx": -1,
+            "bob_y": round(float(bob_y), 4),
+            "levitate_y": round(float(levitate_y), 4),
+            "sway_x": round(float(sway_x), 4),
+            "tilt_rot": round(float(tilt_rot), 4),
+            "spin_cycles": 0.0,
+            "breath": round(float(breath), 4),
+            "halo_ripple": False,
+            "phase": round(float(phase), 3),
+            "hover_lift": 0.0,
+            "gestures": gestures,
+        })
+
+    return {
+        "scene_kind": "character_illustration",
+        "scene_summary": f"Character & scenic vector illustration ({len(groups)} semantic layers)",
+        "background": {"top_rgb": list(bg_top), "bottom_rgb": list(bg_bot)},
+        "fit_viewBox": fit_vb,
+        "flow_links": [],
+        "groups": groups,
+    }
+
+
 def _build_default_choreography(parse_res: Dict[str, Any]) -> Dict[str, Any]:
     """Convert structural SVG scene classification into a complete ChoreographyPlan dict."""
     vb = parse_res.get("viewBox", [0.0, 0.0, 800.0, 600.0])
@@ -2314,15 +2892,34 @@ def _build_default_choreography(parse_res: Dict[str, Any]) -> Dict[str, Any]:
     bg_top, bg_bot = _pick_studio_background(elements, canvas_bg_color)
 
     has_main_panel = any(m["role"] == "main_panel" for m in meta)
+    has_ui_chrome = any(m["role"] in ("header_bar", "header_dot", "progress_bar", "search_bar", "chassis_base") for m in meta)
 
-    # Non-window SVGs: compact emblem (<=6 elements) vs smart multi-cluster / chart director
+    # Guard against curvy colored scenic blobs (<path> without UI chrome or neutral UI window surface) being misclassified as a browser main_panel
+    if has_main_panel and not has_ui_chrome:
+        mp_indices = [i for i, m in enumerate(meta) if m["role"] == "main_panel"]
+        if mp_indices and elements[mp_indices[0]].get("type") == "path":
+            fc_mp = elements[mp_indices[0]].get("fill_color", (0.0, 0.0, 0.0, 0.0))
+            is_neutral_panel = (
+                (min(fc_mp[:3]) >= 0.88 and (max(fc_mp[:3]) - min(fc_mp[:3])) <= 0.08)
+                or max(fc_mp[:3]) <= 0.26
+            )
+            if not is_neutral_panel:
+                has_main_panel = False
+
+    # Prefer named <g> hierarchy for non-window character/scenic illustrations (or white-screen illustrations without UI chrome)
+    if (not has_main_panel or not has_ui_chrome) and n > 6:
+        named_plan = _detect_named_illustration_groups(elements, vb_min_x, vb_min_y, vb_w, vb_h, fit_vb)
+        if named_plan is not None:
+            return named_plan
+
+    # Non-window SVGs: compact emblem (<=6 elements) vs chart / UI card grid / flat ungrouped illustration
     if not has_main_panel and n > 0:
         cx_all = fit_vb[0] + fit_vb[2] * 0.5
         cy_all = fit_vb[1] + fit_vb[3] * 0.5
         fit_area = max(1.0, fit_vb[2] * fit_vb[3])
 
         if n > 6:
-            # Multi-object infographic, vertical bar chart, or multi-card grid without a browser frame
+            # Multi-object infographic, vertical bar chart, multi-card grid, or flat organic illustration
             vb_area = max(1.0, vb_w * vb_h)
             seam_tol = max(3.5, 0.008 * vb_w)
             assigned_nw = [False] * n
@@ -2391,8 +2988,67 @@ def _build_default_choreography(parse_res: Dict[str, Any]) -> Dict[str, Any]:
                         "gesture": {"kind": "clip_fill", "direction": "up", "min_frac": 0.08, "max_frac": 1.0, "start_u": su, "end_u": eu, "hold_until": 0.86},
                     })
 
-            # Cluster remaining shapes into cohesive cards/emblems/badges
+            # Separate wide flat desk/floor slabs before clustering so characters/props don't glue onto tables
+            if len(best_bar_row) < 3:
+                for i in range(n):
+                    if assigned_nw[i]:
+                        continue
+                    bi = elements[i]["bbox"]
+                    bw, bh = max(1.0, bi[2] - bi[0]), max(1.0, bi[3] - bi[1])
+                    if bw >= 0.55 * fit_vb[2] and bh <= 0.14 * fit_vb[3] and elements[i]["center"][1] >= fit_vb[1] + 0.58 * fit_vb[3]:
+                        assigned_nw[i] = True
+                        nw_meta[i].update({
+                            "role": "chassis_base",
+                            "group": f"support_surface_{i}",
+                            "grounded": True,
+                            "pivot": [elements[i]["center"][0], bi[3]],
+                            "delay": 0.02,
+                        })
+
+            # Cluster tight same-fill sibling constellations (4-petal sparkles, 3-wisp coffee steam, dashed strokes)
             clusters: List[List[int]] = []
+            if len(best_bar_row) < 3:
+                for i in range(n):
+                    if assigned_nw[i]:
+                        continue
+                    ai = elements[i].get("area", 0.0)
+                    fc_i = elements[i].get("fill_color", (0.0, 0.0, 0.0, 0.0))
+                    if ai >= 0.012 * fit_area or fc_i[3] <= 0.1:
+                        continue
+                    bi = elements[i]["bbox"]
+                    max_d_i = max(8.0, bi[2] - bi[0], bi[3] - bi[1])
+                    prox = max(seam_tol * 2.5, min(fit_vb[2] * 0.05, max_d_i * 3.0))
+                    const_grp = [i]
+                    u_c = list(bi)
+                    changed_c = True
+                    while changed_c:
+                        changed_c = False
+                        for j in range(n):
+                            if assigned_nw[j] or j in const_grp:
+                                continue
+                            aj = elements[j].get("area", 0.0)
+                            fc_j = elements[j].get("fill_color", (0.0, 0.0, 0.0, 0.0))
+                            if aj >= 0.012 * fit_area or fc_j[3] <= 0.1:
+                                continue
+                            if abs(fc_i[0] - fc_j[0]) + abs(fc_i[1] - fc_j[1]) + abs(fc_i[2] - fc_j[2]) > 0.14:
+                                continue
+                            if max(ai, aj) / max(1.0, min(ai, aj)) > 4.5:
+                                continue
+                            bj = elements[j]["bbox"]
+                            if _boxes_touch_or_overlap(bj, u_c, prox):
+                                cand_c = [min(u_c[0], bj[0]), min(u_c[1], bj[1]), max(u_c[2], bj[2]), max(u_c[3], bj[3])]
+                                if (cand_c[2] - cand_c[0]) <= 0.14 * fit_vb[2] and (cand_c[3] - cand_c[1]) <= 0.14 * fit_vb[3]:
+                                    const_grp.append(j)
+                                    u_c = cand_c
+                                    changed_c = True
+                    if len(const_grp) >= 2:
+                        const_grp.sort()
+                        for idx_m in const_grp:
+                            assigned_nw[idx_m] = True
+                        clusters.append(const_grp)
+
+            # Cluster remaining shapes into cohesive cards/emblems/subjects
+            flat_tol = max(2.0, 0.003 * fit_vb[2]) if len(best_bar_row) < 3 else seam_tol
             for i in range(n):
                 if assigned_nw[i]:
                     continue
@@ -2413,7 +3069,7 @@ def _build_default_choreography(parse_res: Dict[str, Any]) -> Dict[str, Any]:
                         if elements[j].get("type") == "circle" and aj < 0.006 * fit_area and not _inside_bbox(elements[j]["center"], u_box, pad=-1.0):
                             continue
                         bj = elements[j]["bbox"]
-                        if _inside_bbox(elements[j]["center"], u_box, pad=2.0) or _boxes_touch_or_overlap(bj, u_box, seam_tol):
+                        if _inside_bbox(elements[j]["center"], u_box, pad=2.0) or _boxes_touch_or_overlap(bj, u_box, flat_tol):
                             cand = [min(u_box[0], bj[0]), min(u_box[1], bj[1]), max(u_box[2], bj[2]), max(u_box[3], bj[3])]
                             fits_existing = (cand == u_box) or (_inside_bbox(elements[j]["center"], u_box, pad=0.0) and aj <= ai * 0.95)
                             if fits_existing or ((cand[2] - cand[0]) <= 0.65 * fit_vb[2] and (cand[3] - cand[1]) <= 0.96 * fit_vb[3]):
@@ -2431,13 +3087,21 @@ def _build_default_choreography(parse_res: Dict[str, Any]) -> Dict[str, Any]:
                     nw_meta[i].update({"role": "ambient_dot", "group": "ambient_particles", "phase": float(i) * 1.15})
 
             multi_clusters = [c for c in clusters if len(c) >= 2]
-            is_card_grid = len(multi_clusters) >= 3 and all((_union_bbox(elements, c)[0][2] - _union_bbox(elements, c)[0][0]) <= 0.42 * fit_vb[2] for c in multi_clusters)
+            rect_card_clusters = [
+                c for c in multi_clusters
+                if elements[c[0]].get("type") == "rect"
+                and (_union_bbox(elements, c)[0][2] - _union_bbox(elements, c)[0][0]) <= 0.42 * fit_vb[2]
+                and any(_inside_bbox(elements[m]["center"], elements[c[0]]["bbox"], pad=1.0) for m in c[1:])
+            ]
+            is_card_grid = len(rect_card_clusters) >= 3 and len(rect_card_clusters) >= len(multi_clusters) - 1
+            is_chart_or_ui = (len(best_bar_row) >= 3) or is_card_grid
             hero_cluster_idx = -1
             if not is_card_grid and multi_clusters:
                 hero_cluster_idx = max(range(len(clusters)), key=lambda idx_c: (_union_bbox(elements, clusters[idx_c])[0][2] - _union_bbox(elements, clusters[idx_c])[0][0]) * (_union_bbox(elements, clusters[idx_c])[0][3] - _union_bbox(elements, clusters[idx_c])[0][1]))
 
             card_r = 0
             badge_r = 0
+            sparkle_flat_r = 0
             for c_idx, cluster in enumerate(clusters):
                 u_box, u_piv = _union_bbox(elements, cluster)
                 u_area = max(1.0, (u_box[2] - u_box[0]) * (u_box[3] - u_box[1]))
@@ -2453,15 +3117,49 @@ def _build_default_choreography(parse_res: Dict[str, Any]) -> Dict[str, Any]:
                     card_r += 1
                 elif c_idx == hero_cluster_idx:
                     for m_idx in cluster:
-                        nw_meta[m_idx].update({"role": "screen_emblem", "group": "hero_cluster", "pivot": u_piv, "delay": 0.0, "shadow": True})
-                    _assign_badge_gestures(elements, nw_meta, cluster, u_box, u_area, seam_tol=seam_tol, allow_burst=False)
+                        if is_chart_or_ui:
+                            nw_meta[m_idx].update({"role": "screen_emblem", "group": "hero_cluster", "pivot": u_piv, "delay": 0.0, "shadow": True})
+                        else:
+                            nw_meta[m_idx].update({
+                                "role": "hero",
+                                "group": "hero_subject",
+                                "pivot": [u_piv[0], u_box[3]],
+                                "delay": 0.04,
+                                "shadow": False,
+                            })
+                    if is_chart_or_ui:
+                        _assign_badge_gestures(elements, nw_meta, cluster, u_box, u_area, seam_tol=seam_tol, allow_burst=False)
                 elif len(cluster) >= 2:
-                    gname = f"side_badge_{badge_r}"
-                    delay = 0.10 + badge_r * 0.05
-                    for pos_c, m_idx in enumerate(cluster):
-                        nw_meta[m_idx].update({"role": "side_badge", "group": gname, "pivot": u_piv, "delay": delay, "phase": 0.4 + badge_r * 1.5, "shadow": (pos_c == 0)})
-                    _assign_badge_gestures(elements, nw_meta, cluster, u_box, u_area, seam_tol=seam_tol, allow_burst=True)
-                    badge_r += 1
+                    if is_chart_or_ui:
+                        gname = f"side_badge_{badge_r}"
+                        delay = 0.10 + badge_r * 0.05
+                        for pos_c, m_idx in enumerate(cluster):
+                            nw_meta[m_idx].update({"role": "side_badge", "group": gname, "pivot": u_piv, "delay": delay, "phase": 0.4 + badge_r * 1.5, "shadow": (pos_c == 0)})
+                        _assign_badge_gestures(elements, nw_meta, cluster, u_box, u_area, seam_tol=seam_tol, allow_burst=True)
+                        badge_r += 1
+                    else:
+                        is_upper_float = u_box[3] <= fit_vb[1] + 0.50 * fit_vb[3] and u_area >= 0.015 * fit_area
+                        is_lower_prop = u_box[3] >= fit_vb[1] + 0.65 * fit_vb[3]
+                        is_tiny_accent = (not is_lower_prop) and (u_area < 0.016 * fit_area)
+                        if is_upper_float:
+                            delay = round(min(0.20, 0.11 + badge_r * 0.03), 3)
+                            gname = f"floating_accent_{badge_r}"
+                            for pos_c, m_idx in enumerate(cluster):
+                                nw_meta[m_idx].update({"role": "side_badge", "group": gname, "pivot": u_piv, "delay": delay, "phase": 0.4 + badge_r * 1.2, "shadow": (pos_c == 0)})
+                            badge_r += 1
+                        elif is_tiny_accent:
+                            delay = round(min(0.28, 0.13 + sparkle_flat_r * 0.025), 3)
+                            gname = f"sparkle_cluster_{sparkle_flat_r}"
+                            for m_idx in cluster:
+                                nw_meta[m_idx].update({"role": "detail", "group": gname, "pivot": u_piv, "delay": delay, "phase": round(sparkle_flat_r * 1.15, 2), "shadow": False})
+                            sparkle_flat_r += 1
+                        else:
+                            delay = round(min(0.18, 0.07 + badge_r * 0.03), 3)
+                            gname = f"prop_{badge_r}"
+                            piv = [u_piv[0], u_box[3]] if is_lower_prop else u_piv
+                            for m_idx in cluster:
+                                nw_meta[m_idx].update({"role": "detail", "group": gname, "pivot": piv, "delay": delay, "grounded": is_lower_prop, "shadow": False})
+                            badge_r += 1
                 else:
                     m_idx = cluster[0]
                     nw_meta[m_idx].update({"role": "item", "group": f"item_{c_idx}", "pivot": u_piv, "delay": min(0.36, 0.05 + c_idx * 0.025)})
@@ -2511,6 +3209,7 @@ def _build_default_choreography(parse_res: Dict[str, Any]) -> Dict[str, Any]:
                 })
 
             return {
+                "scene_kind": "icon_emblem",
                 "scene_summary": f"Compact {n}-layer vector emblem with staggered entrance and floating accents",
                 "background": {"top_rgb": list(bg_top), "bottom_rgb": list(bg_bot)},
                 "fit_viewBox": fit_vb,
@@ -2518,7 +3217,16 @@ def _build_default_choreography(parse_res: Dict[str, Any]) -> Dict[str, Any]:
                 "groups": groups,
             }
 
-    # Build grouped UI choreography plan preserving SVG painter order
+    # Build grouped choreography plan preserving SVG painter order
+    scene_kind = "ui_mockup"
+    if not has_main_panel:
+        has_bars = any(m["role"] == "progress_bar" for m in meta)
+        has_cards = any(m["role"] == "grid_card" for m in meta)
+        if has_bars:
+            scene_kind = "infographic_chart"
+        elif not has_cards:
+            scene_kind = "character_illustration"
+
     groups_map: Dict[str, Dict[str, Any]] = {}
     group_order: List[str] = []
 
@@ -2542,6 +3250,7 @@ def _build_default_choreography(parse_res: Dict[str, Any]) -> Dict[str, Any]:
                 "search_icon": "control_row",
                 "progress_bar": "progress_row",
                 "screen_emblem": "emblem",
+                "hero": "hero",
                 "mascot": "emblem",
                 "orbital_ring": "emblem",
                 "side_badge": "floating_badge",
@@ -2552,23 +3261,25 @@ def _build_default_choreography(parse_res: Dict[str, Any]) -> Dict[str, Any]:
             is_grounded = bool(m.get("grounded", False))
             is_mascot = (role == "mascot")
             is_orbital = (role == "orbital_ring")
+            is_sparkle_grp = gname.startswith("sparkle_cluster_")
+            is_illus_hero = (role == "hero")
             groups_map[gname] = {
                 "name": gname,
                 "role": comp_role,
                 "parent_group": m["parent_group"],
                 "elements": [],
                 "pivot": list(m["pivot"]),
-                "shadow": bool(m["shadow"]) and not is_grounded and not is_mascot and not is_orbital,
+                "shadow": bool(m["shadow"]) and not is_grounded and not is_mascot and not is_orbital and not is_illus_hero,
                 "grounded": is_grounded,
                 "enter_delay": round(float(m["delay"]), 3),
                 "enter_dur": 0.09 if comp_role in ("container", "chassis", "header", "control_row", "shadow_base") else 0.125,
                 "hover_idx": int(m["hover_idx"]),
                 "bob_y": 0.014 if is_mascot else ((0.002 if is_grounded else 0.008) if comp_role == "container" else 0.0),
-                "levitate_y": 0.028 if comp_role == "floating_badge" else 0.0,
-                "tilt_rot": (0.010 if is_mascot else ((0.042 if (int(gname.split("_")[-1]) % 2 == 0) else -0.042) if (comp_role == "floating_badge" and gname.split("_")[-1].isdigit()) else 0.0)),
+                "levitate_y": (0.016 if scene_kind == "character_illustration" else 0.028) if comp_role == "floating_badge" else 0.0,
+                "tilt_rot": (0.06 if is_sparkle_grp else (0.010 if is_mascot else ((0.022 if scene_kind == "character_illustration" else 0.042) * (1 if not gname.split("_")[-1].isdigit() or int(gname.split("_")[-1]) % 2 == 0 else -1) if comp_role == "floating_badge" else 0.0))),
                 "spin_cycles": 1.0 if is_orbital else 0.0,
-                "breath": 0.012 if is_mascot else (0.0 if is_orbital else (0.025 if comp_role in ("backdrop", "emblem") else 0.0)),
-                "halo_ripple": (comp_role == "emblem" and not is_mascot and not is_orbital),
+                "breath": 0.07 if is_sparkle_grp else (0.008 if is_illus_hero else (0.012 if is_mascot else (0.0 if is_orbital else (0.025 if comp_role in ("backdrop", "emblem") else 0.0)))),
+                "halo_ripple": (comp_role == "emblem" and scene_kind == "ui_mockup" and not is_mascot and not is_orbital),
                 "phase": round(float(m["phase"]), 3),
                 "hover_lift": -0.026 if (comp_role == "card" and int(m["hover_idx"]) >= 0) else 0.0,
                 "gestures": {},
@@ -2576,7 +3287,7 @@ def _build_default_choreography(parse_res: Dict[str, Any]) -> Dict[str, Any]:
 
         grp = groups_map[gname]
         grp["elements"].append(i)
-        if m["shadow"] and not grp["grounded"]:
+        if m["shadow"] and not grp["grounded"] and gname != "hero_subject":
             grp["shadow"] = True
         if m.get("grounded"):
             grp["grounded"] = True
@@ -2596,14 +3307,16 @@ def _build_default_choreography(parse_res: Dict[str, Any]) -> Dict[str, Any]:
     badges = [g for g in ordered_groups if g["role"] == "floating_badge"]
     emblems = [g for g in ordered_groups if g["role"] == "emblem" and not g["name"].startswith(("mascot_", "orbital_"))]
     default_links: List[Dict[str, Any]] = []
-    if badges and emblems:
-        default_links.append({"from": badges[0]["name"], "to": emblems[0]["name"], "rgb": [0.23, 0.51, 0.96]})
-        if len(badges) >= 2:
-            default_links.append({"from": emblems[0]["name"], "to": badges[1]["name"], "rgb": [0.08, 0.72, 0.65]})
-    elif len(badges) >= 2:
-        default_links.append({"from": badges[0]["name"], "to": badges[1]["name"], "rgb": [0.23, 0.51, 0.96]})
+    if scene_kind == "ui_mockup":
+        if badges and emblems:
+            default_links.append({"from": badges[0]["name"], "to": emblems[0]["name"], "rgb": [0.23, 0.51, 0.96]})
+            if len(badges) >= 2:
+                default_links.append({"from": emblems[0]["name"], "to": badges[1]["name"], "rgb": [0.08, 0.72, 0.65]})
+        elif len(badges) >= 2:
+            default_links.append({"from": badges[0]["name"], "to": badges[1]["name"], "rgb": [0.23, 0.51, 0.96]})
 
     return {
+        "scene_kind": scene_kind,
         "scene_summary": f"Multi-layer composition ({len(ordered_groups)} semantic components)",
         "background": {"top_rgb": list(bg_top), "bottom_rgb": list(bg_bot)},
         "fit_viewBox": fit_vb,
@@ -2762,7 +3475,11 @@ def _render_component_sight_images(
 
 
 def _trace_cairo_calls_direct(cr: cairo.Context, el: Dict[str, Any]) -> None:
-    """Trace parsed vector path calls directly onto a PyCairo context."""
+    """Trace parsed vector path calls (including <text>) directly onto a PyCairo context."""
+    ts = el.get("text_spec")
+    if ts:
+        _trace_text_spec(cr, ts)
+        return
     cr.new_sub_path()
     for cmd, args in el.get("calls", []):
         if cmd == "move_to":
@@ -2777,9 +3494,40 @@ def _trace_cairo_calls_direct(cr: cairo.Context, el: Dict[str, Any]) -> None:
             cr.close_path()
 
 
+_CAIRO_LINE_CAPS = {
+    "butt": cairo.LINE_CAP_BUTT,
+    "round": cairo.LINE_CAP_ROUND,
+    "square": cairo.LINE_CAP_SQUARE,
+}
+_CAIRO_LINE_JOINS = {
+    "miter": cairo.LINE_JOIN_MITER,
+    "round": cairo.LINE_JOIN_ROUND,
+    "bevel": cairo.LINE_JOIN_BEVEL,
+}
+
+
 def _draw_cairo_element_direct(cr: cairo.Context, el: Dict[str, Any]) -> None:
-    """Execute parsed vector path calls directly onto a PyCairo context."""
+    """Execute parsed vector path calls directly onto a PyCairo context with clipPath, fill-rule & dash support."""
+    clip_calls = el.get("clip_calls")
+    cr.save()
+    if clip_calls:
+        cr.new_sub_path()
+        for cmd, args in clip_calls:
+            if cmd == "move_to":
+                cr.move_to(args[0], args[1])
+            elif cmd == "line_to":
+                cr.line_to(args[0], args[1])
+            elif cmd == "curve_to":
+                cr.curve_to(args[0], args[1], args[2], args[3], args[4], args[5])
+            elif cmd == "arc":
+                cr.arc(args[0], args[1], args[2], args[3], args[4])
+            elif cmd == "close_path":
+                cr.close_path()
+        cr.clip()
+        cr.new_path()
+
     _trace_cairo_calls_direct(cr, el)
+    cr.set_fill_rule(cairo.FILL_RULE_EVEN_ODD if el.get("fill_rule") == "evenodd" else cairo.FILL_RULE_WINDING)
 
     fc = el.get("fill_color", (1.0, 1.0, 1.0, 1.0))
     fg = el.get("fill_gradient")
@@ -2800,11 +3548,15 @@ def _draw_cairo_element_direct(cr: cairo.Context, el: Dict[str, Any]) -> None:
         cr.fill_preserve()
     if sc[3] > 0.005:
         cr.set_line_width(sw)
-        cr.set_line_cap(cairo.LINE_CAP_ROUND)
-        cr.set_line_join(cairo.LINE_JOIN_ROUND)
+        cr.set_line_cap(_CAIRO_LINE_CAPS.get(str(el.get("line_cap", "round")), cairo.LINE_CAP_ROUND))
+        cr.set_line_join(_CAIRO_LINE_JOINS.get(str(el.get("line_join", "round")), cairo.LINE_JOIN_ROUND))
+        sdash = el.get("stroke_dash") or []
+        if sdash:
+            cr.set_dash(list(sdash))
         cr.set_source_rgba(sc[0], sc[1], sc[2], sc[3])
         cr.stroke_preserve()
     cr.new_path()
+    cr.restore()
 
 
 def _render_surface_sprite_dict(
@@ -3509,6 +4261,11 @@ def _apply_component_ai_directives(
     plan = copy.deepcopy(default_plan)
     if ai_json.get("scene_summary"):
         plan["scene_summary"] = str(ai_json["scene_summary"])[:180]
+    ai_sk = str(ai_json.get("scene_kind") or "").strip().lower()
+    if ai_sk in ("ui_mockup", "character_illustration", "infographic_chart", "icon_emblem"):
+        plan["scene_kind"] = ai_sk
+    if "exit_fade" in ai_json:
+        plan["exit_fade"] = _strict_bool(ai_json["exit_fade"], bool(plan.get("exit_fade", True)))
 
     ai_bg = ai_json.get("background")
     if isinstance(ai_bg, dict):
@@ -3539,8 +4296,85 @@ def _apply_component_ai_directives(
     cid_to_name = {c["id"]: c["name"] for c in components}
     name_to_grp = {g["name"]: g for g in plan["groups"]}
 
+    # Support optional merge_components: [["C3", "C4"], ...] to reunite flat/split illustration parts
+    raw_merges = ai_json.get("merge_components")
+    if isinstance(raw_merges, list):
+        elements = parse_res.get("elements", [])
+        merged_away = set()
+        for pair in raw_merges[:8]:
+            if not isinstance(pair, (list, tuple)) or len(pair) < 2:
+                continue
+            target_name = cid_to_name.get(str(pair[0]), str(pair[0]))
+            tgt_grp = name_to_grp.get(target_name)
+            if not tgt_grp or target_name in merged_away or tgt_grp.get("role") in ("container", "chassis", "header"):
+                continue
+            for src_raw in pair[1:]:
+                src_name = cid_to_name.get(str(src_raw), str(src_raw))
+                src_grp = name_to_grp.get(src_name)
+                if not src_grp or src_name == target_name or src_name in merged_away:
+                    continue
+                if src_grp.get("role") in ("container", "chassis", "header", "backdrop", "shadow_base"):
+                    continue
+                tgt_grp["elements"] = sorted(set(tgt_grp["elements"] + src_grp["elements"]))
+                for gk, gv in (src_grp.get("gestures") or {}).items():
+                    tgt_grp.setdefault("gestures", {}).setdefault(gk, gv)
+                merged_away.add(src_name)
+                for c_item in components:
+                    if c_item["name"] == src_name:
+                        cid_to_name[c_item["id"]] = target_name
+            if tgt_grp["elements"]:
+                ub_m, piv_m = _union_bbox(elements, tgt_grp["elements"])
+                tgt_grp["pivot"] = [piv_m[0], ub_m[3]] if tgt_grp.get("grounded") else list(piv_m)
+        if merged_away:
+            plan["groups"] = [g for g in plan["groups"] if g["name"] not in merged_away]
+            for g in plan["groups"]:
+                if g.get("parent_group") in merged_away:
+                    g["parent_group"] = None
+            name_to_grp = {g["name"]: g for g in plan["groups"]}
+
     overrides = ai_json.get("component_overrides")
     if isinstance(overrides, dict):
+        # Pass 1: resolve optional role/parent/grounded updates and guard parent chains against cycles
+        for key_id, spec in overrides.items():
+            if not isinstance(spec, dict):
+                continue
+            gname = cid_to_name.get(str(key_id), str(key_id))
+            grp = name_to_grp.get(gname)
+            if not grp:
+                continue
+            if "role" in spec:
+                new_role = str(spec["role"] or "").strip().lower()
+                if new_role in ("chassis", "hero", "detail", "floating_badge", "card", "backdrop", "shadow_base", "particles", "emblem", "control_row", "progress_row", "container", "header"):
+                    grp["role"] = new_role
+            if "parent" in spec:
+                p_raw = spec["parent"]
+                if p_raw is None or str(p_raw).strip() == "":
+                    grp["parent_group"] = None
+                else:
+                    p_name = cid_to_name.get(str(p_raw), str(p_raw))
+                    if p_name in name_to_grp and p_name != grp["name"]:
+                        grp["parent_group"] = p_name
+            if "grounded" in spec and grp["role"] not in ("chassis", "shadow_base"):
+                grp["grounded"] = bool(spec["grounded"])
+                if grp["grounded"]:
+                    grp["shadow"] = False
+                    grp["halo_ripple"] = False
+                    grp["bob_y"] = min(0.002, abs(grp.get("bob_y", 0.0)))
+                    grp["levitate_y"] = 0.0
+                    grp["sway_x"] = 0.0
+                    grp["tilt_rot"] = 0.0
+
+        for g in plan["groups"]:
+            visited = {g["name"]}
+            cur = g.get("parent_group")
+            while cur:
+                if cur in visited or cur not in name_to_grp:
+                    g["parent_group"] = None
+                    break
+                visited.add(cur)
+                cur = name_to_grp[cur].get("parent_group")
+
+        # Pass 2: timing, transforms & gestures
         for key_id, spec in overrides.items():
             if not isinstance(spec, dict):
                 continue
@@ -3549,15 +4383,6 @@ def _apply_component_ai_directives(
             if not grp:
                 continue
             role = grp["role"]
-
-            # Lock chassis/base ground state cleanly; allow AI to refine other parameters
-            if "grounded" in spec and role not in ("chassis", "shadow_base"):
-                grp["grounded"] = bool(spec["grounded"])
-                if grp["grounded"]:
-                    grp["shadow"] = False
-                    grp["bob_y"] = min(0.003, abs(grp.get("bob_y", 0.0)))
-                    grp["tilt_rot"] = 0.0
-                    grp["sway_x"] = 0.0
 
             if "enter_delay" in spec and role not in ("container", "chassis", "header", "backdrop", "shadow_base") and not grp["name"].startswith("orbital_"):
                 max_delay = 0.05 if grp["name"].startswith("mascot_") else (0.14 if role in ("emblem", "hero") else 0.24)
@@ -3628,7 +4453,8 @@ def _apply_component_ai_directives(
                         "rgb": c_rgb,
                         "speed": round(_fclamp(fl.get("speed", 2.0), 0.5, 4.0, 2.0), 2),
                     })
-    if not plan["flow_links"] and default_plan.get("flow_links") and not (allow_empty_links and isinstance(raw_links, list)):
+    is_ui_scene = plan.get("scene_kind", "ui_mockup") == "ui_mockup"
+    if not plan["flow_links"] and default_plan.get("flow_links") and is_ui_scene and not (allow_empty_links and isinstance(raw_links, list)):
         plan["flow_links"] = list(default_plan["flow_links"])
 
     return plan
@@ -3735,31 +4561,38 @@ You inspect TWO PNGs of an SVG artwork plus a compact Pre-Rigged Component Manif
 - Image 1: Clean rendered visual.
 - Image 2: Annotated Component Box Map (`#C0`, `#C1`, ...) where every structural group, badge, card, progress bar, and icon is already safely pre-rigged.
 
-Your job is creative + story-driven motion direction (never break component element geometry):
+Your job is creative + story-driven motion direction (preserve component geometry & physical grounding):
 1. Look closely at Image 1 and write a concise 1-line `scene_summary` of what the scene depicts.
-2. Adjust background studio gradient colors (`top_hex`, `bottom_hex`) whenever mood/theme requests it.
-3. Optional `"camera_motion"`: `{"zoom_amp": 0.0..0.10, "pan_x": -0.05..0.05, "pan_y": -0.05..0.05}` for gentle push-in or pan when asked.
-4. Optional `"card_wave_order"`: `"left_to_right"` | `"right_to_left"` | `"center_out"` | `"simultaneous"`.
-5. Tune `component_overrides` per component ID (`C0`, `C1`, ...):
-   - `"grounded": true` keeps planted hardware/windows steady.
-   - `"enter_delay"` (`0.02..0.24`), `"enter_dur"` (`0.06..0.28` — longer for slow silky entrance), `"enter_from"`: `"zoom"` | `"left"` | `"right"` | `"top"` | `"bottom"` (slide-in directions!).
-   - `"levitate_y"` (`-0.05..0.05`), `"sway_x"` (`-0.06..0.06` for horizontal glide), `"tilt_rot"` (`-0.15..0.15`), `"spin_cycles"` (integer `-2..2` for smooth full loops), `"breath"` (`0.0..0.10`).
-   - `"hover_lift"` on cards (`-0.010..-0.016` silky gentle wave vs `-0.035..-0.050` energetic bounce).
-   - `"gesture_mode"`: `"wiggle"` | `"pulse"` | `"twinkle"` | `"rise_loop"` | `"none"` to change icon animation style safely.
+2. Identify `"scene_kind"`: `"ui_mockup" | "character_illustration" | "infographic_chart" | "icon_emblem"`.
+3. Optional `"exit_fade"`: `true` (default fade-in/out clip) or `false` (keep scene visible at end of loop).
+4. Optional `"merge_components"`: `[["C3", "C4"], ...]` ONLY if an ungrouped illustration accidentally split connected limbs/objects.
+5. Adjust background studio gradient colors (`top_hex`, `bottom_hex`) whenever mood/theme requests it.
+6. Optional `"camera_motion"`: `{"zoom_amp": 0.0..0.10, "pan_x": -0.05..0.05, "pan_y": -0.05..0.05}` for gentle push-in or pan when asked.
+7. Optional `"card_wave_order"`: `"left_to_right"` | `"right_to_left"` | `"center_out"` | `"simultaneous"`.
+8. Tune `component_overrides` per component ID (`C0`, `C1`, ...):
+   - `"role"`: optional override (`"chassis" | "hero" | "detail" | "floating_badge" | "backdrop" | "shadow_base"`).
+   - `"parent"`: optional parent component ID (e.g. attach head `"C4"` onto body `"C3"` so limbs stay anatomically locked).
+   - `"grounded": true` MUST be kept/set on desks, tables, floors, hardware/laptops, mugs, and planted props so they NEVER float.
+   - `"enter_delay"` (`0.02..0.24`), `"enter_dur"` (`0.06..0.28` — longer for slow silky entrance), `"enter_from"`: `"zoom"` | `"left"` | `"right"` | `"top"` | `"bottom"`.
+   - `"levitate_y"` (`-0.05..0.05`), `"sway_x"` (`-0.06..0.06`), `"tilt_rot"` (`-0.15..0.15`), `"spin_cycles"` (integer `-2..2`), `"breath"` (`0.0..0.10`). Keep character head/torso motion ultra-gentle (`breath <= 0.015`, `tilt_rot <= 0.02`).
+   - `"hover_lift"` on UI cards (`-0.010..-0.016` silky gentle wave vs `-0.035..-0.050` energetic bounce).
+   - `"gesture_mode"`: `"wiggle"` | `"pulse"` | `"twinkle"` | `"rise_loop"` | `"none"`.
    - `"amp"` (`0.01..0.16`) & `"freq"` (`0.5..4.0` — e.g. `0.8..1.1` slow smooth vs `2.2..3.5` snappy).
-6. Optional `flow_links`: curved glowing particle streams (`{"from": "C4", "to": "C2", "color_hex": "#10b981", "speed": 2.0}`). Set `[]` if user wants no flow links. NEVER target main container windows or backdrops.
+9. Optional `flow_links`: curved glowing particle streams (`{"from": "C4", "to": "C2", "color_hex": "#10b981", "speed": 2.0}`). For `character_illustration` scenes, keep `flow_links: []` unless explicitly requested — NEVER fire laser dots over people or faces, and NEVER target main container windows or backdrops.
 
 Return ONLY valid JSON:
 {
   "scene_summary": "concise description of what you see in Image 1",
+  "scene_kind": "character_illustration",
+  "exit_fade": true,
   "background": {"top_hex": "#...", "bottom_hex": "#..."},
   "camera_motion": {"zoom_amp": 0.0, "pan_x": 0.0, "pan_y": 0.0},
   "card_wave_order": "left_to_right",
   "component_overrides": {
     "C0": {"grounded": true, "enter_delay": 0.0},
-    "C4": {"enter_delay": 0.12, "enter_from": "left", "levitate_y": 0.028, "tilt_rot": 0.04, "shadow": true}
+    "C4": {"enter_delay": 0.12, "enter_from": "left", "levitate_y": 0.020, "tilt_rot": 0.025, "shadow": true}
   },
-  "flow_links": [{"from": "C4", "to": "C2", "color_hex": "#3b82f6", "speed": 2.0}]
+  "flow_links": []
 }
 """
 
@@ -3785,8 +4618,10 @@ def _direct_svg_choreography_with_vision(
     user_prompt: str,
     api_key: str,
     model: Optional[str] = None,
+    strict_model: Optional[bool] = None,
 ) -> Tuple[Dict[str, Any], str, bytes]:
     """Render Clean + #C0..#Ck Component Sight Map PNGs, direct choreography cleanly with Gemini Vision."""
+    eff_strict = bool(strict_model if strict_model is not None else is_strict_model_active())
     components, _ = _build_semantic_components(parse_res, default_plan)
     clean_png, comp_ann_png = _render_component_sight_images(parse_res, components, default_plan["background"], max_dim=640)
 
@@ -3813,23 +4648,49 @@ def _direct_svg_choreography_with_vision(
     )
 
     try:
-        raw_text, used_model = _call_gemini(
-            prompt=prompt,
-            system_instruction=SVG_CHOREOGRAPHER_SYSTEM_PROMPT,
-            api_key=api_key,
-            preferred_model=model,
-            images_png=[clean_png, comp_ann_png],
-            response_mime_type="application/json",
-        )
+        with strict_model_scope(eff_strict):
+            raw_text, used_model = _call_gemini(
+                prompt=prompt,
+                system_instruction=SVG_CHOREOGRAPHER_SYSTEM_PROMPT,
+                api_key=api_key,
+                preferred_model=model,
+                images_png=[clean_png, comp_ann_png],
+                response_mime_type="application/json",
+            )
+            call_info = get_last_gemini_call_info()
         json_match = re.search(r"\{[\s\S]*\}", raw_text)
         if not json_match:
-            return default_plan, "structural-choreographer", clean_png
+            if eff_strict and (model or "").strip():
+                raise RuntimeError(f"Model '{model}' returned invalid non-JSON choreography response.")
+            fallback_plan = _apply_prompt_director_hints(default_plan, components, user_prompt)
+            fallback_plan["_model_meta"] = {
+                "requested_model": str(model or ""),
+                "used_model": "structural-choreographer",
+                "fallback_used": bool((model or "").strip()),
+                "fallback_reason": "Vision AI returned empty/non-JSON response.",
+            }
+            return fallback_plan, "structural-choreographer", clean_png
         ai_json = json.loads(json_match.group(0))
-        refined = _apply_component_ai_directives(default_plan, components, ai_json, parse_res, allow_empty_links=bool(user_prompt.strip()))
+        refined = _apply_component_ai_directives(default_plan, components, ai_json, parse_res, allow_empty_links=(bool(user_prompt.strip()) or default_plan.get("scene_kind", "ui_mockup") != "ui_mockup"))
         refined = _apply_prompt_director_hints(refined, components, user_prompt)
+        refined["_model_meta"] = {
+            "requested_model": str(model or call_info.get("requested_model") or used_model),
+            "used_model": used_model,
+            "fallback_used": bool(call_info.get("fallback_used", False)),
+            "fallback_reason": call_info.get("fallback_reason") or "",
+        }
         return refined, used_model, clean_png
-    except Exception:
-        return _apply_prompt_director_hints(default_plan, components, user_prompt), "structural-choreographer", clean_png
+    except Exception as exc:
+        if eff_strict and (model or "").strip():
+            raise
+        fallback_plan = _apply_prompt_director_hints(default_plan, components, user_prompt)
+        fallback_plan["_model_meta"] = {
+            "requested_model": str(model or ""),
+            "used_model": "structural-choreographer",
+            "fallback_used": bool((model or "").strip()),
+            "fallback_reason": _scrub_key_secrets(str(exc)),
+        }
+        return fallback_plan, "structural-choreographer", clean_png
 
 
 def _verify_and_heal_choreography(
@@ -3857,6 +4718,7 @@ def _verify_and_heal_choreography(
     healed = False
     issues = list(warnings)
     passed = len(warnings) == 0
+    qa_model_used: Optional[str] = None
 
     if api_key and clean_png:
         try:
@@ -3879,14 +4741,15 @@ def _verify_and_heal_choreography(
                 f"Automated warnings: {json.dumps(warnings)}\n\n"
                 f"Active Components:\n{json.dumps(qa_summary)}"
             )
-            raw_qa, _ = _call_gemini(
-                prompt=qa_prompt,
-                system_instruction=SVG_QA_REVIEW_SYSTEM_PROMPT,
-                api_key=api_key,
-                preferred_model=model,
-                images_png=[clean_png, sheet_png],
-                response_mime_type="application/json",
-            )
+            with strict_model_scope(False):
+                raw_qa, qa_model_used = _call_gemini(
+                    prompt=qa_prompt,
+                    system_instruction=SVG_QA_REVIEW_SYSTEM_PROMPT,
+                    api_key=api_key,
+                    preferred_model=model,
+                    images_png=[clean_png, sheet_png],
+                    response_mime_type="application/json",
+                )
             m_qa = re.search(r"\{[\s\S]*\}", raw_qa)
             if m_qa:
                 qa_res = json.loads(m_qa.group(0))
@@ -3902,7 +4765,7 @@ def _verify_and_heal_choreography(
                         fix_payload.pop("camera_motion", None)
                         fix_payload.pop("card_wave_order", None)
                         fix_payload.pop("flow_links", None)
-                    healed_plan = _apply_component_ai_directives(plan, components, fix_payload, parse_res, allow_empty_links=bool(user_prompt.strip()))
+                    healed_plan = _apply_component_ai_directives(plan, components, fix_payload, parse_res, allow_empty_links=(bool(user_prompt.strip()) or plan.get("scene_kind", "ui_mockup") != "ui_mockup"))
                     healed_plan = _apply_prompt_director_hints(healed_plan, components, user_prompt)
                     healed_code = _compile_choreography_script(parse_res, healed_plan, duration, 480, 270, 30)
                     new_score, _, new_warnings = _measure_frames_motion_and_contact_sheet(healed_code, duration)
@@ -3917,12 +4780,24 @@ def _verify_and_heal_choreography(
                 else:
                     issues = ai_issues or warnings
                     passed = ai_passed and (motion_score >= 0.008)
-        except Exception:
-            pass
+        except Exception as qa_exc:
+            issues.append(f"Visual QA skipped: {_scrub_key_secrets(str(qa_exc))[:140]}")
 
     if motion_score < 0.008 and plan.get("groups"):
+        is_illus = (plan.get("scene_kind") == "character_illustration")
         for g in plan["groups"]:
-            if not g.get("grounded") and g.get("role") in ("floating_badge", "hero", "detail", "card", "emblem"):
+            if g.get("grounded") or g.get("parent_group"):
+                continue
+            g_role = g.get("role")
+            if is_illus:
+                if g_role in ("floating_badge", "backdrop"):
+                    if abs(g.get("levitate_y", 0.0)) < 0.012:
+                        g["levitate_y"] = 0.018
+                    if abs(g.get("breath", 0.0)) < 0.012:
+                        g["breath"] = 0.022
+                elif g_role in ("hero", "detail") and abs(g.get("breath", 0.0)) < 0.010:
+                    g["breath"] = 0.016
+            elif g_role in ("floating_badge", "hero", "detail", "card", "emblem"):
                 if abs(g.get("levitate_y", 0.0)) < 0.015 and abs(g.get("bob_y", 0.0)) < 0.015:
                     g["levitate_y"] = 0.025
                 if abs(g.get("tilt_rot", 0.0)) < 0.02:
@@ -3940,11 +4815,43 @@ def _verify_and_heal_choreography(
         "healed": healed,
         "motion_score": round(motion_score, 4),
         "issues": issues,
+        "qa_model_used": qa_model_used,
     }
 
 
-def _serialize_cairo_calls(calls: List[Tuple[str, Tuple[float, ...]]]) -> str:
-    """Format PyCairo draw calls into Python statements."""
+def _serialize_cairo_calls(
+    calls: List[Tuple[str, Tuple[float, ...]]],
+    text_spec: Optional[Dict[str, Any]] = None,
+) -> str:
+    """Format PyCairo draw calls (including <text> vector paths) into Python statements."""
+    if text_spec:
+        txt = repr(str(text_spec.get("text") or ""))
+        fam = repr(str(text_spec.get("font_family") or "sans-serif"))
+        fsize = max(1.0, float(text_spec.get("font_size") or 16.0))
+        slant = "cairo.FONT_SLANT_ITALIC" if text_spec.get("italic") else "cairo.FONT_SLANT_NORMAL"
+        weight = "cairo.FONT_WEIGHT_BOLD" if text_spec.get("bold") else "cairo.FONT_WEIGHT_NORMAL"
+        anchor = str(text_spec.get("anchor") or "start")
+        x = float(text_spec.get("x") or 0.0)
+        y = float(text_spec.get("y") or 0.0)
+        m = text_spec.get("mat") or list(_AFFINE_IDENTITY)
+        lines = [
+            "    cr.save()",
+            f"    cr.transform(cairo.Matrix({m[0]:.5f}, {m[1]:.5f}, {m[2]:.5f}, {m[3]:.5f}, {m[4]:.3f}, {m[5]:.3f}))",
+            f"    cr.select_font_face({fam}, {slant}, {weight})",
+            f"    cr.set_font_size({fsize:.3f})",
+        ]
+        if anchor == "middle":
+            lines.append(f"    _te = cr.text_extents({txt})")
+            lines.append(f"    cr.move_to({x:.3f} - (_te.width * 0.5 + _te.x_bearing), {y:.3f})")
+        elif anchor == "end":
+            lines.append(f"    _te = cr.text_extents({txt})")
+            lines.append(f"    cr.move_to({x:.3f} - (_te.width + _te.x_bearing), {y:.3f})")
+        else:
+            lines.append(f"    cr.move_to({x:.3f}, {y:.3f})")
+        lines.append(f"    cr.text_path({txt})")
+        lines.append("    cr.restore()")
+        return "\n".join(lines)
+
     lines = []
     for cmd, args in calls:
         if cmd == "move_to":
@@ -3968,14 +4875,35 @@ def _build_element_blocks(
     vb_h: float,
     scene_meta: Optional[List[Dict[str, Any]]] = None,
 ) -> Tuple[str, str, str]:
-    """Emit reusable _trace_elem_k + _draw_elem_k functions supporting shadows and progressive stroke draw."""
+    """Emit reusable _trace_elem_k + _draw_elem_k functions supporting clipPath, evenodd, dash, text & shadows."""
+    cap_expr_map = {
+        "butt": "cairo.LINE_CAP_BUTT",
+        "round": "cairo.LINE_CAP_ROUND",
+        "square": "cairo.LINE_CAP_SQUARE",
+    }
+    join_expr_map = {
+        "miter": "cairo.LINE_JOIN_MITER",
+        "round": "cairo.LINE_JOIN_ROUND",
+        "bevel": "cairo.LINE_JOIN_BEVEL",
+    }
     element_blocks = []
     for idx, el in enumerate(elements):
-        calls_py = _serialize_cairo_calls(el["calls"])
+        calls_py = _serialize_cairo_calls(el["calls"], text_spec=el.get("text_spec"))
+        clip_calls = el.get("clip_calls")
+        clip_block_py = ""
+        if clip_calls:
+            clip_lines = "\n".join(f"    {ln.strip()}" for ln in _serialize_cairo_calls(clip_calls).splitlines())
+            clip_block_py = f"    cr.new_sub_path()\n{clip_lines}\n    cr.clip()\n    cr.new_path()\n"
+
         fc = el.get("fill_color", (1.0, 1.0, 1.0, 1.0))
         sc = el.get("stroke_color", (0.0, 0.0, 0.0, 0.0))
         stroke_src = sc if sc[3] > 0.005 else fc
         sw = max(1.0, el.get("stroke_width", 1.5))
+        fill_rule_expr = "cairo.FILL_RULE_EVEN_ODD" if el.get("fill_rule") == "evenodd" else "cairo.FILL_RULE_WINDING"
+        cap_expr = cap_expr_map.get(str(el.get("line_cap", "round")), "cairo.LINE_CAP_ROUND")
+        join_expr = join_expr_map.get(str(el.get("line_join", "round")), "cairo.LINE_JOIN_ROUND")
+        sdash = el.get("stroke_dash") or []
+        dash_line = f"            cr.set_dash({repr(list(sdash))})\n" if sdash else ""
         bx = el.get("bbox", [0.0, 0.0, 1.0, 1.0])
         el_len = max(1.0, float(el.get("length", 10.0)))
         pivot = (
@@ -4000,10 +4928,10 @@ def _build_element_blocks(
         else:
             fill_src_py = f"            cr.set_source_rgba({fc[0]:.3f}, {fc[1]:.3f}, {fc[2]:.3f}, {fc[3]:.3f} * alpha)"
 
+        trace_prefix = "" if el.get("text_spec") else "    cr.new_sub_path()\n"
         block = f"""
 def _trace_elem_{idx}(cr):
-    cr.new_sub_path()
-{calls_py}
+{trace_prefix}{calls_py}
 
 
 def _draw_elem_{idx}(cr, mode='all', alpha=1.0, glow=False, scale=1.0, tx=0.0, ty=0.0, rot=0.0, shadow=False, shadow_dy=5.0, shadow_alpha=0.14, stroke_frac=1.0):
@@ -4020,11 +4948,12 @@ def _draw_elem_{idx}(cr, mode='all', alpha=1.0, glow=False, scale=1.0, tx=0.0, t
             cr.scale(s_val, s_val)
         cr.translate(-{px:.2f}, -{py:.2f})
 
+{clip_block_py}    cr.set_fill_rule({fill_rule_expr})
     if shadow and {fc[3]:.3f} > 0.005:
         cr.save()
         cr.translate(0.0, shadow_dy)
         _trace_elem_{idx}(cr)
-        cr.set_source_rgba(0.14, 0.25, 0.56, shadow_alpha * alpha)
+        cr.set_source_rgba(0.06, 0.10, 0.22, shadow_alpha * alpha)
         cr.fill()
         cr.restore()
 
@@ -4039,11 +4968,11 @@ def _draw_elem_{idx}(cr, mode='all', alpha=1.0, glow=False, scale=1.0, tx=0.0, t
     _trace_elem_{idx}(cr)
     if mode == 'stroke' or glow:
         cr.set_line_width({sw} * (2.5 if glow else 1.0))
-        cr.set_line_cap(cairo.LINE_CAP_ROUND)
-        cr.set_line_join(cairo.LINE_JOIN_ROUND)
+        cr.set_line_cap({cap_expr})
+        cr.set_line_join({join_expr})
         if is_partial:
             cr.set_dash([max(0.5, {el_len:.2f} * stroke_frac), {el_len:.2f} * 4.0 + 32.0])
-        if glow:
+{dash_line.replace('            ', '        ', 1) if dash_line else ''}        if glow:
             cr.set_source_rgba({stroke_src[0]:.3f}, {stroke_src[1]:.3f}, {stroke_src[2]:.3f}, 0.25 * alpha)
             cr.stroke_preserve()
         else:
@@ -4055,11 +4984,11 @@ def _draw_elem_{idx}(cr, mode='all', alpha=1.0, glow=False, scale=1.0, tx=0.0, t
             cr.fill_preserve()
         if mode == 'all' and {sc[3]:.3f} > 0.005:
             cr.set_line_width({sw})
-            cr.set_line_cap(cairo.LINE_CAP_ROUND)
-            cr.set_line_join(cairo.LINE_JOIN_ROUND)
+            cr.set_line_cap({cap_expr})
+            cr.set_line_join({join_expr})
             if is_partial:
                 cr.set_dash([max(0.5, {el_len:.2f} * stroke_frac), {el_len:.2f} * 4.0 + 32.0])
-            cr.set_source_rgba({sc[0]:.3f}, {sc[1]:.3f}, {sc[2]:.3f}, {sc[3]:.3f} * alpha)
+{dash_line}            cr.set_source_rgba({sc[0]:.3f}, {sc[1]:.3f}, {sc[2]:.3f}, {sc[3]:.3f} * alpha)
             cr.stroke_preserve()
     cr.new_path()
     cr.restore()
@@ -4192,7 +5121,8 @@ def _eval_group_state(u: float, g: dict) -> dict:
         rot = tilt * math.sin(u * 2.0 * math.pi + phase) + u * 2.0 * math.pi * float(g.get("spin_cycles", 0.0))
         tx = float(g.get("sway_x", 0.0)) * fw * math.sin(u * 2.0 * math.pi + phase)
         ty = bob_amp * fh * math.sin(u * 2.0 * math.pi + phase)
-        return {{"sc": sc, "al": 1.0, "tx": tx, "ty": ty, "rot": rot, "wave": 0.0}}
+        bg_al = max(0.0, 1.0 - _ease_io((u - 0.89) / 0.11)) if (_EXIT_FADE and u >= 0.89) else 1.0
+        return {{"sc": sc, "al": bg_al, "tx": tx, "ty": ty, "rot": rot, "wave": 0.0}}
 
     if role == "shadow_base":
         sc, al = _lifecycle(u, delay, dur, min_scale=0.72)
@@ -4217,7 +5147,7 @@ def _eval_group_state(u: float, g: dict) -> dict:
     enter_from = str(g.get("enter_from", "zoom")).lower()
     if enter_from == "none":
         sc = 1.0
-        al = max(0.0, 1.0 - _ease_io((u - 0.89) / 0.11)) if (_EXIT_FADE and u >= 0.89) else 1.0
+        al = 1.0 if g.get("parent_group") else (max(0.0, 1.0 - _ease_io((u - 0.89) / 0.11)) if (_EXIT_FADE and u >= 0.89) else 1.0)
     else:
         sc, al = _lifecycle(u, delay, dur, min_scale=min_sc)
     tx = 0.0
@@ -4541,10 +5471,14 @@ def render(t: float) -> cairo.ImageSurface:
             gestures = g.get("gestures") or {{}}
             has_shadow = bool(g.get("shadow"))
             wave = st["wave"]
+            use_group_iso = (len(g["elements"]) > 1 and 0.005 < al < 0.992)
+            base_al = 1.0 if use_group_iso else al
+            if use_group_iso:
+                cr.push_group()
 
             for pos_in_grp, elem_i in enumerate(g["elements"]):
                 gspec = gestures.get(str(elem_i))
-                e_al = al
+                e_al = base_al
                 e_sc = 1.0
                 e_tx = 0.0
                 e_ty = 0.0
@@ -4587,9 +5521,9 @@ def render(t: float) -> cairo.ImageSurface:
                         e_sc = 1.0 + amp * (0.50 + 0.50 * wave) * math.sin(u * 2.0 * freq * math.pi + gph)
                     elif kind == "rise_loop":
                         cyc = (u * freq) % 1.0
-                        e_ty = -max(0.02, abs(amp)) * fh * math.sin(cyc * math.pi)
+                        e_ty = -max(0.005, abs(amp)) * fh * math.sin(cyc * math.pi)
                     elif kind == "peek_y":
-                        e_ty = -max(0.015, abs(amp)) * fh * math.sin(u * 2.0 * freq * math.pi + gph)
+                        e_ty = -max(0.005, abs(amp)) * fh * math.sin(u * 2.0 * freq * math.pi + gph)
                     elif kind == "twinkle":
                         e_al *= max(0.35, 1.0 - abs(amp) + abs(amp) * math.sin(u * 2.0 * freq * math.pi + gph))
                     elif kind == "spin":
@@ -4614,6 +5548,10 @@ def render(t: float) -> cairo.ImageSurface:
                     shadow_alpha=min(0.24, sh_a),
                     stroke_frac=stroke_frac,
                 )
+
+            if use_group_iso:
+                cr.pop_group_to_source()
+                cr.paint_with_alpha(al)
 
         cr.restore()
 
@@ -4938,6 +5876,7 @@ def _finalize_choreography_response(
     bridge = RenderPyBridge()
     meta = bridge.inspect_script(out_script)
 
+    model_meta = dict(plan.pop("_model_meta", {}) or {})
     return {
         "success": True,
         "script_path": out_script,
@@ -4947,6 +5886,9 @@ def _finalize_choreography_response(
         "palette": parse_res.get("palette"),
         "viewBox": parse_res.get("viewBox"),
         "model_used": used_model,
+        "requested_model": model_meta.get("requested_model") or used_model,
+        "fallback_used": bool(model_meta.get("fallback_used", False)),
+        "fallback_reason": model_meta.get("fallback_reason") or "",
         "preset": effective_mode,
         "choreography_summary": choreography_summary,
         "choreography_plan": choreography_plan,
@@ -4965,6 +5907,7 @@ def generate_svg_animation(
     fps: int = 30,
     api_key: Optional[str] = None,
     model: Optional[str] = None,
+    strict_model: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Master entry point: Parse SVG, inspect & choreograph (Vision AI + Structural Engine), and validate."""
     parse_res = parse_svg_document(svg_content)
@@ -4985,17 +5928,32 @@ def generate_svg_animation(
     if use_choreographer:
         default_plan = _build_default_choreography(parse_res)
         key = (api_key or _get_api_key()).strip()
+        eff_strict = bool(strict_model if strict_model is not None else is_strict_model_active())
         clean_png: Optional[bytes] = None
         used_model = "structural-choreographer"
         if key:
-            plan, used_model, clean_png = _direct_svg_choreography_with_vision(
-                parse_res=parse_res,
-                default_plan=default_plan,
-                user_prompt=prompt,
-                api_key=key,
-                model=model,
-            )
+            try:
+                plan, used_model, clean_png = _direct_svg_choreography_with_vision(
+                    parse_res=parse_res,
+                    default_plan=default_plan,
+                    user_prompt=prompt,
+                    api_key=key,
+                    model=model,
+                    strict_model=eff_strict,
+                )
+            except Exception as exc:
+                return {
+                    "success": False,
+                    "error": _scrub_key_secrets(str(exc)),
+                    "requested_model": str(model or ""),
+                }
         else:
+            if eff_strict and (model or "").strip():
+                return {
+                    "success": False,
+                    "error": f"No Gemini API key configured to run locked model '{model}'.",
+                    "requested_model": str(model or ""),
+                }
             plan = default_plan
 
         plan, qa_report = _verify_and_heal_choreography(
@@ -5067,7 +6025,9 @@ def resolve_internal_choreography_plan(
 
     if choreography_plan.get("scene_summary"):
         plan["scene_summary"] = str(choreography_plan["scene_summary"])[:180]
-    plan["exit_fade"] = bool(choreography_plan.get("exit_fade", True))
+    if choreography_plan.get("scene_kind") in ("ui_mockup", "character_illustration", "infographic_chart", "icon_emblem"):
+        plan["scene_kind"] = str(choreography_plan["scene_kind"])
+    plan["exit_fade"] = _strict_bool(choreography_plan.get("exit_fade", True), True)
 
     bg_patch = choreography_plan.get("background")
     if isinstance(bg_patch, dict):

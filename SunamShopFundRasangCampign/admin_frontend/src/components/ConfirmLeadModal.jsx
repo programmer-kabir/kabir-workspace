@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { X, CheckCircle2, Loader2, Copy, Check, QrCode, Sparkles } from 'lucide-react';
-import { apiFetch, compressImageFile } from '../utils/api';
+import { apiFetch, apiUrl, compressImageFile } from '../utils/api';
 
 const NOMINEE_RELATIONS = ['স্ত্রী', 'স্বামী', 'পিতা', 'মাতা', 'পুত্র', 'কন্যা', 'ভাই', 'বোন'];
 
@@ -305,9 +305,16 @@ export default function ConfirmLeadModal({ investor, onClose, onConfirmed }) {
                       onChange={(e) => handleFile('investor_photo', e.target.files?.[0])}
                       className="w-full min-w-0 rounded-xl border border-slate-200 bg-white p-2 text-xs text-slate-700"
                     />
-                    {photoPreview && (
+                    {(photoPreview || investor?.has_investor_photo) && (
                       <img
-                        src={photoPreview}
+                        src={
+                          photoPreview ||
+                          apiUrl(
+                            `/api/admin/view_doc.php?investor_id=${encodeURIComponent(
+                              investor.id
+                            )}&doc_type=investor_photo`
+                          )
+                        }
                         alt="ইনভেস্টরের ছবি"
                         className="h-9 w-9 shrink-0 rounded-lg border border-slate-200 object-cover"
                       />

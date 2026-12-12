@@ -1,0 +1,2521 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pure Math SVG Studio — Zero-Trace Geometric Vector Architect</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    }
+                }
+            }
+        };
+    </script>
+    <style>
+        body {
+            font-family: 'Inter', system-ui, sans-serif;
+            background-color: #090d14;
+            color: #e2e8f0;
+        }
+        /* Subtle studio dot-grid & checkerboard transparency patterns */
+        .checker-dark {
+            background-color: #0c111b;
+            background-image: radial-gradient(rgba(148, 163, 184, 0.14) 1px, transparent 1px);
+            background-size: 18px 18px;
+        }
+        .checker-light {
+            background-color: #f1f5f9;
+            background-image:
+                linear-gradient(45deg, #e2e8f0 25%, transparent 25%),
+                linear-gradient(-45deg, #e2e8f0 25%, transparent 25%),
+                linear-gradient(45deg, transparent 75%, #e2e8f0 75%),
+                linear-gradient(-45deg, transparent 75%, #e2e8f0 75%);
+            background-size: 20px 20px;
+            background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+        }
+        /* X-Ray Wireframe Inspection Mode */
+        .wireframe-active svg path,
+        .wireframe-active svg circle,
+        .wireframe-active svg rect,
+        .wireframe-active svg polygon,
+        .wireframe-active svg ellipse,
+        .wireframe-active svg line {
+            fill: rgba(56, 189, 248, 0.06) !important;
+            stroke: #38bdf8 !important;
+            stroke-width: 1.5px !important;
+            vector-effect: non-scaling-stroke;
+        }
+        /* Responsive SVG stage scaling */
+        #svgRenderTarget svg {
+            width: 100%;
+            height: auto;
+            max-height: calc(100vh - 155px);
+            display: block;
+            border-radius: 0.5rem;
+            box-shadow: 0 24px 50px -12px rgba(0, 0, 0, 0.75);
+        }
+        /* Custom subtle scrollbars */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.22); border-radius: 9999px; }
+        ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.38); }
+    </style>
+</head>
+<body class="min-h-screen lg:h-screen lg:overflow-hidden flex flex-col selection:bg-indigo-500/30 selection:text-indigo-200">
+
+    <!-- Top Application Header (Slim Pro Studio Bar) -->
+    <header class="shrink-0 z-30 bg-[#0d121c]/95 backdrop-blur-md border-b border-white/[0.07] px-4 py-2">
+        <div class="w-full flex flex-wrap items-center justify-between gap-3">
+            <!-- Brand Title -->
+            <div class="flex items-center gap-2.5">
+                <div class="w-8 h-8 rounded-lg bg-indigo-500/15 border border-indigo-400/30 flex items-center justify-center">
+                    <svg class="w-4 h-4 text-indigo-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="12" cy="12" r="9"></circle>
+                        <path d="M4 16 C 8 6, 16 18, 20 8" stroke="#38bdf8"></path>
+                        <circle cx="12" cy="12" r="2.2" fill="#34d399" stroke="none"></circle>
+                    </svg>
+                </div>
+                <div class="flex items-center gap-2">
+                    <h1 class="text-sm font-bold tracking-tight text-white">Pure Math Studio</h1>
+                    <span class="px-1.5 py-0.5 text-[10px] font-semibold rounded-md bg-emerald-500/10 text-emerald-300 border border-emerald-500/25">
+                        Zero-Trace
+                    </span>
+                </div>
+            </div>
+
+            <!-- Centered Primary Studio Mode Tabs -->
+            <div class="p-1 rounded-xl bg-[#080b11] border border-white/[0.07] flex items-center gap-1">
+                <button type="button" data-main-mode="image" class="main-mode-btn py-1.5 px-3 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 bg-indigo-500 text-white shadow-sm cursor-pointer">
+                    <span>&#128444;&#65039;</span> Image &rarr; JSON / Prompt
+                </button>
+                <button type="button" data-main-mode="prompt" class="main-mode-btn py-1.5 px-3 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 text-slate-400 hover:text-white hover:bg-white/[0.05] cursor-pointer">
+                    <span>&#10024;</span> Text / JSON &rarr; SVG
+                </button>
+            </div>
+
+            <!-- Artboard Size + Live Metrics & Quick Export -->
+            <div class="flex items-center gap-2 flex-wrap">
+                <div class="px-2 py-1 rounded-lg bg-[#080b11] border border-white/[0.07] flex items-center gap-1.5 text-xs">
+                    <span class="text-slate-400 text-[11px] font-medium">Artboard</span>
+                    <select id="artboardPresetSelect" class="bg-transparent text-xs font-semibold text-slate-100 focus:outline-none cursor-pointer">
+                        <option value="1920x1080" selected class="bg-slate-900">1920 &times; 1080</option>
+                        <option value="3840x2160" class="bg-slate-900">3840 &times; 2160</option>
+                        <option value="1080x1080" class="bg-slate-900">1080 &times; 1080</option>
+                        <option value="1080x1920" class="bg-slate-900">1080 &times; 1920</option>
+                        <option value="custom" class="bg-slate-900">Custom</option>
+                    </select>
+                    <div class="hidden md:flex items-center gap-1 font-mono text-[11px] pl-1 border-l border-white/[0.08]">
+                        <input type="number" id="artboardWidthInput" value="1920" min="64" max="16384" step="1" aria-label="Artboard Width" class="w-12 px-1 py-0.5 rounded bg-white/[0.04] text-cyan-300 text-center focus:outline-none">
+                        <span class="text-slate-600">&times;</span>
+                        <input type="number" id="artboardHeightInput" value="1080" min="64" max="16384" step="1" aria-label="Artboard Height" class="w-12 px-1 py-0.5 rounded bg-white/[0.04] text-cyan-300 text-center focus:outline-none">
+                    </div>
+                </div>
+
+                <!-- Gemini API Key (Saved in localStorage) -->
+                <div class="px-2 py-1 rounded-lg bg-[#080b11] border border-white/[0.07] flex items-center gap-1.5 text-xs">
+                    <span class="text-slate-400 text-[11px] font-medium shrink-0">Key</span>
+                    <input type="password" id="geminiApiKeyInput" placeholder="Gemini API key" aria-label="Gemini API Key" class="w-28 xl:w-36 px-1.5 py-0.5 rounded bg-white/[0.04] text-[11px] font-mono text-cyan-200 placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-indigo-400/60">
+                    <span id="apiKeyStatusBadge" class="font-mono text-[10px] text-amber-300 shrink-0">No key</span>
+                </div>
+
+                <!-- Live Vector Stats -->
+                <div class="hidden xl:flex px-2.5 py-1 rounded-lg bg-[#080b11] border border-white/[0.07] items-center gap-2.5 text-[11px]">
+                    <span class="text-slate-400"><strong id="statSize" class="text-emerald-400 font-mono">0 KB</strong></span>
+                    <span class="text-slate-700">·</span>
+                    <span class="text-slate-400"><strong id="statElements" class="text-indigo-300 font-mono">0</strong> shapes</span>
+                    <span class="text-slate-700">·</span>
+                    <span class="text-slate-400"><strong id="statNodes" class="text-cyan-300 font-mono">0</strong> nodes</span>
+                </div>
+
+                <!-- Copy & Download Buttons -->
+                <button type="button" id="headerCopyBtn" class="px-2.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-semibold text-slate-200 transition cursor-pointer">
+                    Copy JSON
+                </button>
+                <button type="button" id="headerDownloadBtn" class="px-3 py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-xs font-semibold text-white shadow-sm transition flex items-center gap-1.5 cursor-pointer">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                    </svg>
+                    <span id="headerDownloadLabel">Download .JSON</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Studio Workspace -->
+    <main class="flex-1 min-h-0 w-full flex flex-col lg:flex-row">
+
+        <!-- LEFT RAIL: COMPACT CONTROLS & LAYER INSPECTOR -->
+        <aside class="w-full lg:w-[325px] xl:w-[345px] shrink-0 bg-[#0d121c] border-b lg:border-b-0 lg:border-r border-white/[0.07] p-3.5 flex flex-col gap-3 overflow-y-auto">
+
+            <!-- ========================================================= -->
+            <!-- MODE 1 PANEL: TEXT PROMPT & STRUCTURED JSON TO MATH SVG   -->
+            <!-- ========================================================= -->
+            <section id="panelPromptMode" class="hidden p-4 rounded-2xl bg-slate-900 border border-slate-800 flex-col gap-4">
+                <!-- Sub-Mode Switcher -->
+                <div class="p-1 rounded-xl bg-slate-950 border border-slate-800 grid grid-cols-2 gap-1">
+                    <button type="button" data-sub="text" class="prompt-sub-btn py-2 px-3 rounded-lg text-xs font-semibold bg-slate-800 text-cyan-300 border border-slate-700 transition cursor-pointer">
+                        Text Prompt
+                    </button>
+                    <button type="button" data-sub="json" class="prompt-sub-btn py-2 px-3 rounded-lg text-xs font-semibold text-slate-400 hover:text-slate-200 transition cursor-pointer">
+                        Structured JSON
+                    </button>
+                </div>
+
+                <!-- Sub-Panel A: Text Prompt -->
+                <div id="subTextPromptPanel" class="flex flex-col gap-3">
+                    <div>
+                        <label for="textPromptInput" class="block text-xs font-semibold text-slate-300 mb-1.5">
+                            Describe Vector Graphic (Pure Geometry &amp; Bézier Curves)
+                        </label>
+                        <textarea id="textPromptInput" rows="3" placeholder="e.g., Minimalist geometric fox head emblem with symmetric facets and glowing amber gradient..." class="w-full p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-100 placeholder-slate-500 focus:border-indigo-400 focus:outline-none resize-y">Minimalist geometric origami fox emblem with glowing sunset gradient facets on a deep midnight sky</textarea>
+                    </div>
+
+                    <!-- Quick Prompt Chips -->
+                    <div>
+                        <div class="text-[11px] font-semibold text-slate-400 mb-1.5">Quick Prompt Presets:</div>
+                        <div class="flex flex-wrap gap-1.5">
+                            <button type="button" class="prompt-chip-btn px-2.5 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-[11px] text-cyan-300 transition cursor-pointer" data-prompt="Minimalist geometric origami fox emblem with symmetric triangular facets and warm orange-gold gradients">
+                                🦊 Geometric Fox
+                            </button>
+                            <button type="button" class="prompt-chip-btn px-2.5 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-[11px] text-cyan-300 transition cursor-pointer" data-prompt="Alpine mountain sunset landscape with concentric glowing sun rings, sharp polygon peaks, and smooth Cubic Bezier river">
+                                🏔️ Mountain Sunset
+                            </button>
+                            <button type="button" class="prompt-chip-btn px-2.5 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-[11px] text-cyan-300 transition cursor-pointer" data-prompt="Futuristic isometric space rocket launching with concentric thrust rings and geometric starfield">
+                                🚀 Isometric Rocket
+                            </button>
+                            <button type="button" class="prompt-chip-btn px-2.5 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-[11px] text-cyan-300 transition cursor-pointer" data-prompt="Cyberpunk sacred geometry eye icon with concentric cyan iris rings and symmetric Bezier eyelids">
+                                👁️ Cyberpunk Eye
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Style & Palette Selectors -->
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <div>
+                            <label for="promptStyleSelect" class="block text-[11px] font-semibold text-slate-400 mb-1">Vector Style</label>
+                            <select id="promptStyleSelect" class="w-full p-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-200 focus:border-indigo-400 focus:outline-none">
+                                <option value="geometric">Geometric Primitives</option>
+                                <option value="bezier">Smooth Cubic Bézier</option>
+                                <option value="isometric">Isometric 3D Vector</option>
+                                <option value="minimal-icon">Minimalist Flat Icon</option>
+                                <option value="layered-art">Layered Illustration</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="promptPaletteSelect" class="block text-[11px] font-semibold text-slate-400 mb-1">Color Palette</label>
+                            <select id="promptPaletteSelect" class="w-full p-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-200 focus:border-indigo-400 focus:outline-none">
+                                <option value="sunset-warm">Sunset Amber &amp; Indigo</option>
+                                <option value="cyber-cyan">Cyber Cyan &amp; Neon</option>
+                                <option value="vibrant-neon">Vibrant Aurora</option>
+                                <option value="emerald-tech">Emerald &amp; Slate</option>
+                                <option value="monochrome">Monochrome Silver</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <button type="button" id="generateTextSvgBtn" class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-indigo-500 to-cyan-500 hover:from-indigo-400 hover:to-cyan-400 active:scale-[0.99] text-xs font-bold text-white shadow-lg shadow-indigo-500/20 transition flex items-center justify-center gap-2 cursor-pointer">
+                        <span id="textGenSpinner" class="hidden w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
+                        <span id="textGenBtnLabel">Generate Pure Math SVG</span>
+                    </button>
+                </div>
+
+                <!-- Sub-Panel B: Structured JSON Prompt -->
+                <div id="subJsonPromptPanel" class="hidden flex-col gap-3">
+                    <div class="flex items-center justify-between">
+                        <label for="jsonPromptEditor" class="text-xs font-semibold text-slate-300">Structured JSON Scene / Spec</label>
+                        <span id="jsonStatusBadge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                            Valid JSON
+                        </span>
+                    </div>
+
+                    <textarea id="jsonPromptEditor" rows="9" spellcheck="false" class="w-full p-3 rounded-xl bg-slate-950 border border-slate-800 font-mono text-[11px] leading-relaxed text-emerald-300 focus:border-indigo-400 focus:outline-none resize-y"></textarea>
+
+                    <!-- JSON Template & Format Buttons -->
+                    <div class="grid grid-cols-3 gap-1.5">
+                        <button type="button" id="loadSceneJsonBtn" class="py-1.5 px-2 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-[11px] font-semibold text-cyan-300 transition cursor-pointer">
+                            Scene JSON
+                        </button>
+                        <button type="button" id="loadSpecJsonBtn" class="py-1.5 px-2 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-[11px] font-semibold text-indigo-300 transition cursor-pointer">
+                            Spec JSON
+                        </button>
+                        <button type="button" id="formatJsonBtn" class="py-1.5 px-2 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-[11px] font-semibold text-slate-300 transition cursor-pointer">
+                            Format JSON
+                        </button>
+                    </div>
+
+                    <!-- Compile & AI Synthesize Buttons -->
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="button" id="compileDirectJsonBtn" class="py-2.5 px-3 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-xs font-bold text-emerald-300 transition cursor-pointer">
+                            &#9889; Direct Math Compile
+                        </button>
+                        <button type="button" id="generateAiJsonSvgBtn" class="py-2.5 px-3 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-xs font-bold text-white shadow-md transition flex items-center justify-center gap-1.5 cursor-pointer">
+                            <span id="jsonAiSpinner" class="hidden w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
+                            <span>&#10024; AI JSON Compile</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Mathematical Architecture Footer -->
+                <div class="pt-2.5 border-t border-slate-800">
+                    <div class="text-[11px] font-semibold text-slate-400 mb-1">Active Vector Architecture:</div>
+                    <div id="promptFormulaBox" class="p-2 rounded-xl bg-slate-950 border border-slate-800 text-[11px] font-mono text-cyan-300 leading-relaxed">
+                        &lt;svg viewBox="0 0 1920 1080"&gt; &rarr; Primitives + Cubic/Quadratic B&eacute;zier (M, C, Q, Z)
+                    </div>
+                </div>
+            </section>
+
+            <!-- ========================================================= -->
+            <!-- MODE 2 PANEL: IMAGE UPLOAD TO STRUCTURED MATH JSON        -->
+            <!-- ========================================================= -->
+            <section id="panelImageMode" class="flex-1 min-h-0 flex flex-col gap-3">
+                <!-- Drag & Drop / File / Paste Upload Zone -->
+                <div id="imageDropZone" class="p-3.5 rounded-xl border border-dashed border-white/15 hover:border-indigo-400/70 bg-[#080b11] text-center cursor-pointer transition group">
+                    <input type="file" id="imageFileInput" accept="image/*" class="hidden">
+                    <div id="sourceThumbBox" class="hidden mb-2.5 rounded-lg overflow-hidden border border-white/10 bg-black/40">
+                        <img id="sourceThumbImg" alt="Uploaded source" class="w-full h-28 object-contain">
+                    </div>
+                    <div class="flex flex-col items-center gap-1">
+                        <div class="w-8 h-8 rounded-lg bg-indigo-500/10 border border-indigo-400/25 flex items-center justify-center text-indigo-300 group-hover:scale-105 transition">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
+                            </svg>
+                        </div>
+                        <p class="text-xs font-semibold text-slate-200">Drop image, click, or Ctrl+V</p>
+                        <p id="uploadedImgMeta" class="text-[11px] text-slate-500 truncate max-w-full">PNG, JPG, WebP</p>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                    <button type="button" id="browseImageBtn" class="py-2 px-3 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-xs font-semibold text-white shadow-sm transition cursor-pointer">
+                        Choose Image
+                    </button>
+                    <button type="button" id="aiExtractBtn" class="py-2 px-3 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-xs font-bold text-slate-950 transition cursor-pointer flex items-center justify-center gap-1.5">
+                        <span id="aiExtractSpinner" class="hidden w-3 h-3 border-2 border-slate-950 border-t-transparent rounded-full animate-spin"></span>
+                        <span>Extract JSON</span>
+                    </button>
+                </div>
+
+                <!-- Extracted Layer Hierarchy Inspector -->
+                <div id="layerTreeBox" class="hidden flex-1 min-h-0 flex-col rounded-xl bg-[#080b11] border border-white/[0.07] overflow-hidden">
+                    <div class="px-3 py-2 border-b border-white/[0.06] flex items-center justify-between text-[11px]">
+                        <span class="font-semibold text-slate-300">Extracted Layers</span>
+                        <span id="layerTreeSummary" class="font-mono text-[10px] text-slate-500">0</span>
+                    </div>
+                    <div id="layerTreeList" class="flex-1 overflow-y-auto p-1.5 flex flex-col gap-1"></div>
+                </div>
+
+                <!-- Prompt Box (Auto-Generated from Image or Edit JSON Live) -->
+                <div class="p-2.5 rounded-xl bg-[#080b11] border border-white/[0.07] flex flex-col gap-2">
+                    <div class="flex items-center justify-between gap-1 text-[11px]">
+                        <label for="imagePromptInput" class="font-semibold text-slate-300">Prompt</label>
+                        <div class="flex items-center gap-1">
+                            <button type="button" id="copyImagePromptBtn" class="px-1.5 py-0.5 rounded bg-white/[0.06] hover:bg-white/[0.12] text-[10px] font-medium text-slate-300 transition cursor-pointer">
+                                Copy
+                            </button>
+                            <button type="button" id="sendPromptToSvgBtn" class="px-1.5 py-0.5 rounded bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/30 text-[10px] font-semibold text-cyan-300 transition cursor-pointer">
+                                SVG Tab &rarr;
+                            </button>
+                        </div>
+                    </div>
+                    <textarea id="imagePromptInput" rows="3" placeholder="Auto-generated prompt from image appears here, or type instructions to edit JSON..." class="w-full p-2 rounded-lg bg-[#0d121c] border border-white/10 text-xs text-slate-100 placeholder-slate-600 focus:border-indigo-400 focus:outline-none resize-none"></textarea>
+                    <button type="button" id="applyImagePromptBtn" class="w-full py-1.5 px-3 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/35 text-xs font-semibold text-indigo-200 transition flex items-center justify-center gap-1.5 cursor-pointer">
+                        <span id="imagePromptSpinner" class="hidden w-3 h-3 border-2 border-indigo-200 border-t-transparent rounded-full animate-spin"></span>
+                        <span>&#10024; Apply Prompt to JSON</span>
+                    </button>
+                </div>
+
+                <!-- Extracted JSON Export Actions -->
+                <div class="mt-auto pt-2.5 border-t border-white/[0.07] flex flex-col gap-2">
+                    <div class="flex items-center justify-between text-[11px]">
+                        <span class="font-medium text-slate-400">JSON Output</span>
+                        <span id="imageJsonCountBadge" class="font-mono text-emerald-300 font-semibold">0 elements</span>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="button" id="copyImageJsonBtn" class="py-2 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-semibold text-slate-100 transition cursor-pointer">
+                            Copy JSON
+                        </button>
+                        <button type="button" id="downloadImageJsonBtn" class="py-2 px-3 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-xs font-semibold text-emerald-300 transition cursor-pointer">
+                            Save .JSON
+                        </button>
+                    </div>
+                </div>
+            </section>
+        </aside>
+
+        <!-- RIGHT STAGE: SPACIOUS PREVIEW & LIVE CODE/JSON INSPECTOR -->
+        <section class="flex-1 min-w-0 min-h-0 flex flex-col p-3.5 gap-3 bg-[#090d14]">
+
+            <!-- Stage Toolbar -->
+            <div class="shrink-0 px-3 py-2 rounded-xl bg-[#0d121c] border border-white/[0.07] flex flex-wrap items-center justify-between gap-2">
+                <!-- Visual Preview Label (Shown in Text/JSON & Math Presets modes) -->
+                <div id="viewModeSwitcher" class="hidden p-0.5 rounded-lg bg-[#080b11] border border-white/[0.07] items-center gap-1">
+                    <button type="button" data-view="svg" class="view-mode-btn px-2.5 py-1 rounded-md text-xs font-semibold bg-indigo-500 text-white transition cursor-pointer">
+                        Visual Preview
+                    </button>
+                </div>
+                <div id="imageStageLabel" class="px-2.5 py-1 rounded-lg bg-[#080b11] border border-white/[0.07] text-xs font-semibold text-slate-200 flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                    <span>Preview &amp; Extracted JSON</span>
+                </div>
+
+                <!-- Inspection & Zoom Controls -->
+                <div class="flex items-center gap-1.5 flex-wrap">
+                    <button type="button" id="toggleWireframeBtn" class="px-2.5 py-1 rounded-lg bg-[#080b11] hover:bg-white/[0.06] border border-white/[0.07] text-xs font-medium text-slate-300 transition flex items-center gap-1.5 cursor-pointer">
+                        <span>&#128376;&#65039;</span> Wireframe
+                    </button>
+                    <button type="button" id="toggleBgBtn" class="px-2.5 py-1 rounded-lg bg-[#080b11] hover:bg-white/[0.06] border border-white/[0.07] text-xs font-medium text-slate-300 transition cursor-pointer">
+                        &#127763; Backdrop
+                    </button>
+                    <div class="flex items-center bg-[#080b11] border border-white/[0.07] rounded-lg px-1 py-0.5 gap-0.5">
+                        <button type="button" id="zoomOutBtn" class="w-6 h-6 rounded hover:bg-white/[0.06] text-xs font-bold text-slate-300 cursor-pointer">&minus;</button>
+                        <span id="zoomLabel" class="text-[11px] font-mono text-cyan-300 px-1.5">100%</span>
+                        <button type="button" id="zoomInBtn" class="w-6 h-6 rounded hover:bg-white/[0.06] text-xs font-bold text-slate-300 cursor-pointer">+</button>
+                        <button type="button" id="zoomResetBtn" class="px-1.5 h-6 rounded hover:bg-white/[0.06] text-[10px] font-medium text-slate-400 cursor-pointer">Fit</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Main Interactive Stage Grid -->
+            <div id="stageContainer" class="flex-1 min-h-0 grid grid-cols-1 gap-3">
+                <!-- Visual Preview Pane -->
+                <div id="visualStagePane" class="rounded-xl border border-white/[0.07] checker-dark overflow-auto p-4 flex items-center justify-center relative">
+                    <div id="stageGridInner" class="w-full h-full flex items-center justify-center gap-4">
+                        <!-- Side-by-side Original Image Box (Visible in 'side' view) -->
+                        <div id="originalCompareBox" class="hidden flex-1 flex-col items-center justify-center bg-[#0d121c]/85 p-3 rounded-xl border border-white/[0.07]">
+                            <span class="text-[11px] font-medium text-slate-400 mb-2">Source Raster Image</span>
+                            <img id="stageOriginalImg" alt="Source Raster Reference" class="max-w-full max-h-[65vh] rounded-lg object-contain">
+                        </div>
+
+                        <!-- Rendered Pure Math SVG Box -->
+                        <div id="svgZoomWrapper" class="flex-1 flex items-center justify-center transition-transform duration-150 origin-center">
+                            <div id="svgRenderTarget" class="w-full max-w-5xl"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Live JSON / SVG Code Editor Pane -->
+                <div id="codeEditorPane" class="hidden flex-col min-h-0 rounded-xl bg-[#0d121c] border border-white/[0.07] overflow-hidden">
+                    <div class="shrink-0 px-3 py-2 bg-[#080b11] border-b border-white/[0.07] flex items-center justify-between gap-2">
+                        <span id="codeEditorTitle" class="text-xs font-semibold text-cyan-300 font-mono truncate">Extracted Math Scene JSON (Live Editable)</span>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <button type="button" id="applyCodeBtn" class="px-2.5 py-1 rounded-md bg-white/[0.07] hover:bg-white/[0.12] text-[11px] font-medium text-slate-200 cursor-pointer">
+                                Render Edits
+                            </button>
+                            <button type="button" id="copyCodeBtn" class="px-2.5 py-1 rounded-md bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/30 text-[11px] font-medium text-indigo-300 cursor-pointer">
+                                Copy
+                            </button>
+                            <button type="button" id="downloadSvgBtn" class="px-2.5 py-1 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/30 text-[11px] font-medium text-emerald-300 cursor-pointer">
+                                Save .JSON
+                            </button>
+                        </div>
+                    </div>
+                    <textarea id="svgCodeEditor" rows="12" spellcheck="false" placeholder="Extracted JSON will appear here once you upload or paste an image..." class="w-full flex-1 min-h-0 p-3.5 bg-[#080b11] font-mono text-[12px] leading-relaxed text-slate-200 placeholder-slate-600 focus:outline-none resize-none"></textarea>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Hidden Offscreen Canvas for Pixel Sampling -->
+    <canvas id="workCanvas" class="hidden"></canvas>
+
+    <!-- Non-Blocking Toast Notification -->
+    <div id="toastBox" class="fixed bottom-5 right-5 z-50 pointer-events-none opacity-0 translate-y-2 transition-all duration-200">
+        <div id="toastMessage" class="px-4 py-2.5 rounded-xl bg-slate-900/95 border border-cyan-500/40 text-xs font-semibold text-cyan-200 shadow-2xl backdrop-blur-md"></div>
+    </div>
+
+    <script>
+        // =========================================================================
+        // 1. GLOBAL STUDIO STATE & UTILITIES
+        // =========================================================================
+        let activeMainMode = 'image'; // 'image' | 'prompt' | 'presets'
+        let activePromptSub = 'text';  // 'text' | 'json'
+        let activeEngine = 'bezier';   // 'bezier' | 'primitives' | 'grid'
+        let activeView = 'svg';        // 'svg' | 'side' | 'split'
+        let currentZoom = 100;
+        let isWireframe = false;
+        let isLightBackdrop = false;
+
+        // Default Artboard Dimensions: 1920 x 1080 (Full HD)
+        let artboardWidth = 1920;
+        let artboardHeight = 1080;
+
+        let sourceImage = null;
+        let currentFileName = 'pure-math-vector';
+        let latestImageJson = null;
+        let primAnimFrame = null;
+        let isPrimRunning = false;
+
+        const workCanvas = document.getElementById('workCanvas');
+        const workCtx = workCanvas.getContext('2d', { willReadFrequently: true });
+        const svgCodeEditor = document.getElementById('svgCodeEditor');
+        const svgRenderTarget = document.getElementById('svgRenderTarget');
+
+        const round1 = (n) => Math.round(n * 10) / 10;
+        const round2 = (n) => Math.round(n * 100) / 100;
+
+        let toastTimer = null;
+        function showToast(msg) {
+            const box = document.getElementById('toastBox');
+            const label = document.getElementById('toastMessage');
+            if (!box || !label) return;
+            label.textContent = msg;
+            box.classList.remove('opacity-0', 'translate-y-2');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                box.classList.add('opacity-0', 'translate-y-2');
+            }, 2600);
+        }
+
+        function copyTextToClipboard(text, successMsg = 'SVG code copied to clipboard!') {
+            const tempArea = document.createElement('textarea');
+            tempArea.value = text;
+            tempArea.style.position = 'fixed';
+            tempArea.style.opacity = '0';
+            document.body.appendChild(tempArea);
+            tempArea.select();
+            try {
+                document.execCommand('copy');
+                showToast(successMsg);
+            } catch (err) {
+                showToast('Unable to copy automatically — please copy from editor.');
+            }
+            document.body.removeChild(tempArea);
+        }
+
+        function triggerSvgDownload() {
+            const svgText = svgRenderTarget.innerHTML.trim();
+            if (!svgText) {
+                showToast('No SVG generated yet!');
+                return;
+            }
+            const blob = new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `${currentFileName || 'pure-math-vector'}.svg`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+            showToast(`Downloaded ${link.download}`);
+        }
+
+        function getLatestImageJsonString() {
+            if (!latestImageJson) return '';
+            return JSON.stringify(latestImageJson, null, 2);
+        }
+
+        function triggerJsonDownload() {
+            const jsonText = activeMainMode === 'image'
+                ? (svgCodeEditor.value.trim() || getLatestImageJsonString())
+                : getLatestImageJsonString();
+            if (!jsonText) {
+                showToast('No JSON extracted yet!');
+                return;
+            }
+            const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `${currentFileName || 'image-math-scene'}.json`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+            showToast(`Downloaded ${link.download}`);
+        }
+
+        function countSceneElements(schema) {
+            if (!schema) return 0;
+            if (Array.isArray(schema.layers)) {
+                return schema.layers.reduce((sum, l) => sum + (Array.isArray(l.elements) ? l.elements.length : 0), 0);
+            }
+            return Array.isArray(schema.elements) ? schema.elements.length : 0;
+        }
+
+        function updateImageJsonOutput(sceneSchema, syncStageEditor = true) {
+            if (!sceneSchema) return;
+            latestImageJson = sceneSchema;
+            const jsonText = JSON.stringify(sceneSchema, null, 2);
+
+            const jsonEditorEl = document.getElementById('jsonPromptEditor');
+            if (jsonEditorEl) {
+                jsonEditorEl.value = jsonText;
+                validateJsonEditor();
+            }
+
+            const countBadge = document.getElementById('imageJsonCountBadge');
+            if (countBadge) {
+                const elemCount = countSceneElements(sceneSchema);
+                if (Array.isArray(sceneSchema.layers)) {
+                    countBadge.textContent = `${sceneSchema.layers.length} layers · ${elemCount} elements`;
+                } else {
+                    countBadge.textContent = `${elemCount} elements`;
+                }
+            }
+
+            const layerTreeBox = document.getElementById('layerTreeBox');
+            const layerTreeList = document.getElementById('layerTreeList');
+            const layerTreeSummary = document.getElementById('layerTreeSummary');
+            if (layerTreeBox && layerTreeList) {
+                if (Array.isArray(sceneSchema.layers) && sceneSchema.layers.length > 0) {
+                    layerTreeBox.classList.remove('hidden');
+                    layerTreeBox.classList.add('flex');
+                    if (layerTreeSummary) layerTreeSummary.textContent = `${sceneSchema.layers.length} groups`;
+                    layerTreeList.innerHTML = sceneSchema.layers.map((layer, idx) => {
+                        const count = Array.isArray(layer.elements) ? layer.elements.length : 0;
+                        const safeName = String(layer.name || `Layer ${idx + 1}`).replace(/</g, '&lt;');
+                        return `<div class="px-2.5 py-1.5 rounded-lg bg-white/[0.03] hover:bg-white/[0.06] flex items-center justify-between gap-2 text-[11px] transition">
+                            <span class="text-slate-200 font-medium truncate">${safeName}</span>
+                            <span class="font-mono text-[10px] text-cyan-300/90 shrink-0">${count}</span>
+                        </div>`;
+                    }).join('');
+                } else {
+                    layerTreeBox.classList.add('hidden');
+                    layerTreeBox.classList.remove('flex');
+                    layerTreeList.innerHTML = '';
+                }
+            }
+
+            const previewSvg = compileJsonSceneToSvg(sceneSchema);
+            svgRenderTarget.innerHTML = previewSvg;
+
+            if (syncStageEditor && activeMainMode === 'image') {
+                svgCodeEditor.value = jsonText;
+            }
+
+            const bytes = new Blob([jsonText]).size;
+            const kb = (bytes / 1024).toFixed(2);
+            document.getElementById('statSize').textContent = `${kb} KB`;
+
+            try {
+                const parser = new DOMParser();
+                const doc = parser.parseFromString(previewSvg, 'image/svg+xml');
+                const shapes = doc.querySelectorAll('path, circle, rect, polygon, ellipse, line');
+                let nodeCount = 0;
+                shapes.forEach(el => {
+                    const tag = el.tagName.toLowerCase();
+                    if (tag === 'path') {
+                        const cmds = (el.getAttribute('d') || '').match(/[MLCQSTAZmlcqstaz]/g);
+                        nodeCount += cmds ? cmds.length : 1;
+                    } else if (tag === 'polygon') {
+                        const pts = (el.getAttribute('points') || '').trim().split(/\s+/);
+                        nodeCount += pts.length;
+                    } else {
+                        nodeCount += 4;
+                    }
+                });
+                document.getElementById('statElements').textContent = String(shapes.length);
+                document.getElementById('statNodes').textContent = String(nodeCount);
+            } catch (_) {}
+        }
+
+        function getArtboardFitRect(srcW, srcH, boardW, boardH) {
+            const scale = Math.min(boardW / srcW, boardH / srcH);
+            const drawW = srcW * scale;
+            const drawH = srcH * scale;
+            const offsetX = (boardW - drawW) / 2;
+            const offsetY = (boardH - drawH) / 2;
+            return { offsetX, offsetY, drawW, drawH };
+        }
+
+        // Central SVG Output Updater & Vector Metrics Analyzer
+        function updateSvgOutput(svgMarkup, syncEditor = true) {
+            if (!svgMarkup) return;
+            if (syncEditor) {
+                svgCodeEditor.value = svgMarkup;
+            }
+            svgRenderTarget.innerHTML = svgMarkup;
+
+            // Compute file size & geometric element/node counts
+            const bytes = new Blob([svgMarkup]).size;
+            const kb = (bytes / 1024).toFixed(2);
+            document.getElementById('statSize').textContent = `${kb} KB`;
+
+            try {
+                const parser = new DOMParser();
+                const doc = parser.parseFromString(svgMarkup, 'image/svg+xml');
+                const shapes = doc.querySelectorAll('path, circle, rect, polygon, ellipse, line');
+                let nodeCount = 0;
+                shapes.forEach(el => {
+                    const tag = el.tagName.toLowerCase();
+                    if (tag === 'path') {
+                        const cmds = (el.getAttribute('d') || '').match(/[MLCQSTAZmlcqstaz]/g);
+                        nodeCount += cmds ? cmds.length : 1;
+                    } else if (tag === 'polygon') {
+                        const pts = (el.getAttribute('points') || '').trim().split(/\s+/);
+                        nodeCount += pts.length;
+                    } else {
+                        nodeCount += 4;
+                    }
+                });
+                document.getElementById('statElements').textContent = String(shapes.length);
+                document.getElementById('statNodes').textContent = String(nodeCount);
+            } catch (_) {}
+        }
+
+        // =========================================================================
+        // 2. MODE 1: TEXT PROMPT & STRUCTURED JSON TO PURE MATH SVG
+        // =========================================================================
+        function buildSceneJsonTemplate(w = artboardWidth, h = artboardHeight) {
+            const sx = w / 1920;
+            const sy = h / 1080;
+            const sMin = Math.min(sx, sy);
+            return {
+                canvas: {
+                    width: w,
+                    height: h,
+                    bg: "url(#skyGrad)"
+                },
+                defs: [
+                    {
+                        type: "linearGradient",
+                        id: "skyGrad",
+                        x1: "0%", y1: "0%", x2: "0%", y2: "100%",
+                        stops: [
+                            { offset: "0%", color: "#0f172a" },
+                            { offset: "52%", color: "#312e81" },
+                            { offset: "100%", color: "#e11d48" }
+                        ]
+                    },
+                    {
+                        type: "radialGradient",
+                        id: "sunGlow",
+                        cx: "50%", cy: "50%", r: "50%",
+                        stops: [
+                            { offset: "0%", color: "#fef08a", opacity: 1 },
+                            { offset: "65%", color: "#f97316", opacity: 0.9 },
+                            { offset: "100%", color: "#f97316", opacity: 0 }
+                        ]
+                    }
+                ],
+                elements: [
+                    { type: "circle", cx: round1(960 * sx), cy: round1(470 * sy), r: round1(260 * sMin), fill: "url(#sunGlow)" },
+                    { type: "circle", cx: round1(960 * sx), cy: round1(470 * sy), r: round1(118 * sMin), fill: "#fef9c3" },
+                    { type: "star", cx: round1(380 * sx), cy: round1(210 * sy), points: 4, outerR: round1(24 * sMin), innerR: round1(7 * sMin), fill: "#fef08a", opacity: 0.9 },
+                    { type: "star", cx: round1(1540 * sx), cy: round1(250 * sy), points: 4, outerR: round1(20 * sMin), innerR: round1(6 * sMin), fill: "#fde047", opacity: 0.85 },
+                    { type: "polygon", points: `0,${round1(760 * sy)} ${round1(520 * sx)},${round1(360 * sy)} ${round1(1060 * sx)},${round1(760 * sy)}`, fill: "#1e1b4b" },
+                    { type: "polygon", points: `${round1(780 * sx)},${round1(760 * sy)} ${round1(1380 * sx)},${round1(320 * sy)} ${w},${round1(760 * sy)}`, fill: "#312e81" },
+                    { type: "bezier", d: `M 0 ${round1(730 * sy)} C ${round1(480 * sx)} ${round1(610 * sy)}, ${round1(920 * sx)} ${round1(780 * sy)}, ${round1(1420 * sx)} ${round1(670 * sy)} C ${round1(1660 * sx)} ${round1(620 * sy)}, ${round1(1810 * sx)} ${round1(665 * sy)}, ${w} ${round1(700 * sy)} L ${w} ${h} L 0 ${h} Z`, fill: "#090d16" },
+                    { type: "wave", y: round1(890 * sy), width: w, xStart: 0, amplitude: round1(22 * sy), frequency: 5, stroke: "#38bdf8", strokeWidth: round2(4 * sMin) }
+                ]
+            };
+        }
+
+        function buildDescriptiveJsonSpec(w = artboardWidth, h = artboardHeight) {
+            return {
+                subject: "Minimalist Geometric Origami Fox Emblem",
+                style: "Symmetric Low-Poly & Cubic Bézier Vector",
+                composition: {
+                    viewBox: `0 0 ${w} ${h}`,
+                    artboard: `${w}x${h}`,
+                    symmetry: `Vertical bilateral symmetry around x=${Math.round(w / 2)}`,
+                    framing: "Centered emblem on deep midnight widescreen artboard"
+                },
+                palette: {
+                    background: "#0b1120",
+                    primary: "#f97316",
+                    secondary: "#fb923c",
+                    highlight: "#fef3c7",
+                    shadow: "#9a3412"
+                },
+                layers: [
+                    "Full-bleed dark slate backdrop with subtle cyan geometric concentric ring",
+                    "Symmetric triangular ears with inner light-amber facets",
+                    "Faceted polygon cheeks and tapering snout with dark nose tip",
+                    "Sweeping S-curve Cubic Bézier fox tail wrapping lower-right"
+                ]
+            };
+        }
+
+        // Deterministic Offline JSON-to-SVG Math Compiler
+        function compileJsonSceneToSvg(schema) {
+            const canvas = schema.canvas || {};
+            const w = Number(canvas.width) || artboardWidth;
+            const h = Number(canvas.height) || artboardHeight;
+            const bg = canvas.bg || (schema.palette && schema.palette.background) || '#0b1120';
+
+            // If user loaded a Descriptive Spec JSON without explicit `elements` or `layers`, synthesize geometric fox emblem
+            if (!Array.isArray(schema.elements) && !Array.isArray(schema.layers)) {
+                return buildProceduralFallbackSvg(schema.subject || 'Geometric Origami Fox Emblem', 'geometric', 'sunset-warm', w, h);
+            }
+
+            let defsXml = '';
+            if (Array.isArray(schema.defs) && schema.defs.length > 0) {
+                const defsItems = schema.defs.map(d => {
+                    const stops = (d.stops || []).map(s =>
+                        `      <stop offset="${s.offset}" stop-color="${s.color}"${s.opacity !== undefined ? ` stop-opacity="${s.opacity}"` : ''}/>`
+                    ).join('\n');
+                    if (d.type === 'radialGradient') {
+                        return `    <radialGradient id="${d.id}" cx="${d.cx || '50%'}" cy="${d.cy || '50%'}" r="${d.r || '50%'}">\n${stops}\n    </radialGradient>`;
+                    }
+                    return `    <linearGradient id="${d.id}" x1="${d.x1 || '0%'}" y1="${d.y1 || '0%'}" x2="${d.x2 || '0%'}" y2="${d.y2 || '100%'}">\n${stops}\n    </linearGradient>`;
+                }).join('\n');
+                defsXml = `\n  <defs>\n${defsItems}\n  </defs>`;
+            }
+
+            const escAttr = (val) => String(val ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+            const renderEl = (el, indent = '  ') => {
+                const nameAttr = el.name ? ` data-name="${escAttr(el.name)}"` : '';
+                const op = el.opacity !== undefined ? ` opacity="${el.opacity}"` : '';
+                const fop = el.fillOpacity !== undefined ? ` fill-opacity="${el.fillOpacity}"` : '';
+                const cap = el.strokeLinecap ? ` stroke-linecap="${el.strokeLinecap}"` : '';
+                const join = el.strokeLinejoin ? ` stroke-linejoin="${el.strokeLinejoin}"` : '';
+                const dash = el.strokeDasharray ? ` stroke-dasharray="${el.strokeDasharray}"` : '';
+                const dashOff = el.strokeDashoffset !== undefined ? ` stroke-dashoffset="${el.strokeDashoffset}"` : '';
+                if (el.type === 'circle') {
+                    const cxVal = el.cx ?? el.x ?? 0;
+                    const cyVal = el.cy ?? el.y ?? 0;
+                    const rVal = el.r ?? 10;
+                    return `${indent}<circle${nameAttr} cx="${cxVal}" cy="${cyVal}" r="${rVal}" fill="${el.fill || '#38bdf8'}"${fop}${el.stroke ? ` stroke="${el.stroke}" stroke-width="${el.strokeWidth || 2}"` : ''}${dash}${dashOff}${op}/>`;
+                } else if (el.type === 'ellipse') {
+                    const cxVal = el.cx ?? el.x ?? 0;
+                    const cyVal = el.cy ?? el.y ?? 0;
+                    return `${indent}<ellipse${nameAttr} cx="${cxVal}" cy="${cyVal}" rx="${el.rx ?? 10}" ry="${el.ry ?? 10}" fill="${el.fill || '#38bdf8'}"${fop}${op}/>`;
+                } else if (el.type === 'rect') {
+                    return `${indent}<rect${nameAttr} x="${el.x || 0}" y="${el.y || 0}" width="${el.width}" height="${el.height}"${el.rx ? ` rx="${el.rx}"` : ''} fill="${el.fill || '#6366f1'}"${fop}${el.stroke ? ` stroke="${el.stroke}" stroke-width="${el.strokeWidth || 1}"` : ''}${op}/>`;
+                } else if (el.type === 'polygon') {
+                    return `${indent}<polygon${nameAttr} points="${el.points}" fill="${el.fill || '#4f46e5'}"${fop}${el.stroke ? ` stroke="${el.stroke}" stroke-width="${el.strokeWidth || 1}"` : ''}${op}/>`;
+                } else if (el.type === 'line') {
+                    return `${indent}<line${nameAttr} x1="${el.x1}" y1="${el.y1}" x2="${el.x2}" y2="${el.y2}" stroke="${el.stroke || '#38bdf8'}" stroke-width="${el.strokeWidth || 2}"${dash}${dashOff}${cap}${op}/>`;
+                } else if (el.type === 'path' || el.type === 'bezier') {
+                    return `${indent}<path${nameAttr} d="${el.d}" fill="${el.fill || 'none'}"${fop}${el.stroke ? ` stroke="${el.stroke}" stroke-width="${el.strokeWidth || 2}"` : ''}${dash}${dashOff}${cap}${join}${op}/>`;
+                } else if (el.type === 'text') {
+                    const escaped = String(el.text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                    const ff = el.fontFamily || 'Inter, system-ui, sans-serif';
+                    const fs = el.fontSize || 14;
+                    const fw = el.fontWeight || '500';
+                    const anchor = el.textAnchor ? ` text-anchor="${el.textAnchor}"` : '';
+                    return `${indent}<text${nameAttr} x="${el.x || 0}" y="${el.y || 0}" fill="${el.fill || '#0f172a'}" font-family="${ff}" font-size="${fs}" font-weight="${fw}"${anchor}${op}>${escaped}</text>`;
+                } else if (el.type === 'star') {
+                    const pts = Number(el.points) || 5;
+                    const outerR = Number(el.outerR) || 40;
+                    const innerR = Number(el.innerR) || 18;
+                    const coords = [];
+                    for (let i = 0; i < pts * 2; i++) {
+                        const r = i % 2 === 0 ? outerR : innerR;
+                        const ang = (i * Math.PI) / pts - Math.PI / 2;
+                        coords.push(`${round1(el.cx + r * Math.cos(ang))},${round1(el.cy + r * Math.sin(ang))}`);
+                    }
+                    return `${indent}<polygon${nameAttr} points="${coords.join(' ')}" fill="${el.fill || '#fde047'}"${op}/>`;
+                } else if (el.type === 'wave') {
+                    const x0 = Number(el.xStart) || 0;
+                    const span = Number(el.width) || w;
+                    const y0 = Number(el.y) || h * 0.8;
+                    const amp = Number(el.amplitude) || 20;
+                    const freq = Number(el.frequency) || 4;
+                    const segW = span / (freq * 2);
+                    let d = `M ${x0} ${y0}`;
+                    for (let i = 0; i < freq * 2; i++) {
+                        const sx1 = round1(x0 + i * segW);
+                        const sx2 = round1(x0 + (i + 1) * segW);
+                        const cxMid = round1((sx1 + sx2) / 2);
+                        const cyPeak = round1(y0 + (i % 2 === 0 ? -amp : amp));
+                        d += ` Q ${cxMid} ${cyPeak} ${sx2} ${y0}`;
+                    }
+                    return `${indent}<path${nameAttr} d="${d}" fill="none" stroke="${el.stroke || '#38bdf8'}" stroke-width="${el.strokeWidth || 3}" stroke-linecap="round"${op}/>`;
+                }
+                return '';
+            };
+
+            const bodyItems = [`  <rect data-name="Canvas Background" x="0" y="0" width="${w}" height="${h}" fill="${bg}"/>`];
+
+            if (Array.isArray(schema.layers)) {
+                schema.layers.forEach((layer, idx) => {
+                    const lid = escAttr(layer.id || `layer-${idx + 1}`);
+                    const lname = escAttr(layer.name || `Layer ${idx + 1}`);
+                    const children = (layer.elements || []).map(el => renderEl(el, '    ')).filter(Boolean);
+                    bodyItems.push(`  <g id="${lid}" data-name="${lname}">\n${children.join('\n')}\n  </g>`);
+                });
+            } else {
+                schema.elements.forEach(el => {
+                    const rendered = renderEl(el, '  ');
+                    if (rendered) bodyItems.push(rendered);
+                });
+            }
+
+            return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${defsXml}\n${bodyItems.join('\n')}\n</svg>`;
+        }
+
+        // High-Craft Offline Procedural Pure-Math SVG Generator (used when API is offline or instant fallback needed)
+        function buildProceduralFallbackSvg(promptText, style, palette, w = artboardWidth, h = artboardHeight) {
+            const lower = (promptText || '').toLowerCase();
+            const cx = round1(w / 2);
+            const cy = round1(h / 2);
+            const s = Math.min(w, h) / 400;
+
+            const palettes = {
+                'sunset-warm': { bg1: '#0b1120', bg2: '#1e1b4b', p1: '#f97316', p2: '#fb923c', hi: '#fef3c7', sh: '#9a3412', acc: '#38bdf8' },
+                'cyber-cyan': { bg1: '#050814', bg2: '#0f172a', p1: '#06b6d4', p2: '#38bdf8', hi: '#cffafe', sh: '#1e3a8a', acc: '#f43f5e' },
+                'vibrant-neon': { bg1: '#090d16', bg2: '#2e1065', p1: '#ec4899', p2: '#8b5cf6', hi: '#fde047', sh: '#4c1d95', acc: '#22d3ee' },
+                'emerald-tech': { bg1: '#06110e', bg2: '#0f2922', p1: '#10b981', p2: '#34d399', hi: '#d1fae5', sh: '#065f46', acc: '#38bdf8' },
+                'monochrome': { bg1: '#09090b', bg2: '#18181b', p1: '#a1a1aa', p2: '#d4d4d8', hi: '#ffffff', sh: '#3f3f46', acc: '#71717a' }
+            };
+            const pal = palettes[palette] || palettes['sunset-warm'];
+
+            if (lower.includes('rocket') || lower.includes('space')) {
+                return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">
+  <defs>
+    <radialGradient id="spaceBg" cx="50%" cy="50%" r="70%">
+      <stop offset="0%" stop-color="${pal.bg2}"/>
+      <stop offset="100%" stop-color="${pal.bg1}"/>
+    </radialGradient>
+    <linearGradient id="hullGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="${pal.hi}"/>
+      <stop offset="50%" stop-color="${pal.p2}"/>
+      <stop offset="100%" stop-color="${pal.p1}"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="${w}" height="${h}" fill="url(#spaceBg)"/>
+  <circle cx="${cx}" cy="${cy}" r="${round1(155 * s)}" fill="none" stroke="${pal.acc}" stroke-width="${round2(1.5 * s)}" opacity="0.25"/>
+  <circle cx="${cx}" cy="${cy}" r="${round1(115 * s)}" fill="none" stroke="${pal.p1}" stroke-width="${round2(1.5 * s)}" opacity="0.3"/>
+  <path d="M ${cx} ${round1(cy - 125 * s)} C ${round1(cx + 48 * s)} ${round1(cy - 55 * s)}, ${round1(cx + 46 * s)} ${round1(cy + 30 * s)}, ${round1(cx + 32 * s)} ${round1(cy + 75 * s)} L ${round1(cx - 32 * s)} ${round1(cy + 75 * s)} C ${round1(cx - 46 * s)} ${round1(cy + 30 * s)}, ${round1(cx - 48 * s)} ${round1(cy - 55 * s)}, ${cx} ${round1(cy - 125 * s)} Z" fill="url(#hullGrad)"/>
+  <polygon points="${round1(cx - 34 * s)},${round1(cy + 20 * s)} ${round1(cx - 72 * s)},${round1(cy + 85 * s)} ${round1(cx - 28 * s)},${round1(cy + 72 * s)}" fill="${pal.sh}"/>
+  <polygon points="${round1(cx + 34 * s)},${round1(cy + 20 * s)} ${round1(cx + 72 * s)},${round1(cy + 85 * s)} ${round1(cx + 28 * s)},${round1(cy + 72 * s)}" fill="${pal.sh}"/>
+  <circle cx="${cx}" cy="${round1(cy - 22 * s)}" r="${round1(22 * s)}" fill="${pal.bg1}" stroke="${pal.acc}" stroke-width="${round2(4 * s)}"/>
+  <path d="M ${round1(cx - 20 * s)} ${round1(cy + 78 * s)} Q ${cx} ${round1(cy + 158 * s)} ${round1(cx + 20 * s)} ${round1(cy + 78 * s)} Z" fill="${pal.hi}"/>
+</svg>`;
+            }
+
+            if (lower.includes('eye') || lower.includes('cyber')) {
+                return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">
+  <rect x="0" y="0" width="${w}" height="${h}" fill="${pal.bg1}"/>
+  <circle cx="${cx}" cy="${cy}" r="${round1(150 * s)}" fill="none" stroke="${pal.p1}" stroke-width="${round2(1.5 * s)}" opacity="0.25"/>
+  <path d="M ${round1(cx - 145 * s)} ${cy} C ${round1(cx - 75 * s)} ${round1(cy - 88 * s)}, ${round1(cx + 75 * s)} ${round1(cy - 88 * s)}, ${round1(cx + 145 * s)} ${cy} C ${round1(cx + 75 * s)} ${round1(cy + 88 * s)}, ${round1(cx - 75 * s)} ${round1(cy + 88 * s)}, ${round1(cx - 145 * s)} ${cy} Z" fill="${pal.bg2}" stroke="${pal.acc}" stroke-width="${round2(4 * s)}"/>
+  <circle cx="${cx}" cy="${cy}" r="${round1(54 * s)}" fill="${pal.p1}" opacity="0.28"/>
+  <circle cx="${cx}" cy="${cy}" r="${round1(40 * s)}" fill="none" stroke="${pal.p2}" stroke-width="${round2(4 * s)}"/>
+  <circle cx="${cx}" cy="${cy}" r="${round1(18 * s)}" fill="${pal.hi}"/>
+  <circle cx="${round1(cx + 14 * s)}" cy="${round1(cy - 14 * s)}" r="${round1(6 * s)}" fill="#ffffff"/>
+</svg>`;
+            }
+
+            if (lower.includes('mountain') || lower.includes('sunset') || lower.includes('landscape')) {
+                return buildSceneJsonTemplate(w, h) && compileJsonSceneToSvg(buildSceneJsonTemplate(w, h));
+            }
+
+            // Default: Symmetric Geometric Origami Fox Emblem scaled cleanly to artboard
+            return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">
+  <defs>
+    <radialGradient id="foxHalo" cx="50%" cy="50%" r="55%">
+      <stop offset="0%" stop-color="${pal.bg2}"/>
+      <stop offset="100%" stop-color="${pal.bg1}"/>
+    </radialGradient>
+    <linearGradient id="foxMain" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="${pal.p2}"/>
+      <stop offset="100%" stop-color="${pal.p1}"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="${w}" height="${h}" fill="url(#foxHalo)"/>
+  <circle cx="${cx}" cy="${cy}" r="${round1(152 * s)}" fill="none" stroke="${pal.acc}" stroke-width="${round2(2 * s)}" opacity="0.28"/>
+  <circle cx="${cx}" cy="${cy}" r="${round1(134 * s)}" fill="none" stroke="${pal.p1}" stroke-width="${round2(1.5 * s)}" opacity="0.35"/>
+  <!-- Left & Right Ears -->
+  <polygon points="${round1(cx - 88 * s)},${round1(cy - 122 * s)} ${round1(cx - 104 * s)},${round1(cy - 22 * s)} ${round1(cx - 32 * s)},${round1(cy - 54 * s)}" fill="${pal.sh}"/>
+  <polygon points="${round1(cx + 88 * s)},${round1(cy - 122 * s)} ${round1(cx + 104 * s)},${round1(cy - 22 * s)} ${round1(cx + 32 * s)},${round1(cy - 54 * s)}" fill="${pal.sh}"/>
+  <polygon points="${round1(cx - 82 * s)},${round1(cy - 104 * s)} ${round1(cx - 90 * s)},${round1(cy - 36 * s)} ${round1(cx - 44 * s)},${round1(cy - 56 * s)}" fill="${pal.hi}"/>
+  <polygon points="${round1(cx + 82 * s)},${round1(cy - 104 * s)} ${round1(cx + 90 * s)},${round1(cy - 36 * s)} ${round1(cx + 44 * s)},${round1(cy - 56 * s)}" fill="${pal.hi}"/>
+  <!-- Forehead & Crown -->
+  <polygon points="${round1(cx - 32 * s)},${round1(cy - 54 * s)} ${cx},${round1(cy - 68 * s)} ${round1(cx + 32 * s)},${round1(cy - 54 * s)} ${cx},${round1(cy + 28 * s)}" fill="url(#foxMain)"/>
+  <!-- Cheeks -->
+  <polygon points="${round1(cx - 104 * s)},${round1(cy - 22 * s)} ${round1(cx - 32 * s)},${round1(cy - 54 * s)} ${cx},${round1(cy + 28 * s)} ${round1(cx - 72 * s)},${round1(cy + 42 * s)}" fill="${pal.p1}"/>
+  <polygon points="${round1(cx + 104 * s)},${round1(cy - 22 * s)} ${round1(cx + 32 * s)},${round1(cy - 54 * s)} ${cx},${round1(cy + 28 * s)} ${round1(cx + 72 * s)},${round1(cy + 42 * s)}" fill="${pal.p2}"/>
+  <!-- Lower Muzzle Facets -->
+  <polygon points="${round1(cx - 72 * s)},${round1(cy + 42 * s)} ${cx},${round1(cy + 28 * s)} ${cx},${round1(cy + 105 * s)}" fill="${pal.hi}"/>
+  <polygon points="${round1(cx + 72 * s)},${round1(cy + 42 * s)} ${cx},${round1(cy + 28 * s)} ${cx},${round1(cy + 105 * s)}" fill="#fde68a"/>
+  <!-- Eyes & Nose -->
+  <polygon points="${round1(cx - 56 * s)},${round1(cy - 4 * s)} ${round1(cx - 28 * s)},${round1(cy + 8 * s)} ${round1(cx - 48 * s)},${round1(cy + 14 * s)}" fill="${pal.bg1}"/>
+  <polygon points="${round1(cx + 56 * s)},${round1(cy - 4 * s)} ${round1(cx + 28 * s)},${round1(cy + 8 * s)} ${round1(cx + 48 * s)},${round1(cy + 14 * s)}" fill="${pal.bg1}"/>
+  <polygon points="${round1(cx - 16 * s)},${round1(cy + 84 * s)} ${round1(cx + 16 * s)},${round1(cy + 84 * s)} ${cx},${round1(cy + 108 * s)}" fill="${pal.bg1}"/>
+</svg>`;
+        }
+
+        function sanitizeAiSvgResponse(rawText) {
+            if (!rawText) return null;
+            let cleaned = rawText.replace(/```(?:xml|svg|html)?/gi, '').replace(/```/g, '').trim();
+            const startIdx = cleaned.indexOf('<svg');
+            const endIdx = cleaned.lastIndexOf('</svg>');
+            if (startIdx === -1 || endIdx === -1) return null;
+            cleaned = cleaned.slice(startIdx, endIdx + 6);
+            if (/<image|<foreignObject|<script/i.test(cleaned)) return null;
+            return cleaned;
+        }
+
+        const GEMINI_KEY_STORAGE = 'svgstudio_gemini_api_key';
+
+        function getGeminiApiKey() {
+            const input = document.getElementById('geminiApiKeyInput');
+            const val = input ? input.value.trim() : '';
+            if (val) return val;
+            try {
+                return localStorage.getItem(GEMINI_KEY_STORAGE) || '';
+            } catch (_) {
+                return '';
+            }
+        }
+
+        function updateApiKeyStatusBadge() {
+            const badge = document.getElementById('apiKeyStatusBadge');
+            if (!badge) return;
+            const key = getGeminiApiKey();
+            if (key) {
+                badge.textContent = 'Key saved ✓';
+                badge.className = 'font-mono text-[10px] text-emerald-300';
+            } else {
+                badge.textContent = 'No key';
+                badge.className = 'font-mono text-[10px] text-amber-300';
+            }
+        }
+
+        async function callGeminiSvgSynthesizer(systemInstruction, userPrompt) {
+            const apiKey = getGeminiApiKey();
+            if (!apiKey) throw new Error('Missing Gemini API key');
+            const modelsToTry = ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
+            const payload = {
+                contents: [{ parts: [{ text: userPrompt }] }],
+                systemInstruction: { parts: [{ text: systemInstruction }] },
+                generationConfig: {
+                    temperature: 0.25,
+                    maxOutputTokens: 32768
+                }
+            };
+
+            let lastErr = null;
+            for (const modelName of modelsToTry) {
+                const controller = new AbortController();
+                const timer = setTimeout(() => controller.abort(), 65000);
+                try {
+                    const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
+                    const res = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        signal: controller.signal,
+                        body: JSON.stringify(payload)
+                    });
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    const data = await res.json();
+                    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+                    const svg = sanitizeAiSvgResponse(text);
+                    if (svg) return svg;
+                    throw new Error('Invalid SVG response');
+                } catch (err) {
+                    lastErr = err;
+                } finally {
+                    clearTimeout(timer);
+                }
+            }
+            throw lastErr || new Error('SVG synthesis failed');
+        }
+
+        async function extractImageWithGeminiVision() {
+            if (!sourceImage) {
+                showToast('Please upload an image first!');
+                return;
+            }
+            const apiKey = getGeminiApiKey();
+            if (!apiKey) {
+                showToast('Paste your Gemini API key first, then click Extract!');
+                document.getElementById('geminiApiKeyInput')?.focus();
+                return;
+            }
+
+            const btn = document.getElementById('aiExtractBtn');
+            const spinner = document.getElementById('aiExtractSpinner');
+            if (btn) btn.disabled = true;
+            if (spinner) spinner.classList.remove('hidden');
+            showToast('Analyzing image with Gemini Vision → extracting crisp JSON...');
+
+            try {
+                // Resize to max 1280px for crisp Vision analysis of dense dashboards
+                const maxDim = 1280;
+                const scale = Math.min(maxDim / sourceImage.naturalWidth, maxDim / sourceImage.naturalHeight, 1);
+                const cw = Math.max(64, Math.round(sourceImage.naturalWidth * scale));
+                const ch = Math.max(64, Math.round(sourceImage.naturalHeight * scale));
+                workCanvas.width = cw;
+                workCanvas.height = ch;
+                workCtx.clearRect(0, 0, cw, ch);
+                workCtx.drawImage(sourceImage, 0, 0, cw, ch);
+                const dataUrl = workCanvas.toDataURL('image/jpeg', 0.92);
+                const base64Data = dataUrl.split(',')[1];
+
+                const sysPrompt = [
+                    'You are an expert UI & Geometric Vector Architect.',
+                    `Analyze the uploaded image and reconstruct EVERY visible element into an organized, layer-grouped JSON scene for a ${artboardWidth}x${artboardHeight} canvas.`,
+                    'Return ONLY a single valid JSON object with this exact organized schema:',
+                    '{ "meta": { "source": string, "engine": "gemini-vision" }, "prompt": string, "canvas": { "width": number, "height": number, "bg": hex }, "defs": [...], "layers": [ { "id": "layer-kebab-case", "name": "Descriptive Layer Name", "elements": [...] } ] }.',
+                    'CRITICAL COMPLETENESS & ACCURACY RULES:',
+                    '0. Include a top-level "prompt" string (2-4 clear sentences) describing the image subject, layout structure, color palette (with hex codes), typography, and visual/chart components so it can be reused directly as a Text-to-SVG prompt.',
+                    '1. NEVER output a sparse 10-20 element skeleton! Reconstruct ALL visible components (aim for 70-150 elements for a full dashboard) using integer coordinates to keep JSON compact.',
+                    '2. Group elements into logical back-to-front semantic "layers": e.g. "Background & Frame", "Sidebar Navigation", "Top Header & Controls", "KPI Metric Cards", "Trend & Performance Charts", "Donut & Bar Charts", "Recent Orders Table", "Right Side Lists".',
+                    '3. Every layer MUST have a kebab-case "id" and clear "name". Every element MUST have a descriptive "name".',
+                    '4. For UI dashboards: include ALL sidebar items, ALL KPI cards (every card rect, label, big number, delta badge, mini sparkline), the full smooth Cubic Bézier area/line curves in charts (with opacity 0.25-0.45 fill + crisp stroke), ALL donut segments ("fill": "none") and bar chart bars, and ALL table/list rows with status pills.',
+                    '5. Keep all coordinates strictly within 0..width and 0..height.',
+                    'Supported element types in each layer\'s "elements":',
+                    '- { "name": string, "type": "rect", "x": n, "y": n, "width": n, "height": n, "rx": n, "fill": hex_or_url, "stroke": hex, "strokeWidth": n, "opacity": n }',
+                    '- { "name": string, "type": "circle", "cx": n, "cy": n, "r": n, "fill": hex_or_none, "stroke": hex, "strokeWidth": n, "strokeDasharray": "a b", "strokeDashoffset": n }',
+                    '- { "name": string, "type": "ellipse", "cx": n, "cy": n, "rx": n, "ry": n, "fill": hex }',
+                    '- { "name": string, "type": "line", "x1": n, "y1": n, "x2": n, "y2": n, "stroke": hex, "strokeWidth": n }',
+                    '- { "name": string, "type": "polygon", "points": "x1,y1 x2,y2 ...", "fill": hex, "stroke": hex, "strokeWidth": n }',
+                    '- { "name": string, "type": "bezier", "d": "M ... C ... Z", "fill": hex_or_none, "stroke": hex, "strokeWidth": n, "opacity": n }',
+                    '- { "name": string, "type": "text", "x": n, "y": n, "text": "...", "fontSize": n, "fontWeight": "400|500|600|700", "fill": hex, "textAnchor": "start|middle|end" }',
+                    'Never output markdown or explanations.'
+                ].join(' ');
+
+                const extraPrompt = (document.getElementById('imagePromptInput')?.value || '').trim();
+                const userPrompt = [
+                    `Reconstruct "${currentFileName}" (${sourceImage.naturalWidth}x${sourceImage.naturalHeight}) into a COMPLETE ${artboardWidth}x${artboardHeight} Structured JSON scene. Do NOT skip any cards, sidebar links, charts, bars, donut rings, or table rows.`,
+                    extraPrompt ? `Additional user instructions: ${extraPrompt}` : ''
+                ].filter(Boolean).join('\n');
+
+                const modelsToTry = ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
+                let parsed = null;
+                let usedModel = '';
+                let bestFallback = null;
+                let bestFallbackModel = '';
+                let lastErrText = '';
+                for (const modelName of modelsToTry) {
+                    const controller = new AbortController();
+                    const timer = setTimeout(() => controller.abort(), 95000);
+                    try {
+                        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
+                        const res = await fetch(apiUrl, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            signal: controller.signal,
+                            body: JSON.stringify({
+                                contents: [{
+                                    parts: [
+                                        { text: userPrompt },
+                                        { inline_data: { mime_type: 'image/jpeg', data: base64Data } }
+                                    ]
+                                }],
+                                systemInstruction: { parts: [{ text: sysPrompt }] },
+                                generationConfig: {
+                                    responseMimeType: 'application/json',
+                                    temperature: 0.15,
+                                    maxOutputTokens: 32768
+                                }
+                            })
+                        });
+                        if (!res.ok) {
+                            lastErrText = `${modelName} HTTP ${res.status}: ${(await res.text()).slice(0, 100)}`;
+                            continue;
+                        }
+                        const resData = await res.json();
+                        let rawText = resData?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+                        rawText = rawText.replace(/```(?:json)?/gi, '').replace(/```/g, '').trim();
+                        const candidate = JSON.parse(rawText);
+                        if (!candidate || (!Array.isArray(candidate.layers) && !Array.isArray(candidate.elements))) {
+                            lastErrText = `${modelName}: JSON missing layers/elements`;
+                            continue;
+                        }
+                        const count = countSceneElements(candidate);
+                        if (!bestFallback || count > countSceneElements(bestFallback)) {
+                            bestFallback = candidate;
+                            bestFallbackModel = modelName;
+                        }
+                        if (count >= 25) {
+                            parsed = candidate;
+                            usedModel = modelName;
+                            break;
+                        }
+                        lastErrText = `${modelName} returned only ${count} elements`;
+                    } catch (fetchErr) {
+                        lastErrText = fetchErr.name === 'AbortError' ? `${modelName} timed out` : `${modelName}: ${fetchErr.message}`;
+                    } finally {
+                        clearTimeout(timer);
+                    }
+                }
+
+                if (!parsed && bestFallback) {
+                    parsed = bestFallback;
+                    usedModel = bestFallbackModel;
+                }
+                if (!parsed) {
+                    throw new Error(lastErrText || 'Gemini Vision request failed');
+                }
+                const totalElements = countSceneElements(parsed);
+                const layerCount = Array.isArray(parsed.layers) ? parsed.layers.length : 1;
+                parsed.meta = {
+                    ...(parsed.meta || {}),
+                    source: currentFileName,
+                    engine: 'gemini-vision',
+                    model: usedModel,
+                    layerCount,
+                    elementCount: totalElements
+                };
+                updateImageJsonOutput(parsed);
+                if (typeof parsed.prompt === 'string' && parsed.prompt.trim()) {
+                    const promptEl = document.getElementById('imagePromptInput');
+                    if (promptEl) promptEl.value = parsed.prompt.trim();
+                }
+                showToast(`Extracted ${layerCount} layers (${totalElements} elements) via ${usedModel}!`);
+            } catch (err) {
+                console.error(err);
+                showToast(`Gemini Vision error: ${err.message}`);
+            } finally {
+                if (btn) btn.disabled = false;
+                if (spinner) spinner.classList.add('hidden');
+            }
+        }
+
+        async function applyImagePromptToJson() {
+            const promptText = (document.getElementById('imagePromptInput')?.value || '').trim();
+            if (!promptText) {
+                showToast('Please enter a prompt first!');
+                document.getElementById('imagePromptInput')?.focus();
+                return;
+            }
+            const apiKey = getGeminiApiKey();
+            if (!apiKey) {
+                showToast('Paste your Gemini API key in the header first!');
+                document.getElementById('geminiApiKeyInput')?.focus();
+                return;
+            }
+
+            if (!latestImageJson && sourceImage) {
+                await extractImageWithGeminiVision();
+                return;
+            }
+
+            const btn = document.getElementById('applyImagePromptBtn');
+            const spinner = document.getElementById('imagePromptSpinner');
+            if (btn) btn.disabled = true;
+            if (spinner) spinner.classList.remove('hidden');
+            showToast(latestImageJson ? 'Updating JSON with your prompt...' : 'Generating Structured JSON from prompt...');
+
+            try {
+                const sysPrompt = [
+                    'You are an expert UI & Geometric Vector Architect.',
+                    `Return ONLY a single valid JSON object for a ${artboardWidth}x${artboardHeight} canvas using this organized schema:`,
+                    '{ "meta": { "source": string, "engine": "gemini-vision" }, "canvas": { "width": number, "height": number, "bg": hex }, "defs": [...], "layers": [ { "id": "layer-kebab-case", "name": "Descriptive Layer Name", "elements": [...] } ] }.',
+                    'Preserve all existing layers/elements unless the user prompt asks to change, add, or remove them. Every layer must have "id" and "name"; every element must have "name".',
+                    'Never output markdown or explanations.'
+                ].join(' ');
+
+                const userPrompt = latestImageJson
+                    ? `Current JSON:\n${JSON.stringify(latestImageJson)}\n\nApply this instruction to the JSON cleanly:\n${promptText}`
+                    : `Create a complete, organized ${artboardWidth}x${artboardHeight} Structured JSON scene for:\n${promptText}`;
+
+                const modelsToTry = ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
+                let data = null;
+                let lastErrText = '';
+                for (const modelName of modelsToTry) {
+                    const controller = new AbortController();
+                    const timer = setTimeout(() => controller.abort(), 35000);
+                    try {
+                        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
+                        const res = await fetch(apiUrl, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            signal: controller.signal,
+                            body: JSON.stringify({
+                                contents: [{ parts: [{ text: userPrompt }] }],
+                                systemInstruction: { parts: [{ text: sysPrompt }] },
+                                generationConfig: {
+                                    responseMimeType: 'application/json',
+                                    temperature: 0.2,
+                                    maxOutputTokens: 32768
+                                }
+                            })
+                        });
+                        if (res.ok) {
+                            data = await res.json();
+                            break;
+                        }
+                        lastErrText = `HTTP ${res.status}: ${(await res.text()).slice(0, 120)}`;
+                    } catch (fetchErr) {
+                        lastErrText = fetchErr.name === 'AbortError' ? `${modelName} timed out` : fetchErr.message;
+                    } finally {
+                        clearTimeout(timer);
+                    }
+                }
+
+                if (!data) throw new Error(lastErrText || 'Gemini request failed');
+                let rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+                rawText = rawText.replace(/```(?:json)?/gi, '').replace(/```/g, '').trim();
+                const parsed = JSON.parse(rawText);
+                if (!parsed || (!Array.isArray(parsed.layers) && !Array.isArray(parsed.elements))) {
+                    throw new Error('JSON missing layers or elements array');
+                }
+                const totalElements = countSceneElements(parsed);
+                const layerCount = Array.isArray(parsed.layers) ? parsed.layers.length : 1;
+                parsed.meta = {
+                    ...(parsed.meta || {}),
+                    source: currentFileName || 'prompt-scene',
+                    engine: 'gemini-vision',
+                    layerCount,
+                    elementCount: totalElements
+                };
+                updateImageJsonOutput(parsed);
+                showToast(`Updated JSON (${layerCount} layers · ${totalElements} elements)!`);
+            } catch (err) {
+                console.error(err);
+                showToast(`Prompt error: ${err.message}`);
+            } finally {
+                if (btn) btn.disabled = false;
+                if (spinner) spinner.classList.add('hidden');
+            }
+        }
+
+        // =========================================================================
+        // 3. MODE 2: IMAGE UPLOAD TO STRUCTURED MATH JSON
+        // =========================================================================
+        function loadImageFromSource(srcUrl, fileName = 'uploaded-vector') {
+            const img = new Image();
+            img.onload = () => {
+                sourceImage = img;
+                currentFileName = fileName.replace(/\.[^/.]+$/, '') || 'pure-math-vector';
+                document.getElementById('uploadedImgMeta').textContent = `${fileName} (${img.naturalWidth} × ${img.naturalHeight} px)`;
+                const thumbBox = document.getElementById('sourceThumbBox');
+                const thumbImg = document.getElementById('sourceThumbImg');
+                if (thumbBox && thumbImg) {
+                    thumbImg.src = srcUrl;
+                    thumbBox.classList.remove('hidden');
+                }
+                const stageImg = document.getElementById('stageOriginalImg');
+                if (stageImg) stageImg.src = srcUrl;
+
+                if (fileName !== 'sample-sunset-art' && getGeminiApiKey()) {
+                    extractImageWithGeminiVision();
+                } else {
+                    runActiveEngine();
+                    if (fileName !== 'sample-sunset-art') {
+                        showToast('Loaded image! Paste Gemini API key & click Extract for crisp AI JSON.');
+                    } else {
+                        showToast(`Loaded "${fileName}" — extracted to Math JSON!`);
+                    }
+                }
+            };
+            img.src = srcUrl;
+        }
+
+        function loadSampleRasterArt() {
+            const c = document.createElement('canvas');
+            c.width = 320;
+            c.height = 320;
+            const ctx = c.getContext('2d');
+            const grad = ctx.createLinearGradient(0, 0, 0, 320);
+            grad.addColorStop(0, '#1e1b4b');
+            grad.addColorStop(0.6, '#db2777');
+            grad.addColorStop(1, '#f59e0b');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 320, 320);
+
+            ctx.fillStyle = '#fef08a';
+            ctx.beginPath();
+            ctx.arc(160, 130, 56, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#312e81';
+            ctx.beginPath();
+            ctx.moveTo(0, 230);
+            ctx.lineTo(105, 115);
+            ctx.lineTo(220, 230);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.fillStyle = '#0f172a';
+            ctx.beginPath();
+            ctx.moveTo(110, 230);
+            ctx.lineTo(225, 100);
+            ctx.lineTo(320, 230);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.fillStyle = '#090d16';
+            ctx.fillRect(0, 225, 320, 95);
+            loadImageFromSource(c.toDataURL('image/png'), 'sample-sunset-art');
+        }
+
+        function getSampledImageData(maxDim = 140) {
+            if (!sourceImage) return null;
+            const ratio = Math.min(maxDim / sourceImage.naturalWidth, maxDim / sourceImage.naturalHeight, 1);
+            const w = Math.max(16, Math.round(sourceImage.naturalWidth * ratio));
+            const h = Math.max(16, Math.round(sourceImage.naturalHeight * ratio));
+            workCanvas.width = w;
+            workCanvas.height = h;
+            workCtx.clearRect(0, 0, w, h);
+            workCtx.drawImage(sourceImage, 0, 0, w, h);
+            return { w, h, data: workCtx.getImageData(0, 0, w, h).data };
+        }
+
+        // Engine A: Color Quantization + Contour Extraction + Smooth Cubic Bézier Fitting
+        function rdpSimplify(points, epsilon) {
+            if (points.length < 3) return points;
+            let maxDist = 0, index = 0;
+            const first = points[0], last = points[points.length - 1];
+            const dx = last.x - first.x, dy = last.y - first.y;
+            const lenSq = dx * dx + dy * dy;
+
+            for (let i = 1; i < points.length - 1; i++) {
+                let d;
+                if (lenSq === 0) {
+                    d = Math.hypot(points[i].x - first.x, points[i].y - first.y);
+                } else {
+                    const t = Math.max(0, Math.min(1, ((points[i].x - first.x) * dx + (points[i].y - first.y) * dy) / lenSq));
+                    d = Math.hypot(points[i].x - (first.x + t * dx), points[i].y - (first.y + t * dy));
+                }
+                if (d > maxDist) {
+                    maxDist = d;
+                    index = i;
+                }
+            }
+            if (maxDist > epsilon) {
+                const left = rdpSimplify(points.slice(0, index + 1), epsilon);
+                const right = rdpSimplify(points.slice(index), epsilon);
+                return left.slice(0, -1).concat(right);
+            }
+            return [first, last];
+        }
+
+        function pointsToCubicBezierPath(pts) {
+            if (!pts || pts.length < 3) return '';
+            const n = pts.length;
+            let d = `M ${round1(pts[0].x)} ${round1(pts[0].y)}`;
+            for (let i = 0; i < n; i++) {
+                const p0 = pts[(i - 1 + n) % n];
+                const p1 = pts[i];
+                const p2 = pts[(i + 1) % n];
+                const p3 = pts[(i + 2) % n];
+                const c1x = round1(p1.x + (p2.x - p0.x) / 6);
+                const c1y = round1(p1.y + (p2.y - p0.y) / 6);
+                const c2x = round1(p2.x - (p3.x - p1.x) / 6);
+                const c2y = round1(p2.y - (p3.y - p1.y) / 6);
+                d += ` C ${c1x} ${c1y}, ${c2x} ${c2y}, ${round1(p2.x)} ${round1(p2.y)}`;
+            }
+            return d + ' Z';
+        }
+
+        function runCubicBezierEngine() {
+            const sampled = getSampledImageData(240);
+            if (!sampled) return;
+            const { w, h, data } = sampled;
+            const fit = getArtboardFitRect(w, h, artboardWidth, artboardHeight);
+            const scaleX = fit.drawW / w;
+            const scaleY = fit.drawH / h;
+
+            const elements = [];
+            const ERROR_THRESHOLD = 16;
+            const MIN_SIZE = 3;
+            const MAX_DEPTH = 8;
+
+            function analyzeRegion(rx, ry, rw, rh) {
+                let rSum = 0, gSum = 0, bSum = 0, count = 0;
+                for (let y = ry; y < ry + rh; y++) {
+                    for (let x = rx; x < rx + rw; x++) {
+                        const idx = (y * w + x) * 4;
+                        rSum += data[idx];
+                        gSum += data[idx + 1];
+                        bSum += data[idx + 2];
+                        count++;
+                    }
+                }
+                if (count === 0) return { r: 0, g: 0, b: 0, error: 0 };
+                const mr = rSum / count;
+                const mg = gSum / count;
+                const mb = bSum / count;
+
+                let errSum = 0;
+                for (let y = ry; y < ry + rh; y++) {
+                    for (let x = rx; x < rx + rw; x++) {
+                        const idx = (y * w + x) * 4;
+                        errSum += Math.abs(data[idx] - mr) + Math.abs(data[idx + 1] - mg) + Math.abs(data[idx + 2] - mb);
+                    }
+                }
+                return {
+                    r: Math.round(mr),
+                    g: Math.round(mg),
+                    b: Math.round(mb),
+                    error: errSum / (count * 3)
+                };
+            }
+
+            function decompose(rx, ry, rw, rh, depth) {
+                if (rw <= 0 || rh <= 0) return;
+                const stats = analyzeRegion(rx, ry, rw, rh);
+                const canSplitW = rw >= MIN_SIZE * 2;
+                const canSplitH = rh >= MIN_SIZE * 2;
+
+                if (depth < MAX_DEPTH && stats.error > ERROR_THRESHOLD && (canSplitW || canSplitH)) {
+                    if (canSplitW && canSplitH) {
+                        const hw = Math.floor(rw / 2);
+                        const hh = Math.floor(rh / 2);
+                        decompose(rx, ry, hw, hh, depth + 1);
+                        decompose(rx + hw, ry, rw - hw, hh, depth + 1);
+                        decompose(rx, ry + hh, hw, rh - hh, depth + 1);
+                        decompose(rx + hw, ry + hh, rw - hw, rh - hh, depth + 1);
+                    } else if (canSplitW) {
+                        const hw = Math.floor(rw / 2);
+                        decompose(rx, ry, hw, rh, depth + 1);
+                        decompose(rx + hw, ry, rw - hw, rh, depth + 1);
+                    } else {
+                        const hh = Math.floor(rh / 2);
+                        decompose(rx, ry, rw, hh, depth + 1);
+                        decompose(rx, ry + hh, rw, rh - hh, depth + 1);
+                    }
+                    return;
+                }
+
+                const hex = `#${[stats.r, stats.g, stats.b].map(v => v.toString(16).padStart(2, '0')).join('')}`;
+                elements.push({
+                    type: 'rect',
+                    x: round1(fit.offsetX + rx * scaleX),
+                    y: round1(fit.offsetY + ry * scaleY),
+                    width: round1(rw * scaleX + 0.5),
+                    height: round1(rh * scaleY + 0.5),
+                    fill: hex
+                });
+            }
+
+            decompose(0, 0, w, h, 0);
+
+            const bgHex = elements.length > 0 ? elements[0].fill : '#090d16';
+            const sceneJson = {
+                meta: {
+                    source: currentFileName,
+                    engine: 'adaptive-quadtree',
+                    artboard: `${artboardWidth}x${artboardHeight}`,
+                    elements: elements.length
+                },
+                canvas: {
+                    width: artboardWidth,
+                    height: artboardHeight,
+                    bg: bgHex
+                },
+                elements
+            };
+            updateImageJsonOutput(sceneJson);
+        }
+
+        // Engine B: Geometric Primitives Monte-Carlo Approximator
+        function stopPrimitivesEngine() {
+            isPrimRunning = false;
+            if (primAnimFrame) cancelAnimationFrame(primAnimFrame);
+        }
+
+        function startPrimitivesEngine() {
+            stopPrimitivesEngine();
+            const sampled = getSampledImageData(96);
+            if (!sampled) return;
+            const { w, h, data } = sampled;
+            const shapeType = document.getElementById('primShapeType').value;
+            const targetShapes = parseInt(document.getElementById('primCount').value, 10);
+            const alpha = parseFloat(document.getElementById('primOpacity').value);
+
+            // Average background color
+            let rSum = 0, gSum = 0, bSum = 0, count = 0;
+            for (let i = 0; i < data.length; i += 16) {
+                rSum += data[i]; gSum += data[i + 1]; bSum += data[i + 2]; count++;
+            }
+            const bgHex = `#${[Math.round(rSum / count), Math.round(gSum / count), Math.round(bSum / count)].map(v => v.toString(16).padStart(2, '0')).join('')}`;
+
+            const simCanvas = document.createElement('canvas');
+            simCanvas.width = w;
+            simCanvas.height = h;
+            const simCtx = simCanvas.getContext('2d');
+            simCtx.fillStyle = bgHex;
+            simCtx.fillRect(0, 0, w, h);
+
+            const jsonElements = [];
+            let placed = 0;
+            isPrimRunning = true;
+
+            const fit = getArtboardFitRect(w, h, artboardWidth, artboardHeight);
+            const scaleX = fit.drawW / w;
+            const scaleY = fit.drawH / h;
+
+            function stepBatch() {
+                if (!isPrimRunning) return;
+                const batch = Math.min(6, targetShapes - placed);
+                for (let b = 0; b < batch; b++) {
+                    const cx = Math.floor(Math.random() * w);
+                    const cy = Math.floor(Math.random() * h);
+                    const pIdx = (cy * w + cx) * 4;
+                    const hex = `#${[data[pIdx], data[pIdx + 1], data[pIdx + 2]].map(v => v.toString(16).padStart(2, '0')).join('')}`;
+                    const sizeScale = Math.max(0.06, 0.34 * (1 - placed / (targetShapes * 1.1)));
+                    const rad = Math.max(2, Math.round(Math.min(w, h) * sizeScale));
+                    const kind = shapeType === 'mixed'
+                        ? ['triangles', 'circles', 'rects'][placed % 3]
+                        : shapeType;
+
+                    simCtx.globalAlpha = alpha;
+                    simCtx.fillStyle = hex;
+
+                    if (kind === 'circles') {
+                        simCtx.beginPath();
+                        simCtx.arc(cx, cy, rad, 0, Math.PI * 2);
+                        simCtx.fill();
+                        jsonElements.push({
+                            type: 'circle',
+                            cx: round1(fit.offsetX + cx * scaleX),
+                            cy: round1(fit.offsetY + cy * scaleY),
+                            r: round1(rad * scaleX),
+                            fill: hex,
+                            fillOpacity: alpha
+                        });
+                    } else if (kind === 'rects') {
+                        const x0 = Math.max(0, cx - rad);
+                        const y0 = Math.max(0, cy - rad);
+                        const rw = Math.min(w - x0, rad * 2);
+                        const rh = Math.min(h - y0, rad * 2);
+                        simCtx.fillRect(x0, y0, rw, rh);
+                        jsonElements.push({
+                            type: 'rect',
+                            x: round1(fit.offsetX + x0 * scaleX),
+                            y: round1(fit.offsetY + y0 * scaleY),
+                            width: round1(rw * scaleX),
+                            height: round1(rh * scaleY),
+                            fill: hex,
+                            fillOpacity: alpha
+                        });
+                    } else {
+                        const pts = [0, 1, 2].map(k => {
+                            const a = (k * 2 * Math.PI) / 3 + Math.random() * 1.5;
+                            return {
+                                x: Math.max(0, Math.min(w, cx + Math.cos(a) * rad * 1.3)),
+                                y: Math.max(0, Math.min(h, cy + Math.sin(a) * rad * 1.3))
+                            };
+                        });
+                        simCtx.beginPath();
+                        simCtx.moveTo(pts[0].x, pts[0].y);
+                        simCtx.lineTo(pts[1].x, pts[1].y);
+                        simCtx.lineTo(pts[2].x, pts[2].y);
+                        simCtx.closePath();
+                        simCtx.fill();
+                        const ptsStr = pts.map(p => `${round1(fit.offsetX + p.x * scaleX)},${round1(fit.offsetY + p.y * scaleY)}`).join(' ');
+                        jsonElements.push({
+                            type: 'polygon',
+                            points: ptsStr,
+                            fill: hex,
+                            fillOpacity: alpha
+                        });
+                    }
+                    placed++;
+                }
+
+                const pct = Math.min(100, Math.round((placed / targetShapes) * 100));
+                document.getElementById('primProgressBar').style.width = `${pct}%`;
+                document.getElementById('primProgressPct').textContent = `${pct}%`;
+                document.getElementById('primStatusLabel').textContent = `Extracted ${placed} / ${targetShapes} primitives to JSON`;
+
+                updateImageJsonOutput({
+                    meta: {
+                        source: currentFileName,
+                        engine: `primitives-${shapeType}`,
+                        artboard: `${artboardWidth}x${artboardHeight}`,
+                        count: jsonElements.length
+                    },
+                    canvas: {
+                        width: artboardWidth,
+                        height: artboardHeight,
+                        bg: bgHex
+                    },
+                    elements: jsonElements
+                });
+
+                if (placed < targetShapes) {
+                    primAnimFrame = requestAnimationFrame(stepBatch);
+                } else {
+                    isPrimRunning = false;
+                }
+            }
+
+            stepBatch();
+        }
+
+        // Engine C: Parametric Math Grid (Halftone Matrix & Harmonic Bézier Waves)
+        function runParametricGridEngine() {
+            const density = parseInt(document.getElementById('gridDensity').value, 10);
+            const gamma = parseFloat(document.getElementById('gridContrast').value);
+            const patternType = document.getElementById('gridPatternType').value;
+            const useColor = document.getElementById('gridUseColor').checked;
+
+            const sampled = getSampledImageData(density);
+            if (!sampled) return;
+            const { w, h, data } = sampled;
+            const fit = getArtboardFitRect(w, h, artboardWidth, artboardHeight);
+            const cellW = fit.drawW / w;
+            const cellH = fit.drawH / h;
+            const jsonElements = [];
+
+            if (patternType === 'halftone') {
+                const maxR = Math.min(cellW, cellH) * 0.48;
+                for (let y = 0; y < h; y++) {
+                    for (let x = 0; x < w; x++) {
+                        const idx = (y * w + x) * 4;
+                        if (data[idx + 3] < 40) continue;
+                        const r = data[idx], g = data[idx + 1], b = data[idx + 2];
+                        const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+                        const weight = Math.pow(useColor ? (0.25 + 0.75 * lum) : (1 - lum * 0.85), gamma);
+                        const radius = round2(maxR * weight);
+                        if (radius < 0.45) continue;
+
+                        const cx = round1(fit.offsetX + (x + 0.5) * cellW);
+                        const cy = round1(fit.offsetY + (y + 0.5) * cellH);
+                        const fill = useColor
+                            ? `#${[r, g, b].map(v => v.toString(16).padStart(2, '0')).join('')}`
+                            : '#38bdf8';
+                        jsonElements.push({ type: 'circle', cx, cy, r: radius, fill });
+                    }
+                }
+            } else {
+                for (let y = 0; y < h; y++) {
+                    const baseY = fit.offsetY + (y + 0.5) * cellH;
+                    let d = `M ${round1(fit.offsetX)} ${round1(baseY)}`;
+                    let rowR = 0, rowG = 0, rowB = 0;
+
+                    for (let x = 0; x < w; x++) {
+                        const idx = (y * w + x) * 4;
+                        const r = data[idx], g = data[idx + 1], b = data[idx + 2];
+                        rowR += r; rowG += g; rowB += b;
+                        const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+                        const amp = Math.pow(1 - lum, gamma) * cellH * 0.46;
+
+                        const x0 = fit.offsetX + x * cellW;
+                        const xMid = x0 + cellW * 0.5;
+                        const x1 = x0 + cellW;
+
+                        d += ` C ${round1(x0 + cellW * 0.25)} ${round1(baseY - amp)}, ${round1(xMid - cellW * 0.25)} ${round1(baseY - amp)}, ${round1(xMid)} ${round1(baseY)}`;
+                        d += ` C ${round1(xMid + cellW * 0.25)} ${round1(baseY + amp)}, ${round1(x1 - cellW * 0.25)} ${round1(baseY + amp)}, ${round1(x1)} ${round1(baseY)}`;
+                    }
+
+                    const strokeColor = useColor
+                        ? `#${[Math.round(rowR / w), Math.round(rowG / w), Math.round(rowB / w)].map(v => v.toString(16).padStart(2, '0')).join('')}`
+                        : '#22d3ee';
+                    const sw = round2(Math.max(1.2, cellH * 0.16));
+                    jsonElements.push({
+                        type: 'bezier',
+                        d,
+                        fill: 'none',
+                        stroke: strokeColor,
+                        strokeWidth: sw,
+                        strokeLinecap: 'round'
+                    });
+                }
+            }
+
+            updateImageJsonOutput({
+                meta: {
+                    source: currentFileName,
+                    engine: `grid-${patternType}`,
+                    artboard: `${artboardWidth}x${artboardHeight}`,
+                    resolution: `${w}x${h}`,
+                    count: jsonElements.length
+                },
+                canvas: {
+                    width: artboardWidth,
+                    height: artboardHeight,
+                    bg: '#090d16'
+                },
+                elements: jsonElements
+            });
+        }
+
+        function runActiveEngine() {
+            stopPrimitivesEngine();
+            if (!sourceImage) return;
+            if (activeEngine === 'bezier') runCubicBezierEngine();
+            else if (activeEngine === 'primitives') startPrimitivesEngine();
+            else if (activeEngine === 'grid') runParametricGridEngine();
+        }
+
+        // =========================================================================
+        // 4. MODE 3: PARAMETRIC ANALYTIC MATH PRESETS
+        // =========================================================================
+        const PRESET_CONFIGS = {
+            sunset: {
+                name: 'sunset-landscape-bezier',
+                eq: 'y(x) = y₀ + C₁(t) + C₂(t) | Concentric Circles + LinearGradients',
+                p1: { label: 'Mountain Peaks & Rings', min: 2, max: 12, val: 6 },
+                p2: { label: 'Hill Curve Amplitude', min: 15, max: 90, val: 45 },
+                p3: { label: 'Atmospheric Hue Shift', min: 0, max: 360, val: 0 }
+            },
+            fibonacci: {
+                name: 'golden-ratio-fibonacci-spiral',
+                eq: 'r(n) = c·√n, θ(n) = n·137.508° (Golden Angle Phyllotaxis)',
+                p1: { label: 'Phyllotaxis Nodes (N)', min: 24, max: 260, val: 130 },
+                p2: { label: 'Spiral Spread Scale', min: 20, max: 100, val: 68 },
+                p3: { label: 'Spectrum Base Hue', min: 0, max: 360, val: 210 }
+            },
+            lowpoly: {
+                name: 'low-poly-geometric-mesh',
+                eq: 'V(i,j) = (xᵢ + Δx·sin(φ), yⱼ + Δy·cos(φ)) → Delaunay Triangulation',
+                p1: { label: 'Mesh Grid Subdivisions', min: 4, max: 16, val: 8 },
+                p2: { label: 'Vertex Jitter Amplitude', min: 0, max: 100, val: 55 },
+                p3: { label: 'Gradient Base Hue', min: 0, max: 360, val: 245 }
+            },
+            interference: {
+                name: 'sine-cosine-wave-interference',
+                eq: 'y(x) = y₀ + A·sin(ωx + φ) + (A/2)·cos(2ωx - φ)',
+                p1: { label: 'Harmonic Wave Layers', min: 6, max: 36, val: 18 },
+                p2: { label: 'Wave Frequency & Amp', min: 15, max: 100, val: 55 },
+                p3: { label: 'Phase Angle (φ)', min: 0, max: 360, val: 45 }
+            },
+            mandala: {
+                name: 'sacred-geometry-mandala',
+                eq: 'P(k) = R·(cos(2πk/N), sin(2πk/N)) + Quadratic Bézier Petals (Q)',
+                p1: { label: 'Radial Symmetry Fold (N)', min: 6, max: 24, val: 12 },
+                p2: { label: 'Concentric Petal Rings', min: 20, max: 100, val: 60 },
+                p3: { label: 'Sacred Palette Hue', min: 0, max: 360, val: 185 }
+            }
+        };
+
+        function applyPresetSliderConfig(presetKey) {
+            const cfg = PRESET_CONFIGS[presetKey];
+            if (!cfg) return;
+            document.getElementById('presetEquationLabel').textContent = cfg.eq;
+
+            const s1 = document.getElementById('presetParam1');
+            const s2 = document.getElementById('presetParam2');
+            const s3 = document.getElementById('presetParam3');
+
+            document.getElementById('presetP1Label').textContent = cfg.p1.label;
+            s1.min = cfg.p1.min; s1.max = cfg.p1.max; s1.value = cfg.p1.val;
+            document.getElementById('presetP1Val').textContent = cfg.p1.val;
+
+            document.getElementById('presetP2Label').textContent = cfg.p2.label;
+            s2.min = cfg.p2.min; s2.max = cfg.p2.max; s2.value = cfg.p2.val;
+            document.getElementById('presetP2Val').textContent = cfg.p2.val;
+
+            document.getElementById('presetP3Label').textContent = cfg.p3.label;
+            s3.min = cfg.p3.min; s3.max = cfg.p3.max; s3.value = cfg.p3.val;
+            document.getElementById('presetP3Val').textContent = cfg.p3.val;
+        }
+
+        function generateMathPresetSvg() {
+            const presetKey = document.getElementById('mathPresetSelect').value;
+            const p1 = Number(document.getElementById('presetParam1').value);
+            const p2 = Number(document.getElementById('presetParam2').value);
+            const p3 = Number(document.getElementById('presetParam3').value);
+            const W = artboardWidth;
+            const H = artboardHeight;
+            const cx = round1(W / 2);
+            const cy = round1(H / 2);
+            const minDim = Math.min(W, H);
+            currentFileName = `${PRESET_CONFIGS[presetKey].name}-${W}x${H}`;
+
+            let svg = '';
+            if (presetKey === 'sunset') {
+                const h1 = (240 + p3) % 360;
+                const h2 = (340 + p3) % 360;
+                const h3 = (38 + p3) % 360;
+                const sunY = round1(H * 0.44);
+                const baseSunR = round1(minDim * 0.11);
+                const rings = Math.max(2, Math.min(6, Math.round(p1 / 2)));
+                let sunRings = '';
+                for (let i = rings; i >= 1; i--) {
+                    const r = round1(baseSunR + i * (minDim * 0.04));
+                    const op = round2(0.32 / i);
+                    sunRings += `\n  <circle cx="${cx}" cy="${sunY}" r="${r}" fill="hsl(${h3}, 95%, 65%)" opacity="${op}"/>`;
+                }
+                let peaks = '';
+                const peakCount = Math.max(2, p1);
+                const baseMountY = round1(H * 0.68);
+                for (let i = 0; i < peakCount; i++) {
+                    const x0 = round1((i / peakCount) * W);
+                    const x2 = round1(Math.min(W, ((i + 1.35) / peakCount) * W));
+                    const xMid = round1((x0 + x2) / 2);
+                    const yTop = round1(H * (0.34 + ((i * 37) % 55) / 360));
+                    peaks += `\n  <polygon points="${x0},${baseMountY} ${xMid},${yTop} ${x2},${baseMountY}" fill="hsl(${h1}, 65%, ${22 + (i % 3) * 7}%)"/>`;
+                }
+                const hillY = round1(H * 0.65 - (p2 - 45) * (H / 900));
+                const ampY = p2 * (H / 400);
+                svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
+  <defs>
+    <linearGradient id="presetSky" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="hsl(${h1}, 70%, 14%)"/>
+      <stop offset="55%" stop-color="hsl(${h2}, 82%, 44%)"/>
+      <stop offset="100%" stop-color="hsl(${h3}, 94%, 56%)"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="${W}" height="${H}" fill="url(#presetSky)"/>${sunRings}
+  <circle cx="${cx}" cy="${sunY}" r="${baseSunR}" fill="hsl(${h3}, 98%, 78%)"/>${peaks}
+  <path d="M 0 ${hillY} C ${round1(W * 0.27)} ${round1(hillY - ampY * 0.7)}, ${round1(W * 0.48)} ${round1(hillY + ampY * 0.5)}, ${round1(W * 0.7)} ${round1(hillY - ampY * 0.3)} C ${round1(W * 0.84)} ${round1(hillY - ampY * 0.5)}, ${round1(W * 0.92)} ${round1(hillY - ampY * 0.15)}, ${W} ${hillY} L ${W} ${H} L 0 ${H} Z" fill="hsl(${h1}, 60%, 11%)"/>
+  <path d="M ${round1(cx - W * 0.03)} ${round1(H * 0.69)} C ${round1(cx - W * 0.1)} ${round1(H * 0.76)}, ${round1(cx + W * 0.09)} ${round1(H * 0.82)}, ${round1(cx - W * 0.06)} ${round1(H * 0.9)} C ${round1(cx - W * 0.16)} ${round1(H * 0.95)}, ${round1(cx + W * 0.06)} ${round1(H * 0.98)}, ${round1(cx - W * 0.09)} ${H} L ${round1(cx + W * 0.12)} ${H} C ${round1(cx + W * 0.19)} ${round1(H * 0.94)}, ${round1(cx - W * 0.01)} ${round1(H * 0.91)}, ${round1(cx + W * 0.06)} ${round1(H * 0.85)} C ${round1(cx + W * 0.11)} ${round1(H * 0.79)}, ${round1(cx - W * 0.02)} ${round1(H * 0.74)}, ${round1(cx + W * 0.01)} ${round1(H * 0.69)} Z" fill="hsl(${h3}, 92%, 60%)" opacity="0.88"/>
+</svg>`;
+            } else if (presetKey === 'fibonacci') {
+                const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+                const maxR = minDim * 0.45;
+                const spread = (maxR / Math.sqrt(p1)) * (0.55 + (p2 / 100) * 0.55);
+                let dots = '';
+                let spiralPath = '';
+                for (let n = 1; n <= p1; n++) {
+                    const r = spread * Math.sqrt(n);
+                    const theta = n * goldenAngle;
+                    const x = round1(cx + r * Math.cos(theta));
+                    const y = round1(cy + r * Math.sin(theta));
+                    if (x < 16 || x > W - 16 || y < 16 || y > H - 16) continue;
+                    const dotR = round2((minDim / 400) * (2.2 + (n / p1) * 5.2));
+                    const hue = Math.round((p3 + (n / p1) * 140) % 360);
+                    dots += `\n  <circle cx="${x}" cy="${y}" r="${dotR}" fill="hsl(${hue}, 88%, 62%)"/>`;
+                    spiralPath += (n === 1 ? `M ${x} ${y}` : ` L ${x} ${y}`);
+                }
+                svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
+  <rect x="0" y="0" width="${W}" height="${H}" fill="#090d16"/>
+  <circle cx="${cx}" cy="${cy}" r="${round1(maxR)}" fill="none" stroke="#1e293b" stroke-width="${round2(minDim / 260)}"/>
+  <path d="${spiralPath}" fill="none" stroke="hsl(${p3}, 75%, 55%)" stroke-width="${round2(minDim / 420)}" opacity="0.32"/>${dots}
+</svg>`;
+            } else if (presetKey === 'lowpoly') {
+                const rows = Math.max(4, p1);
+                const cols = Math.max(4, Math.round(rows * (W / H)));
+                const jitter = (p2 / 100) * 0.42;
+                const cellW = W / cols;
+                const cellH = H / rows;
+                const grid = [];
+
+                for (let r = 0; r <= rows; r++) {
+                    const rowPts = [];
+                    for (let c = 0; c <= cols; c++) {
+                        let x = c * cellW;
+                        let y = r * cellH;
+                        if (c > 0 && c < cols) x += Math.sin(r * 2.1 + c * 1.7) * cellW * jitter;
+                        if (r > 0 && r < rows) y += Math.cos(r * 1.9 - c * 2.3) * cellH * jitter;
+                        rowPts.push({ x: round1(x), y: round1(y) });
+                    }
+                    grid.push(rowPts);
+                }
+
+                let polys = '';
+                for (let r = 0; r < rows; r++) {
+                    for (let c = 0; c < cols; c++) {
+                        const p00 = grid[r][c];
+                        const p10 = grid[r][c + 1];
+                        const p01 = grid[r + 1][c];
+                        const p11 = grid[r + 1][c + 1];
+                        const t = (r + c) / (rows + cols);
+                        const hue1 = Math.round((p3 + t * 95) % 360);
+                        const hue2 = Math.round((p3 + t * 95 + 14) % 360);
+                        const light1 = Math.round(28 + t * 34);
+                        const light2 = Math.round(22 + t * 34);
+                        polys += `\n  <polygon points="${p00.x},${p00.y} ${p10.x},${p10.y} ${p11.x},${p11.y}" fill="hsl(${hue1}, 78%, ${light1}%)" stroke="hsl(${hue1}, 78%, ${light1}%)" stroke-width="0.8"/>`;
+                        polys += `\n  <polygon points="${p00.x},${p00.y} ${p11.x},${p11.y} ${p01.x},${p01.y}" fill="hsl(${hue2}, 78%, ${light2}%)" stroke="hsl(${hue2}, 78%, ${light2}%)" stroke-width="0.8"/>`;
+                    }
+                }
+                svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
+  <rect x="0" y="0" width="${W}" height="${H}" fill="#090d16"/>${polys}
+</svg>`;
+            } else if (presetKey === 'interference') {
+                const lines = Math.max(6, p1);
+                const amp = (H / 400) * (12 + (p2 / 100) * 42);
+                const freq = ((2 * Math.PI) / W) * (1.8 + (p2 / 100) * 3.2);
+                const phaseRad = (p3 * Math.PI) / 180;
+                const padX = round1(W * 0.04);
+                const padY = round1(H * 0.1);
+                const spanW = W - padX * 2;
+                const spanH = H - padY * 2;
+                let wavePaths = '';
+
+                for (let i = 0; i < lines; i++) {
+                    const baseY = padY + (i / (lines - 1)) * spanH;
+                    const rowPhase = phaseRad + i * 0.24;
+                    let d = '';
+                    const steps = 20;
+                    for (let s = 0; s <= steps; s++) {
+                        const x = round1(padX + (s / steps) * spanW);
+                        const y = round1(baseY + Math.sin(x * freq + rowPhase) * amp * 0.65 + Math.cos(x * freq * 1.8 - rowPhase) * amp * 0.35);
+                        if (s === 0) {
+                            d += `M ${x} ${y}`;
+                        } else {
+                            const prevX = round1(padX + ((s - 1) / steps) * spanW);
+                            const prevY = round1(baseY + Math.sin(prevX * freq + rowPhase) * amp * 0.65 + Math.cos(prevX * freq * 1.8 - rowPhase) * amp * 0.35);
+                            const cx1 = round1(prevX + (x - prevX) * 0.5);
+                            d += ` C ${cx1} ${prevY}, ${cx1} ${y}, ${x} ${y}`;
+                        }
+                    }
+                    const hue = Math.round((p3 + (i / lines) * 130) % 360);
+                    wavePaths += `\n  <path d="${d}" fill="none" stroke="hsl(${hue}, 88%, 62%)" stroke-width="${round2(Math.max(1.8, minDim / 220))}" stroke-linecap="round" opacity="0.88"/>`;
+                }
+                svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
+  <rect x="0" y="0" width="${W}" height="${H}" fill="#090d16"/>${wavePaths}
+</svg>`;
+            } else if (presetKey === 'mandala') {
+                const folds = Math.max(6, p1);
+                const rings = Math.max(2, Math.round(p2 / 18));
+                const maxR = minDim * 0.44;
+                let layers = '';
+
+                for (let rIdx = rings; rIdx >= 1; rIdx--) {
+                    const outerR = round1(maxR * 0.2 + (rIdx / rings) * (maxR * 0.8));
+                    const innerR = round1(outerR * 0.52);
+                    const hue = Math.round((p3 + rIdx * 32) % 360);
+                    let ringGroup = `\n  <g fill="hsl(${hue}, 82%, ${34 + rIdx * 6}%)" fill-opacity="0.32" stroke="hsl(${hue}, 92%, 68%)" stroke-width="${round2(Math.max(1.4, minDim / 280))}">`;
+                    for (let k = 0; k < folds; k++) {
+                        const a0 = (k * 2 * Math.PI) / folds;
+                        const aMid = ((k + 0.5) * 2 * Math.PI) / folds;
+                        const a1 = ((k + 1) * 2 * Math.PI) / folds;
+
+                        const x0 = round1(cx + innerR * Math.cos(a0));
+                        const y0 = round1(cy + innerR * Math.sin(a0));
+                        const xTip = round1(cx + outerR * Math.cos(aMid));
+                        const yTip = round1(cy + outerR * Math.sin(aMid));
+                        const x1 = round1(cx + innerR * Math.cos(a1));
+                        const y1 = round1(cy + innerR * Math.sin(a1));
+
+                        const c1x = round1(cx + outerR * 0.92 * Math.cos(a0 + 0.12));
+                        const c1y = round1(cy + outerR * 0.92 * Math.sin(a0 + 0.12));
+                        const c2x = round1(cx + outerR * 0.92 * Math.cos(a1 - 0.12));
+                        const c2y = round1(cy + outerR * 0.92 * Math.sin(a1 - 0.12));
+
+                        ringGroup += `\n    <path d="M ${x0} ${y0} Q ${c1x} ${c1y} ${xTip} ${yTip} Q ${c2x} ${c2y} ${x1} ${y1} Z"/>`;
+                    }
+                    ringGroup += '\n  </g>';
+                    layers += ringGroup;
+                }
+                svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
+  <rect x="0" y="0" width="${W}" height="${H}" fill="#090d16"/>
+  <circle cx="${cx}" cy="${cy}" r="${round1(maxR * 1.03)}" fill="none" stroke="hsl(${p3}, 75%, 55%)" stroke-width="${round2(minDim / 320)}" opacity="0.45"/>${layers}
+  <circle cx="${cx}" cy="${cy}" r="${round1(maxR * 0.11)}" fill="hsl(${p3}, 95%, 72%)"/>
+</svg>`;
+            }
+            updateSvgOutput(svg);
+        }
+
+        // =========================================================================
+        // 5. UI EVENT BINDINGS & NAVIGATION CONTROLLERS
+        // =========================================================================
+        function setMainMode(mode) {
+            activeMainMode = mode;
+            document.querySelectorAll('.main-mode-btn').forEach(btn => {
+                const isMatch = btn.dataset.mainMode === mode;
+                btn.className = isMatch
+                    ? 'main-mode-btn py-1.5 px-3 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 bg-indigo-500 text-white shadow-sm cursor-pointer'
+                    : 'main-mode-btn py-1.5 px-3 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 text-slate-400 hover:text-white hover:bg-white/[0.05] cursor-pointer';
+            });
+
+            document.getElementById('panelPromptMode').classList.toggle('hidden', mode !== 'prompt');
+            document.getElementById('panelPromptMode').classList.toggle('flex', mode === 'prompt');
+
+            document.getElementById('panelImageMode').classList.toggle('hidden', mode !== 'image');
+            document.getElementById('panelImageMode').classList.toggle('flex', mode === 'image');
+
+            const editorTitle = document.getElementById('codeEditorTitle');
+            const downloadBtn = document.getElementById('downloadSvgBtn');
+            const headerCopyBtn = document.getElementById('headerCopyBtn');
+            const headerDownloadLabel = document.getElementById('headerDownloadLabel');
+            const viewModeSwitcher = document.getElementById('viewModeSwitcher');
+            const imageStageLabel = document.getElementById('imageStageLabel');
+            if (mode === 'image') {
+                if (editorTitle) editorTitle.textContent = 'Extracted Math Scene JSON (Live Editable)';
+                if (downloadBtn) downloadBtn.textContent = 'Save .JSON';
+                if (headerCopyBtn) headerCopyBtn.textContent = 'Copy JSON';
+                if (headerDownloadLabel) headerDownloadLabel.textContent = 'Download .JSON';
+                if (viewModeSwitcher) {
+                    viewModeSwitcher.classList.add('hidden');
+                    viewModeSwitcher.classList.remove('flex');
+                }
+                if (imageStageLabel) {
+                    imageStageLabel.classList.remove('hidden');
+                    imageStageLabel.classList.add('flex');
+                    imageStageLabel.querySelector('span:last-child').textContent = 'Preview & Extracted JSON';
+                }
+                setViewMode('split');
+                if (latestImageJson) {
+                    updateImageJsonOutput(latestImageJson);
+                } else {
+                    svgCodeEditor.value = '';
+                    svgRenderTarget.innerHTML = `
+                        <div class="p-8 rounded-2xl border border-dashed border-slate-700 bg-slate-950/70 text-center flex flex-col items-center gap-2">
+                            <div class="text-sm font-bold text-slate-200">No Image Loaded Yet</div>
+                            <p class="text-xs text-slate-400">Upload, drag &amp; drop, or Ctrl+V an image on the left to extract JSON &amp; see its preview here.</p>
+                        </div>
+                    `;
+                    document.getElementById('statSize').textContent = '0 KB';
+                    document.getElementById('statElements').textContent = '0';
+                    document.getElementById('statNodes').textContent = '0';
+                }
+            } else {
+                if (editorTitle) editorTitle.textContent = 'Pure XML <svg> Source (Live Editable)';
+                if (downloadBtn) downloadBtn.textContent = 'Save .SVG';
+                if (headerCopyBtn) headerCopyBtn.textContent = 'Copy SVG';
+                if (headerDownloadLabel) headerDownloadLabel.textContent = 'Download .SVG';
+                if (viewModeSwitcher) {
+                    viewModeSwitcher.classList.remove('hidden');
+                    viewModeSwitcher.classList.add('flex');
+                }
+                if (imageStageLabel) {
+                    imageStageLabel.classList.add('hidden');
+                    imageStageLabel.classList.remove('flex');
+                }
+                setViewMode('svg');
+                const hasSvg = svgRenderTarget.querySelector('svg');
+                if (hasSvg && !latestImageJson) {
+                    svgCodeEditor.value = svgRenderTarget.innerHTML.trim();
+                } else {
+                    const parsed = validateJsonEditor();
+                    const scene = (parsed && parsed.canvas && (Array.isArray(parsed.elements) || Array.isArray(parsed.layers)))
+                        ? parsed
+                        : buildSceneJsonTemplate(artboardWidth, artboardHeight);
+                    updateSvgOutput(compileJsonSceneToSvg(scene));
+                }
+            }
+        }
+
+        function setPromptSubMode(sub) {
+            activePromptSub = sub;
+            document.querySelectorAll('.prompt-sub-btn').forEach(btn => {
+                const isMatch = btn.dataset.sub === sub;
+                btn.className = isMatch
+                    ? 'prompt-sub-btn py-2 px-3 rounded-lg text-xs font-semibold bg-slate-800 text-cyan-300 border border-slate-700 transition cursor-pointer'
+                    : 'prompt-sub-btn py-2 px-3 rounded-lg text-xs font-semibold text-slate-400 hover:text-slate-200 transition cursor-pointer';
+            });
+            document.getElementById('subTextPromptPanel').classList.toggle('hidden', sub !== 'text');
+            document.getElementById('subTextPromptPanel').classList.toggle('flex', sub === 'text');
+            document.getElementById('subJsonPromptPanel').classList.toggle('hidden', sub !== 'json');
+            document.getElementById('subJsonPromptPanel').classList.toggle('flex', sub === 'json');
+        }
+
+        function setViewMode(view) {
+            activeView = view;
+            document.querySelectorAll('.view-mode-btn').forEach(btn => {
+                const isMatch = btn.dataset.view === view;
+                btn.className = isMatch
+                    ? 'view-mode-btn px-2.5 py-1 rounded-md text-xs font-semibold bg-indigo-500 text-white transition cursor-pointer'
+                    : 'view-mode-btn px-2.5 py-1 rounded-md text-xs font-semibold text-slate-400 hover:text-white transition cursor-pointer';
+            });
+
+            const origBox = document.getElementById('originalCompareBox');
+            const codePane = document.getElementById('codeEditorPane');
+            const stageContainer = document.getElementById('stageContainer');
+
+            origBox.classList.toggle('hidden', view !== 'side');
+            origBox.classList.toggle('flex', view === 'side');
+
+            codePane.classList.toggle('hidden', view !== 'split');
+            codePane.classList.toggle('flex', view === 'split');
+
+            stageContainer.className = view === 'split'
+                ? 'flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-2 gap-3'
+                : 'flex-1 min-h-0 grid grid-cols-1 gap-3';
+        }
+
+        function validateJsonEditor() {
+            const editor = document.getElementById('jsonPromptEditor');
+            const badge = document.getElementById('jsonStatusBadge');
+            try {
+                const parsed = JSON.parse(editor.value);
+                badge.textContent = 'Valid JSON';
+                badge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+                return parsed;
+            } catch (err) {
+                badge.textContent = 'Invalid JSON';
+                badge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30';
+                return null;
+            }
+        }
+
+        function applyArtboardDimensions(newW, newH, notify = true) {
+            artboardWidth = Math.max(64, Math.min(16384, Math.round(Number(newW) || 1920)));
+            artboardHeight = Math.max(64, Math.min(16384, Math.round(Number(newH) || 1080)));
+            document.getElementById('artboardWidthInput').value = artboardWidth;
+            document.getElementById('artboardHeightInput').value = artboardHeight;
+
+            const key = `${artboardWidth}x${artboardHeight}`;
+            const selectEl = document.getElementById('artboardPresetSelect');
+            const hasOpt = Array.from(selectEl.options).some(o => o.value === key);
+            selectEl.value = hasOpt ? key : 'custom';
+
+            document.getElementById('promptFormulaBox').textContent =
+                `<svg viewBox="0 0 ${artboardWidth} ${artboardHeight}"> → Primitives + Cubic/Quadratic Bézier (M, C, Q, Z)`;
+
+            if (activeMainMode === 'image') {
+                runActiveEngine();
+            } else if (activeMainMode === 'prompt') {
+                const parsed = validateJsonEditor();
+                if (parsed && parsed.canvas && Array.isArray(parsed.elements)) {
+                    const updated = buildSceneJsonTemplate(artboardWidth, artboardHeight);
+                    document.getElementById('jsonPromptEditor').value = JSON.stringify(updated, null, 2);
+                    validateJsonEditor();
+                    updateSvgOutput(compileJsonSceneToSvg(updated));
+                } else {
+                    try {
+                        const parser = new DOMParser();
+                        const doc = parser.parseFromString(svgCodeEditor.value, 'image/svg+xml');
+                        const svgEl = doc.querySelector('svg');
+                        if (svgEl) {
+                            svgEl.setAttribute('width', String(artboardWidth));
+                            svgEl.setAttribute('height', String(artboardHeight));
+                            if (!svgEl.getAttribute('viewBox')) {
+                                svgEl.setAttribute('viewBox', `0 0 ${artboardWidth} ${artboardHeight}`);
+                            }
+                            updateSvgOutput(new XMLSerializer().serializeToString(svgEl));
+                        }
+                    } catch (_) {}
+                }
+            }
+
+            if (notify) {
+                showToast(`Artboard set to ${artboardWidth} × ${artboardHeight} px`);
+            }
+        }
+
+        // =========================================================================
+        // 6. BOOTSTRAP ALL LISTENERS ON DOMContentLoaded
+        // =========================================================================
+        window.addEventListener('DOMContentLoaded', () => {
+            // 1. Header Export & Artboard Controls
+            document.getElementById('headerCopyBtn').addEventListener('click', () => {
+                copyTextToClipboard(
+                    svgCodeEditor.value,
+                    activeMainMode === 'image' ? 'Math JSON copied to clipboard!' : 'SVG code copied to clipboard!'
+                );
+            });
+            document.getElementById('headerDownloadBtn').addEventListener('click', () => {
+                if (activeMainMode === 'image') {
+                    triggerJsonDownload();
+                } else {
+                    triggerSvgDownload();
+                }
+            });
+
+            const artboardSelect = document.getElementById('artboardPresetSelect');
+            const widthInput = document.getElementById('artboardWidthInput');
+            const heightInput = document.getElementById('artboardHeightInput');
+
+            artboardSelect.addEventListener('change', () => {
+                if (artboardSelect.value === 'custom') {
+                    widthInput.focus();
+                    return;
+                }
+                const [wStr, hStr] = artboardSelect.value.split('x');
+                applyArtboardDimensions(Number(wStr), Number(hStr), true);
+            });
+            widthInput.addEventListener('change', () => applyArtboardDimensions(widthInput.value, heightInput.value, true));
+            heightInput.addEventListener('change', () => applyArtboardDimensions(widthInput.value, heightInput.value, true));
+
+            // 2. Main Mode Switcher
+            document.querySelectorAll('.main-mode-btn').forEach(btn => {
+                btn.addEventListener('click', () => setMainMode(btn.dataset.mainMode));
+            });
+
+            // 3. Prompt Sub-Tabs & Quick Chips
+            document.querySelectorAll('.prompt-sub-btn').forEach(btn => {
+                btn.addEventListener('click', () => setPromptSubMode(btn.dataset.sub));
+            });
+
+            document.querySelectorAll('.prompt-chip-btn').forEach(chip => {
+                chip.addEventListener('click', () => {
+                    document.getElementById('textPromptInput').value = chip.dataset.prompt;
+                    document.getElementById('generateTextSvgBtn').click();
+                });
+            });
+
+            // Text Prompt Generate Button (AI with Automatic Offline Math Fallback)
+            document.getElementById('generateTextSvgBtn').addEventListener('click', async () => {
+                const promptText = document.getElementById('textPromptInput').value.trim();
+                if (!promptText) {
+                    showToast('Please enter a vector description first!');
+                    return;
+                }
+                const style = document.getElementById('promptStyleSelect').value;
+                const palette = document.getElementById('promptPaletteSelect').value;
+                const btn = document.getElementById('generateTextSvgBtn');
+                const spinner = document.getElementById('textGenSpinner');
+                const label = document.getElementById('textGenBtnLabel');
+
+                btn.disabled = true;
+                spinner.classList.remove('hidden');
+                label.textContent = 'Synthesizing Pure Math SVG...';
+
+                const sysPrompt = [
+                    'You are a world-class vector illustrator and UI/geometric SVG architect.',
+                    `Output ONLY valid, self-contained XML <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${artboardWidth} ${artboardHeight}" width="${artboardWidth}" height="${artboardHeight}"> code with NO markdown fences and NO explanations.`,
+                    'Craft rich, gallery-grade, highly detailed vector graphics (25–80+ crisp elements organized in named <g id="..."> layers) using <defs> linearGradient/radialGradient, <filter> soft glow/shadow if helpful, pure geometric primitives (<circle>, <rect>, <polygon>, <ellipse>, <line>), smooth Cubic/Quadratic Bézier curves (M, C, Q, Z), and crisp <text> for UI/labels when relevant. Never use <image> tags.'
+                ].join(' ');
+                const userPrompt = `Subject: ${promptText}\nArtboard: ${artboardWidth}x${artboardHeight}\nStyle: ${style}\nPalette: ${palette}`;
+
+                try {
+                    const aiSvg = await callGeminiSvgSynthesizer(sysPrompt, userPrompt);
+                    currentFileName = `ai-math-vector-${artboardWidth}x${artboardHeight}`;
+                    updateSvgOutput(aiSvg);
+                    showToast('Generated Pure Math SVG!');
+                } catch (_) {
+                    const fallbackSvg = buildProceduralFallbackSvg(promptText, style, palette, artboardWidth, artboardHeight);
+                    currentFileName = `math-vector-${artboardWidth}x${artboardHeight}`;
+                    updateSvgOutput(fallbackSvg);
+                    showToast('Generated Pure Math SVG via local geometric engine!');
+                } finally {
+                    btn.disabled = false;
+                    spinner.classList.add('hidden');
+                    label.textContent = 'Generate Pure Math SVG';
+                }
+            });
+
+            // 4. Structured JSON Controls
+            const jsonEditor = document.getElementById('jsonPromptEditor');
+            jsonEditor.addEventListener('input', validateJsonEditor);
+
+            document.getElementById('loadSceneJsonBtn').addEventListener('click', () => {
+                const tpl = buildSceneJsonTemplate(artboardWidth, artboardHeight);
+                jsonEditor.value = JSON.stringify(tpl, null, 2);
+                validateJsonEditor();
+                currentFileName = `json-scene-${artboardWidth}x${artboardHeight}`;
+                updateSvgOutput(compileJsonSceneToSvg(tpl));
+                showToast(`Loaded & compiled ${artboardWidth}×${artboardHeight} Scene JSON`);
+            });
+
+            document.getElementById('loadSpecJsonBtn').addEventListener('click', () => {
+                const spec = buildDescriptiveJsonSpec(artboardWidth, artboardHeight);
+                jsonEditor.value = JSON.stringify(spec, null, 2);
+                validateJsonEditor();
+                currentFileName = `json-spec-${artboardWidth}x${artboardHeight}`;
+                updateSvgOutput(compileJsonSceneToSvg(spec));
+                showToast(`Loaded & rendered ${artboardWidth}×${artboardHeight} Spec JSON`);
+            });
+
+            document.getElementById('formatJsonBtn').addEventListener('click', () => {
+                const parsed = validateJsonEditor();
+                if (!parsed) {
+                    showToast('Fix JSON syntax errors before formatting.');
+                    return;
+                }
+                jsonEditor.value = JSON.stringify(parsed, null, 2);
+                showToast('Formatted JSON cleanly');
+            });
+
+            document.getElementById('compileDirectJsonBtn').addEventListener('click', () => {
+                const parsed = validateJsonEditor();
+                if (!parsed) {
+                    showToast('Invalid JSON syntax — check commas and quotes.');
+                    return;
+                }
+                const svg = compileJsonSceneToSvg(parsed);
+                currentFileName = `json-compiled-${artboardWidth}x${artboardHeight}`;
+                updateSvgOutput(svg);
+                showToast('Compiled JSON directly into Pure Math SVG!');
+            });
+
+            document.getElementById('generateAiJsonSvgBtn').addEventListener('click', async () => {
+                const parsed = validateJsonEditor();
+                if (!parsed) {
+                    showToast('Invalid JSON syntax — fix before compiling.');
+                    return;
+                }
+                const btn = document.getElementById('generateAiJsonSvgBtn');
+                const spinner = document.getElementById('jsonAiSpinner');
+                btn.disabled = true;
+                spinner.classList.remove('hidden');
+
+                const sysPrompt = [
+                    'You are a mathematical SVG compiler that translates structured JSON design specifications into complete, production-grade XML <svg> code.',
+                    `Output ONLY raw <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${artboardWidth} ${artboardHeight}" width="${artboardWidth}" height="${artboardHeight}"> markup with NO markdown fences.`,
+                    'Faithfully render EVERY single layer in "layers" as a named <g id="..."> group and EVERY single element in "elements" (cards, sidebar items, buttons, badges, charts, sparklines, donut arcs, bar charts, table rows, status pills, and crisp <text> labels). Never omit or summarize elements.',
+                    'Use <defs> linearGradient/radialGradient/drop-shadow filters where appropriate, pure geometric primitives (<rect>, <circle>, <ellipse>, <line>, <polygon>), smooth Cubic/Quadratic Bezier curves (M, C, Q, Z), and crisp <text> with font-family="Inter, sans-serif". Never use <image> tags.'
+                ].join(' ');
+
+                try {
+                    const aiSvg = await callGeminiSvgSynthesizer(sysPrompt, JSON.stringify(parsed, null, 2));
+                    currentFileName = `ai-json-vector-${artboardWidth}x${artboardHeight}`;
+                    updateSvgOutput(aiSvg);
+                    showToast('AI synthesized Pure Math SVG from JSON!');
+                } catch (_) {
+                    const compiled = compileJsonSceneToSvg(parsed);
+                    currentFileName = `json-vector-${artboardWidth}x${artboardHeight}`;
+                    updateSvgOutput(compiled);
+                    showToast('Compiled JSON using deterministic math engine!');
+                } finally {
+                    btn.disabled = false;
+                    spinner.classList.add('hidden');
+                }
+            });
+
+            // 5. Image Upload & Reconstruction Engines
+            // 5. Image Upload & Gemini Vision JSON Extractor
+            const apiKeyInput = document.getElementById('geminiApiKeyInput');
+            if (apiKeyInput) {
+                try {
+                    const stored = localStorage.getItem(GEMINI_KEY_STORAGE);
+                    if (stored === null) {
+                        const initialKey = '';
+                        localStorage.setItem(GEMINI_KEY_STORAGE, initialKey);
+                        apiKeyInput.value = initialKey;
+                    } else {
+                        apiKeyInput.value = stored;
+                    }
+                } catch (_) {}
+                updateApiKeyStatusBadge();
+                const persistApiKey = (notify = false) => {
+                    const val = apiKeyInput.value.trim();
+                    try {
+                        localStorage.setItem(GEMINI_KEY_STORAGE, val);
+                    } catch (_) {}
+                    updateApiKeyStatusBadge();
+                    if (notify && val) showToast('API key saved in localStorage ✓');
+                };
+                apiKeyInput.addEventListener('input', () => persistApiKey(false));
+                apiKeyInput.addEventListener('change', () => persistApiKey(true));
+            }
+            document.getElementById('aiExtractBtn').addEventListener('click', extractImageWithGeminiVision);
+            document.getElementById('applyImagePromptBtn').addEventListener('click', applyImagePromptToJson);
+            document.getElementById('copyImagePromptBtn').addEventListener('click', () => {
+                const txt = (document.getElementById('imagePromptInput')?.value || '').trim();
+                if (!txt) {
+                    showToast('No prompt generated yet!');
+                    return;
+                }
+                copyTextToClipboard(txt, 'Prompt copied to clipboard!');
+            });
+            document.getElementById('sendPromptToSvgBtn').addEventListener('click', () => {
+                const txt = (document.getElementById('imagePromptInput')?.value || '').trim();
+                if (!txt) {
+                    showToast('No prompt to send yet!');
+                    return;
+                }
+                document.getElementById('textPromptInput').value = txt;
+                setMainMode('prompt');
+                setPromptSubMode('text');
+                showToast('Prompt sent to Text / JSON → SVG tab!');
+            });
+
+            const dropZone = document.getElementById('imageDropZone');
+            const fileInput = document.getElementById('imageFileInput');
+
+            dropZone.addEventListener('click', () => fileInput.click());
+            document.getElementById('browseImageBtn').addEventListener('click', () => fileInput.click());
+
+            fileInput.addEventListener('change', (e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = (ev) => loadImageFromSource(ev.target.result, file.name);
+                reader.readAsDataURL(file);
+            });
+
+            dropZone.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                dropZone.classList.add('border-cyan-400', 'bg-slate-900');
+            });
+            dropZone.addEventListener('dragleave', () => {
+                dropZone.classList.remove('border-cyan-400', 'bg-slate-900');
+            });
+            dropZone.addEventListener('drop', (e) => {
+                e.preventDefault();
+                dropZone.classList.remove('border-cyan-400', 'bg-slate-900');
+                const file = e.dataTransfer?.files?.[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = (ev) => loadImageFromSource(ev.target.result, file.name);
+                reader.readAsDataURL(file);
+            });
+
+            window.addEventListener('paste', (e) => {
+                const items = e.clipboardData?.items || [];
+                for (const item of items) {
+                    if (item.type.startsWith('image/')) {
+                        const blob = item.getAsFile();
+                        const reader = new FileReader();
+                        reader.onload = (ev) => {
+                            setMainMode('image');
+                            loadImageFromSource(ev.target.result, 'pasted-image');
+                        };
+                        reader.readAsDataURL(blob);
+                        break;
+                    }
+                }
+            });
+
+            // 6. Stage Toolbar & Live Code Editor Controls
+            document.querySelectorAll('.view-mode-btn').forEach(btn => {
+                btn.addEventListener('click', () => setViewMode(btn.dataset.view));
+            });
+
+            document.getElementById('toggleWireframeBtn').addEventListener('click', (e) => {
+                isWireframe = !isWireframe;
+                svgRenderTarget.classList.toggle('wireframe-active', isWireframe);
+                e.currentTarget.classList.toggle('border-cyan-400', isWireframe);
+                e.currentTarget.classList.toggle('text-cyan-300', isWireframe);
+                showToast(isWireframe ? 'Wireframe X-Ray enabled' : 'Wireframe X-Ray disabled');
+            });
+
+            document.getElementById('toggleBgBtn').addEventListener('click', () => {
+                isLightBackdrop = !isLightBackdrop;
+                const stage = document.getElementById('visualStagePane');
+                stage.classList.toggle('checker-light', isLightBackdrop);
+                stage.classList.toggle('checker-dark', !isLightBackdrop);
+            });
+
+            const updateZoom = (nextZoom) => {
+                currentZoom = Math.max(25, Math.min(400, nextZoom));
+                document.getElementById('zoomLabel').textContent = `${currentZoom}%`;
+                document.getElementById('svgZoomWrapper').style.transform = `scale(${currentZoom / 100})`;
+            };
+            document.getElementById('zoomInBtn').addEventListener('click', () => updateZoom(currentZoom + 25));
+            document.getElementById('zoomOutBtn').addEventListener('click', () => updateZoom(currentZoom - 25));
+            document.getElementById('zoomResetBtn').addEventListener('click', () => updateZoom(100));
+
+            svgCodeEditor.addEventListener('input', () => {
+                if (activeMainMode === 'image') {
+                    try {
+                        const parsed = JSON.parse(svgCodeEditor.value);
+                        updateImageJsonOutput(parsed, false);
+                    } catch (_) {}
+                } else {
+                    updateSvgOutput(svgCodeEditor.value, false);
+                }
+            });
+            document.getElementById('applyCodeBtn').addEventListener('click', () => {
+                if (activeMainMode === 'image') {
+                    try {
+                        const parsed = JSON.parse(svgCodeEditor.value);
+                        updateImageJsonOutput(parsed, false);
+                        showToast('Rendered edited Math JSON!');
+                    } catch (_) {
+                        showToast('Invalid JSON syntax — check commas and quotes.');
+                    }
+                } else {
+                    updateSvgOutput(svgCodeEditor.value, false);
+                    showToast('Rendered edited SVG code');
+                }
+            });
+            document.getElementById('copyCodeBtn').addEventListener('click', () => {
+                copyTextToClipboard(
+                    svgCodeEditor.value,
+                    activeMainMode === 'image' ? 'Math JSON copied to clipboard!' : 'SVG code copied to clipboard!'
+                );
+            });
+            document.getElementById('downloadSvgBtn').addEventListener('click', () => {
+                if (activeMainMode === 'image') {
+                    triggerJsonDownload();
+                } else {
+                    triggerSvgDownload();
+                }
+            });
+
+            document.getElementById('copyImageJsonBtn').addEventListener('click', () => {
+                const jsonText = getLatestImageJsonString();
+                if (!jsonText) {
+                    showToast('No JSON extracted yet!');
+                    return;
+                }
+                copyTextToClipboard(jsonText, 'Extracted Math JSON copied to clipboard!');
+            });
+            document.getElementById('downloadImageJsonBtn').addEventListener('click', triggerJsonDownload);
+
+            // 8. Initialize Clean Studio State (No Demo Image)
+            const initialTemplate = buildSceneJsonTemplate(artboardWidth, artboardHeight);
+            jsonEditor.value = JSON.stringify(initialTemplate, null, 2);
+            validateJsonEditor();
+
+            svgCodeEditor.value = '';
+            svgRenderTarget.innerHTML = `
+                <div class="p-8 rounded-2xl border border-dashed border-slate-700 bg-slate-950/70 text-center flex flex-col items-center gap-2">
+                    <div class="text-sm font-bold text-slate-200">No Image Loaded Yet</div>
+                    <p class="text-xs text-slate-400">Upload, drag &amp; drop, or Ctrl+V an image on the left to extract JSON &amp; see its preview here.</p>
+                </div>
+            `;
+
+            setMainMode('image');
+            setViewMode('split');
+        });
+    </script>
+</body>
+</html>

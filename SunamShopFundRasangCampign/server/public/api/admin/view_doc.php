@@ -9,7 +9,7 @@ require_method('GET');
 
 try {
     $pdo = get_db();
-    require_admin_session_record($pdo, true);
+    $admin = require_admin_session_record($pdo, false);
 
     $investorId = (int) ($_GET['investor_id'] ?? 0);
     $docType = trim((string) ($_GET['doc_type'] ?? ''));
@@ -18,6 +18,11 @@ try {
     $allowedDocs = ['nid_front', 'nid_back', 'investor_photo', 'slip', 'signature'];
     if ($investorId <= 0 || !in_array($docType, $allowedDocs, true)) {
         json_error('Invalid document request.', 400);
+    }
+
+    $isSuper = ($admin['role'] ?? '') === 'super_admin';
+    if (!$isSuper && $docType !== 'investor_photo') {
+        json_error('এই ডকুমেন্টটি শুধুমাত্র সুপার অ্যাডমিনের জন্য সংরক্ষিত।', 403);
     }
 
     $filename = '';
@@ -42,9 +47,13 @@ try {
         if ($docType === 'signature') {
             $baseDir = SIGNATURES_PATH;
         }
-        $stmt = $pdo->prepare("SELECT {$col} FROM investors WHERE id = :iid LIMIT 1");
+        $stmt = $pdo->prepare("SELECT {$col} AS doc_file, added_by_admin_id FROM investors WHERE id = :iid LIMIT 1");
         $stmt->execute([':iid' => $investorId]);
-        $filename = (string) ($stmt->fetchColumn() ?: '');
+        $row = $stmt->fetch();
+        if ($row && !$isSuper && (int) ($row['added_by_admin_id'] ?? 0) !== (int) $admin['id']) {
+            json_error('আপনি শুধুমাত্র আপনার নিজের যুক্ত করা লিডের ছবি দেখতে পারবেন।', 403);
+        }
+        $filename = (string) ($row['doc_file'] ?? '');
     }
 
     if ($filename === '') {

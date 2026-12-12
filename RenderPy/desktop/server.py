@@ -30,8 +30,27 @@ if PROJECT_ROOT not in sys.path:
 
 from bottle import Bottle, ServerAdapter, request, response, static_file
 from desktop.agent_assistant import run_agent_turn
-from desktop.ai_generator import AVAILABLE_MODELS, DEFAULT_MODELS, _get_api_key, generate_animation_script, validate_script_ast
-from desktop.auth_db import AuthConflictError, AuthDB, AuthValidationError, get_auth_db
+from desktop.ai_generator import (
+    AVAILABLE_MODELS,
+    DEFAULT_MODELS,
+    KNOWN_MODEL_FREE_RPD,
+    _get_api_key,
+    _get_api_keys,
+    _parse_api_keys,
+    generate_animation_script,
+    probe_api_key_limits,
+    set_api_key_usage_recorder,
+    strict_model_scope,
+    validate_script_ast,
+)
+from desktop.auth_db import (
+    MIN_USER_API_KEYS,
+    AuthConflictError,
+    AuthDB,
+    AuthValidationError,
+    get_auth_db,
+    mask_api_key,
+)
 from desktop.bridge import RenderPyBridge
 from desktop.icon_factory import ai_direct_icon, build_icon_animation_package, rig_svg_document
 from desktop.render_manager import UserRenderManager
@@ -42,6 +61,15 @@ app = Bottle()
 bridge = RenderPyBridge()
 auth_db: AuthDB = get_auth_db()
 render_manager: UserRenderManager = UserRenderManager(auth_db, bridge)
+set_api_key_usage_recorder(
+    lambda api_key, model_id, http_status, error_msg, known_rpd: auth_db.record_api_key_event(
+        api_key,
+        model_id,
+        http_status,
+        error_msg=error_msg,
+        known_daily_limit=known_rpd,
+    )
+)
 
 EXAMPLES_DIR = os.path.realpath(os.path.join(PROJECT_ROOT, "examples"))
 PREVIEW_VIDEO_DIR = os.path.join(tempfile.gettempdir(), "renderpy_video_previews")
@@ -465,19 +493,189 @@ def get_sample_scripts():
     return {"samples": samples}
 
 
+def _resolve_user_gemini_api_key(user_id: str, explicit_api_key: Any = None) -> Optional[str]:
+    """Resolve user-supplied or per-user stored Gemini API key pool (falling back to .env when empty)."""
+    if isinstance(explicit_api_key, str) and explicit_api_key.strip():
+        return explicit_api_key.strip()
+    user_keys = auth_db.get_raw_user_api_keys(user_id)
+    if user_keys:
+        return ",".join(user_keys)
+    return None
+
+
+def _build_ai_status_payload(user_id: str, focus_model: Optional[str] = None) -> Dict[str, Any]:
+    """Build non-secret Gemini configuration, per-key quota telemetry, and key pool status."""
+    key_records = auth_db.get_user_api_key_records(user_id)
+    env_keys = _get_api_keys()
+    clean_focus = str(focus_model or "").strip() or (DEFAULT_MODELS[0] if DEFAULT_MODELS else "gemini-4-hydrogen")
+
+    if key_records:
+        source = "custom"
+        active_count = len(key_records)
+        first_masked = mask_api_key(key_records[0]["api_key"])
+        custom_keys, pool_summary = auth_db.get_keys_usage_details(
+            key_records,
+            focus_model=clean_focus,
+            known_limits=KNOWN_MODEL_FREE_RPD,
+        )
+        env_usage = []
+    elif env_keys:
+        source = "server_env"
+        active_count = len(env_keys)
+        first_masked = mask_api_key(env_keys[0])
+        custom_keys = []
+        env_records = [
+            {"id": f"env_{idx + 1}", "label": f"Server Key {idx + 1}", "api_key": k, "created_at": ""}
+            for idx, k in enumerate(env_keys)
+        ]
+        env_usage, pool_summary = auth_db.get_keys_usage_details(
+            env_records,
+            focus_model=clean_focus,
+            known_limits=KNOWN_MODEL_FREE_RPD,
+        )
+    else:
+        source = "none"
+        active_count = 0
+        first_masked = ""
+        custom_keys = []
+        env_usage = []
+        _, pool_summary = auth_db.get_keys_usage_details(
+            [],
+            focus_model=clean_focus,
+            known_limits=KNOWN_MODEL_FREE_RPD,
+        )
+
+    masked_summary = (
+        f"{first_masked} (+{active_count - 1})"
+        if first_masked and active_count > 1
+        else first_masked
+    )
+    return {
+        "ready": active_count > 0,
+        "source": source,
+        "active_keys_count": active_count,
+        "custom_keys_count": len(custom_keys),
+        "server_keys_count": len(env_keys),
+        "min_required": MIN_USER_API_KEYS,
+        "masked_key": masked_summary,
+        "keys": custom_keys,
+        "env_keys": env_usage,
+        "pool_summary": pool_summary,
+        "known_limits": KNOWN_MODEL_FREE_RPD,
+        "models": DEFAULT_MODELS,
+        "available_models": AVAILABLE_MODELS,
+    }
+
+
 @app.get("/api/ai/status")
 def ai_status():
     user = _get_current_user()
     if not user:
         return _auth_required_response()
     response.content_type = "application/json"
-    key = _get_api_key()
+    focus_model = str(request.query.get("model", "")).strip() or None
+    return _build_ai_status_payload(user["id"], focus_model=focus_model)
+
+
+@app.get("/api/ai/keys")
+def list_ai_keys():
+    user = _get_current_user()
+    if not user:
+        return _auth_required_response()
+    response.content_type = "application/json"
+    focus_model = str(request.query.get("model", "")).strip() or None
+    return {"success": True, **_build_ai_status_payload(user["id"], focus_model=focus_model)}
+
+
+@app.post("/api/ai/keys/check")
+def check_ai_keys():
+    """Actively probe stored Gemini API keys on selected model(s) and return updated quota limits."""
+    user = _get_current_user()
+    if not user:
+        return _auth_required_response()
+    response.content_type = "application/json"
+    data = _get_json_body()
+    focus_model = str(data.get("model") or "").strip() or (DEFAULT_MODELS[0] if DEFAULT_MODELS else "gemini-4-hydrogen")
+    raw_models = data.get("models")
+    probe_models: list[str] = []
+    if isinstance(raw_models, list):
+        for m in raw_models[:8]:
+            cm = str(m or "").strip()
+            if cm and cm not in probe_models:
+                probe_models.append(cm)
+    if not probe_models:
+        probe_models = [focus_model]
+
+    user_keys = auth_db.get_raw_user_api_keys(user["id"])
+    raw_keys = user_keys if user_keys else _get_api_keys()
+    if not raw_keys:
+        response.status = 400
+        return {
+            "success": False,
+            "error": "No Gemini API keys configured to check.",
+            **_build_ai_status_payload(user["id"], focus_model=focus_model),
+        }
+
+    probe_summary = probe_api_key_limits(raw_keys, models=probe_models)
     return {
-        "ready": bool(key),
-        "models": DEFAULT_MODELS,
-        "available_models": AVAILABLE_MODELS,
-        "masked_key": f"{key[:6]}...{key[-4:]}" if len(key) > 10 else ("Configured" if key else ""),
+        "success": True,
+        "probe": probe_summary,
+        **_build_ai_status_payload(user["id"], focus_model=focus_model),
     }
+
+
+@app.post("/api/ai/keys")
+def save_ai_keys():
+    user = _get_current_user()
+    if not user:
+        return _auth_required_response()
+    response.content_type = "application/json"
+    try:
+        data = _get_json_body(max_bytes=64 * 1024)
+    except ValueError:
+        response.status = 413
+        return {"success": False, "error": "API keys payload exceeds 64 KB limit."}
+
+    mode = str(data.get("mode") or "append").strip().lower()
+    entries: list[Any] = []
+    raw_entries = data.get("keys")
+    if isinstance(raw_entries, list):
+        entries.extend(raw_entries)
+    raw_text = str(data.get("raw_text") or "").strip()
+    if raw_text:
+        for token in _parse_api_keys(raw_text):
+            entries.append({"api_key": token, "label": ""})
+
+    try:
+        auth_db.save_user_api_keys(user["id"], entries, mode=mode)
+        return {"success": True, **_build_ai_status_payload(user["id"])}
+    except AuthValidationError as exc:
+        response.status = 400
+        return {"success": False, "error": str(exc)}
+
+
+@app.delete("/api/ai/keys/<key_id>")
+def delete_ai_key(key_id: str):
+    user = _get_current_user()
+    if not user:
+        return _auth_required_response()
+    response.content_type = "application/json"
+    try:
+        auth_db.delete_user_api_key(user["id"], key_id)
+        return {"success": True, **_build_ai_status_payload(user["id"])}
+    except AuthValidationError as exc:
+        response.status = 400
+        return {"success": False, "error": str(exc)}
+
+
+@app.delete("/api/ai/keys")
+def clear_ai_keys():
+    user = _get_current_user()
+    if not user:
+        return _auth_required_response()
+    response.content_type = "application/json"
+    deleted = auth_db.clear_user_api_keys(user["id"])
+    return {"success": True, "deleted": deleted, **_build_ai_status_payload(user["id"])}
 
 
 @app.post("/api/ai/generate")
@@ -497,18 +695,20 @@ def ai_generate():
     width = int(data.get("width", 1920))
     height = int(data.get("height", 1080))
     fps = int(data.get("fps", 30))
-    api_key = data.get("api_key")
+    api_key = _resolve_user_gemini_api_key(user["id"], data.get("api_key"))
     model = data.get("model")
+    strict_model = bool(data.get("strict_model", False))
 
-    result = generate_animation_script(
-        user_prompt=user_prompt,
-        duration=duration,
-        width=width,
-        height=height,
-        fps=fps,
-        api_key=api_key,
-        model=model,
-    )
+    with strict_model_scope(strict_model):
+        result = generate_animation_script(
+            user_prompt=user_prompt,
+            duration=duration,
+            width=width,
+            height=height,
+            fps=fps,
+            api_key=api_key,
+            model=model,
+        )
     return _relocate_script_to_user_workspace(result, user["id"])
 
 
@@ -555,20 +755,22 @@ def svg_generate():
     width = int(data.get("width", 1920))
     height = int(data.get("height", 1080))
     fps = int(data.get("fps", 30))
-    api_key = data.get("api_key")
+    api_key = _resolve_user_gemini_api_key(user["id"], data.get("api_key"))
     model = data.get("model")
+    strict_model = bool(data.get("strict_model", False))
 
-    result = generate_svg_animation(
-        svg_content=svg_content,
-        preset=preset,
-        prompt=prompt,
-        duration=duration,
-        width=width,
-        height=height,
-        fps=fps,
-        api_key=api_key,
-        model=model,
-    )
+    with strict_model_scope(strict_model):
+        result = generate_svg_animation(
+            svg_content=svg_content,
+            preset=preset,
+            prompt=prompt,
+            duration=duration,
+            width=width,
+            height=height,
+            fps=fps,
+            api_key=api_key,
+            model=model,
+        )
     return _relocate_script_to_user_workspace(result, user["id"])
 
 
@@ -734,13 +936,15 @@ def icon_factory_ai_direct():
     if not svg_content:
         return {"success": False, "error": "SVG content cannot be empty."}
 
-    return ai_direct_icon(
-        svg_text=svg_content,
-        name_hint=str(data.get("name_hint", "")).strip(),
-        user_direction=str(data.get("user_direction", "")).strip(),
-        api_key=data.get("api_key"),
-        model=data.get("model"),
-    )
+    strict_model = bool(data.get("strict_model", False))
+    with strict_model_scope(strict_model):
+        return ai_direct_icon(
+            svg_text=svg_content,
+            name_hint=str(data.get("name_hint", "")).strip(),
+            user_direction=str(data.get("user_direction", "")).strip(),
+            api_key=_resolve_user_gemini_api_key(user["id"], data.get("api_key")),
+            model=data.get("model"),
+        )
 
 
 @app.post("/api/icon-factory/generate-script")
@@ -754,20 +958,23 @@ def icon_factory_generate_script():
     if not svg_content:
         return {"success": False, "error": "SVG content cannot be empty."}
 
-    result = build_icon_animation_package(
-        svg_text=svg_content,
-        preset=str(data.get("preset", "stagger_pop")).strip(),
-        backdrop=str(data.get("backdrop", "white")).strip(),
-        primary_color=str(data.get("primary_color", "#2563eb")).strip(),
-        secondary_color=str(data.get("secondary_color", "#ffffff")).strip(),
-        duration=float(data.get("duration", 5.0)),
-        width=int(data.get("width", 1920)),
-        height=int(data.get("height", 1080)),
-        fps=int(data.get("fps", 30)),
-        name_hint=str(data.get("name_hint", "icon_anim")).strip(),
-        model=data.get("model"),
-        speed=float(data.get("speed", 1.0)),
-    )
+    strict_model = bool(data.get("strict_model", False))
+    with strict_model_scope(strict_model):
+        result = build_icon_animation_package(
+            svg_text=svg_content,
+            preset=str(data.get("preset", "stagger_pop")).strip(),
+            backdrop=str(data.get("backdrop", "white")).strip(),
+            primary_color=str(data.get("primary_color", "#2563eb")).strip(),
+            secondary_color=str(data.get("secondary_color", "#ffffff")).strip(),
+            duration=float(data.get("duration", 5.0)),
+            width=int(data.get("width", 1920)),
+            height=int(data.get("height", 1080)),
+            fps=int(data.get("fps", 30)),
+            name_hint=str(data.get("name_hint", "icon_anim")).strip(),
+            model=data.get("model"),
+            speed=float(data.get("speed", 1.0)),
+            api_key=_resolve_user_gemini_api_key(user["id"], data.get("api_key")),
+        )
     return _relocate_script_to_user_workspace(result, user["id"])
 
 
@@ -1398,17 +1605,22 @@ def agent_chat():
         for k, v in raw_ctx.items()
         if k not in ("stage_bundle", "svg_content", "sprites", "data_url", "thumb_b64", "png_b64")
     }
+    if data.get("model") and not sanitized_ctx.get("preferred_model"):
+        sanitized_ctx["preferred_model"] = str(data.get("model")).strip()
 
     try:
-        res = run_agent_turn(
-            auth_db=auth_db,
-            bridge=bridge,
-            user_id=user["id"],
-            thread_id=thread_id,
-            message=message,
-            context=sanitized_ctx,
-            is_allowed_script_fn=_is_allowed_script_path,
-        )
+        strict_model = bool(data.get("strict_model") or sanitized_ctx.get("strict_model", False))
+        with strict_model_scope(strict_model):
+            res = run_agent_turn(
+                auth_db=auth_db,
+                bridge=bridge,
+                user_id=user["id"],
+                thread_id=thread_id,
+                message=message,
+                context=sanitized_ctx,
+                is_allowed_script_fn=_is_allowed_script_path,
+                api_key=_resolve_user_gemini_api_key(user["id"], data.get("api_key")),
+            )
         if not res.get("success") and response.status_code == 200:
             response.status = 400
         return res

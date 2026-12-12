@@ -1,6 +1,32 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
+const LIVE_API_TARGET = 'https://api.sunamshop.com';
+
+function createLiveProxy() {
+  return {
+    target: LIVE_API_TARGET,
+    changeOrigin: true,
+    secure: true,
+    configure: (proxy) => {
+      proxy.on('proxyReq', (proxyReq) => {
+        proxyReq.setHeader('origin', 'https://sunamshop.com');
+      });
+      proxy.on('proxyRes', (proxyRes) => {
+        const setCookie = proxyRes.headers['set-cookie'];
+        if (Array.isArray(setCookie)) {
+          proxyRes.headers['set-cookie'] = setCookie.map((cookie) =>
+            cookie
+              .replace(/;\s*domain=[^;]+/gi, '')
+              .replace(/;\s*secure\b/gi, '')
+              .replace(/;\s*samesite=none/gi, '; SameSite=Lax')
+          );
+        }
+      });
+    },
+  };
+}
+
 export default defineConfig({
   base: '/',
   plugins: [react()],
@@ -8,14 +34,8 @@ export default defineConfig({
     port: 8081,
     strictPort: true,
     proxy: {
-      '/api': {
-        target: 'http://localhost:8000',
-        changeOrigin: true,
-      },
-      '/verify.php': {
-        target: 'http://localhost:8000',
-        changeOrigin: true,
-      },
+      '/api': createLiveProxy(),
+      '/verify.php': createLiveProxy(),
     },
   },
   build: {

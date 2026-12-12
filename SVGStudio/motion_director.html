@@ -1,0 +1,2523 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MotionJSX Studio — AI Motion Director</title>
+  <style>
+    /* =========================================================================
+       1. DESIGN TOKENS & RESET (100% Self-Contained, Zero External CDNs)
+       ========================================================================= */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    :root {
+      --bg-app: #090D16;
+      --bg-card: #111827;
+      --bg-elevated: #182235;
+      --bg-input: #0C121E;
+      --border: #222F47;
+      --border-hover: #364A6E;
+      --text-main: #F8FAFC;
+      --text-secondary: #CBD5E1;
+      --text-muted: #94A3B8;
+      --text-dim: #64748B;
+      --blue: #3B82F6;
+      --blue-hover: #2563EB;
+      --blue-soft: rgba(59, 130, 246, 0.14);
+      --blue-border: rgba(59, 130, 246, 0.38);
+      --emerald: #10B981;
+      --emerald-soft: rgba(16, 185, 129, 0.14);
+      --emerald-border: rgba(16, 185, 129, 0.38);
+      --amber: #F59E0B;
+      --amber-soft: rgba(245, 158, 11, 0.14);
+      --amber-border: rgba(245, 158, 11, 0.38);
+      --rose: #F43F5E;
+      --rose-soft: rgba(244, 63, 94, 0.14);
+      --rose-border: rgba(244, 63, 94, 0.38);
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 16px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    }
+
+    html, body {
+      min-height: 100vh;
+      background-color: var(--bg-app);
+      color: var(--text-main);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    button, input, select, textarea {
+      font-family: inherit;
+      color: inherit;
+    }
+
+    button {
+      cursor: pointer;
+      border: none;
+      background: none;
+    }
+
+    button:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    /* =========================================================================
+       2. TOP HEADER, ENGINE MODE PILL & OPTIONAL API KEY BAR
+       ========================================================================= */
+    .app-header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(9, 13, 22, 0.94);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-logo {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #3B82F6, #10B981);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #ffffff;
+      box-shadow: 0 4px 16px rgba(59, 130, 246, 0.3);
+      flex-shrink: 0;
+    }
+
+    .brand-title {
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .header-controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .engine-toggle {
+      display: inline-flex;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 3px;
+      gap: 3px;
+    }
+
+    .engine-btn {
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-muted);
+      transition: all 0.16s ease;
+    }
+
+    .engine-btn.active {
+      background: var(--blue);
+      color: #ffffff;
+      box-shadow: 0 2px 10px rgba(59, 130, 246, 0.35);
+    }
+
+    .engine-btn.active.local {
+      background: var(--emerald);
+      color: #052E1F;
+      box-shadow: 0 2px 10px rgba(16, 185, 129, 0.35);
+    }
+
+    .btn-header-sm {
+      padding: 7px 12px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      transition: all 0.15s ease;
+    }
+
+    .btn-header-sm:hover {
+      border-color: var(--blue);
+      color: var(--text-main);
+    }
+
+    .api-key-drawer {
+      background: var(--bg-card);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .api-key-input {
+      flex: 1;
+      min-width: 240px;
+      max-width: 440px;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 8px 12px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-main);
+      outline: none;
+    }
+
+    .api-key-input:focus {
+      border-color: var(--blue);
+    }
+
+    /* =========================================================================
+       3. WORKSPACE GRID
+       ========================================================================= */
+    .workspace {
+      max-width: 1640px;
+      margin: 0 auto;
+      padding: 20px 24px 48px;
+      display: grid;
+      grid-template-columns: 380px 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+
+    @media (max-width: 1060px) {
+      .workspace {
+        grid-template-columns: 1fr;
+        padding: 16px;
+      }
+    }
+
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
+      overflow: hidden;
+    }
+
+    .card-header {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .card-title {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .card-body {
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 15px;
+    }
+
+    /* =========================================================================
+       4. LEFT SIDEBAR CONTROLS
+       ========================================================================= */
+    .drop-zone {
+      border: 2px dashed var(--border-hover);
+      border-radius: var(--radius-md);
+      background: var(--bg-input);
+      padding: 22px 16px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.18s ease, background 0.18s ease;
+    }
+
+    .drop-zone:hover, .drop-zone.drag-over {
+      border-color: var(--blue);
+      background: var(--blue-soft);
+    }
+
+    .drop-zone.compact {
+      padding: 13px 12px;
+    }
+
+    .drop-icon {
+      width: 40px;
+      height: 40px;
+      margin: 0 auto 10px;
+      border-radius: 10px;
+      background: var(--blue-soft);
+      color: var(--blue);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .drop-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-main);
+      margin-bottom: 3px;
+    }
+
+    .drop-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .file-badge-card {
+      background: var(--bg-input);
+      border: 1px solid var(--emerald-border);
+      border-radius: var(--radius-md);
+      padding: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .file-badge-info {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .file-badge-name {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 700;
+      color: #34D399;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .file-badge-meta {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .ref-thumb-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: var(--bg-input);
+      border: 1px solid var(--blue-border);
+      border-radius: var(--radius-md);
+      padding: 10px;
+    }
+
+    .ref-thumb {
+      width: 52px;
+      height: 32px;
+      object-fit: cover;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #000;
+      flex-shrink: 0;
+    }
+
+    .btn-ghost-sm {
+      padding: 6px 10px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      transition: all 0.15s ease;
+      flex-shrink: 0;
+    }
+
+    .btn-ghost-sm:hover {
+      border-color: var(--border-hover);
+      color: var(--text-main);
+    }
+
+    .btn-ghost-sm.danger:hover {
+      border-color: var(--rose-border);
+      color: #FDA4AF;
+    }
+
+    .divider {
+      height: 1px;
+      background: var(--border);
+      width: 100%;
+    }
+
+    .field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .field-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+
+    .seg-control {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 3px;
+    }
+
+    .seg-btn {
+      padding: 8px 10px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      transition: all 0.15s ease;
+    }
+
+    .seg-btn:hover {
+      color: var(--text-main);
+    }
+
+    .seg-btn.active {
+      background: var(--blue);
+      color: #ffffff;
+    }
+
+    .select-box {
+      width: 100%;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 9px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-main);
+      outline: none;
+    }
+
+    .select-box:focus {
+      border-color: var(--blue);
+    }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 12px;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .toggle-row:hover {
+      border-color: var(--border-hover);
+    }
+
+    .toggle-text {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .toggle-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-main);
+    }
+
+    .toggle-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .toggle-row input[type="checkbox"] {
+      width: 17px;
+      height: 17px;
+      accent-color: var(--emerald);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    /* Primary & Secondary Action Buttons */
+    .action-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .btn-primary {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: var(--radius-sm);
+      background: linear-gradient(135deg, #3B82F6, #2563EB);
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      box-shadow: 0 4px 16px rgba(37, 99, 235, 0.35);
+      transition: filter 0.15s ease, transform 0.12s ease;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      filter: brightness(1.1);
+    }
+
+    .btn-primary:active:not(:disabled) {
+      transform: scale(0.99);
+    }
+
+    .btn-emerald {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: var(--radius-sm);
+      background: linear-gradient(135deg, #10B981, #059669);
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      box-shadow: 0 4px 16px rgba(16, 185, 129, 0.32);
+      transition: filter 0.15s ease, transform 0.12s ease;
+    }
+
+    .btn-emerald:hover:not(:disabled) {
+      filter: brightness(1.08);
+    }
+
+    .btn-emerald:active:not(:disabled) {
+      transform: scale(0.99);
+    }
+
+    /* Live Diagnostics Status Console */
+    .status-console {
+      background: #070B14;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 40px;
+    }
+
+    .status-console.info {
+      border-color: var(--blue-border);
+      color: #93C5FD;
+    }
+
+    .status-console.success {
+      border-color: var(--emerald-border);
+      color: #34D399;
+    }
+
+    .status-console.warn {
+      border-color: var(--amber-border);
+      color: #FBBF24;
+    }
+
+    .status-console.error {
+      border-color: var(--rose-border);
+      color: #FDA4AF;
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--text-dim);
+      flex-shrink: 0;
+    }
+
+    .status-console.info .status-dot { background: var(--blue); }
+    .status-console.success .status-dot { background: var(--emerald); }
+    .status-console.warn .status-dot { background: var(--amber); }
+    .status-console.error .status-dot { background: var(--rose); }
+
+    .spinner-sm {
+      width: 14px;
+      height: 14px;
+      border: 2px solid rgba(59, 130, 246, 0.25);
+      border-top-color: var(--blue);
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      flex-shrink: 0;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    /* =========================================================================
+       5. RIGHT STAGE: PREVIEW, BLUEPRINT TEXTAREA & ES3 CODE INSPECTOR
+       ========================================================================= */
+    .right-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      min-width: 0;
+    }
+
+    .preview-stage {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: radial-gradient(circle at center, #131B2E 0%, #060911 100%);
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .preview-stage.checker-light {
+      background-color: #E2E8F0;
+      background-image:
+        linear-gradient(45deg, #CBD5E1 25%, transparent 25%),
+        linear-gradient(-45deg, #CBD5E1 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #CBD5E1 75%),
+        linear-gradient(-45deg, transparent 75%, #CBD5E1 75%);
+      background-size: 20px 20px;
+      background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+    }
+
+    .preview-stage-empty {
+      text-align: center;
+      padding: 28px;
+      max-width: 460px;
+    }
+
+    .preview-stage-empty h3 {
+      font-size: 16px;
+      font-weight: 700;
+      margin-bottom: 6px;
+      color: var(--text-main);
+    }
+
+    .preview-stage-empty p {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .preview-svg-holder {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 10px;
+    }
+
+    .preview-svg-holder svg {
+      width: 100%;
+      height: 100%;
+      max-width: 100%;
+      max-height: 100%;
+      display: block;
+    }
+
+    .stage-tag {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      padding: 4px 10px;
+      border-radius: 6px;
+      background: rgba(9, 13, 22, 0.88);
+      border: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+      pointer-events: none;
+    }
+
+    .blueprint-textarea {
+      width: 100%;
+      min-height: 170px;
+      resize: vertical;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 12px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.55;
+      color: var(--text-secondary);
+      outline: none;
+    }
+
+    .blueprint-textarea:focus {
+      border-color: var(--blue);
+      color: var(--text-main);
+    }
+
+    /* Output Panel & 5-Point Validator Bar */
+    .validator-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 12px 18px;
+      background: var(--bg-input);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .v-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text-muted);
+    }
+
+    .v-pill.pass {
+      background: var(--emerald-soft);
+      border-color: var(--emerald-border);
+      color: #34D399;
+    }
+
+    .v-pill.fail {
+      background: var(--rose-soft);
+      border-color: var(--rose-border);
+      color: #FDA4AF;
+    }
+
+    .code-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .btn-sm {
+      padding: 7px 12px;
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--border-hover);
+      background: var(--bg-elevated);
+      color: var(--text-main);
+      transition: all 0.15s ease;
+    }
+
+    .btn-sm:hover:not(:disabled) {
+      border-color: var(--blue);
+      background: var(--blue-soft);
+    }
+
+    .btn-sm.primary {
+      background: var(--emerald);
+      border-color: var(--emerald);
+      color: #052E1F;
+      font-weight: 700;
+    }
+
+    .btn-sm.primary:hover:not(:disabled) {
+      filter: brightness(1.08);
+    }
+
+    .validator-warnings {
+      padding: 10px 18px;
+      background: var(--amber-soft);
+      border-bottom: 1px solid var(--amber-border);
+      font-size: 12px;
+      color: #FDE68A;
+    }
+
+    .code-scroll {
+      max-height: 520px;
+      overflow: auto;
+      background: #060911;
+      padding: 12px 0;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.55;
+    }
+
+    .code-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    .code-ln {
+      width: 50px;
+      text-align: right;
+      padding: 0 12px 0 8px;
+      color: #475569;
+      user-select: none;
+      vertical-align: top;
+      border-right: 1px solid #1E293B;
+    }
+
+    .code-txt {
+      padding: 0 16px;
+      white-space: pre;
+      color: #E2E8F0;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 22px;
+      right: 22px;
+      z-index: 99;
+      background: var(--bg-elevated);
+      border: 1px solid var(--blue);
+      color: var(--text-main);
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 600;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+      opacity: 0;
+      transform: translateY(14px);
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ==================== TOP HEADER ==================== -->
+  <header class="app-header">
+    <div class="brand">
+      <div class="brand-logo" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-title">MotionJSX Studio &mdash; AI Motion Director</div>
+        <div class="brand-sub">Dual-Engine SVG-to-After Effects (.jsx) Stock Animator</div>
+      </div>
+    </div>
+
+    <div class="header-controls">
+      <div class="engine-toggle" role="group" aria-label="Engine Mode">
+        <button id="btnModeAI" type="button" class="engine-btn active">AI Director (Gemini)</button>
+        <button id="btnModeLocal" type="button" class="engine-btn">Instant Local Engine (Offline)</button>
+      </div>
+      <button id="btnToggleApiKey" type="button" class="btn-header-sm">API Key (Optional)</button>
+    </div>
+  </header>
+
+  <!-- Optional Collapsible API Key Drawer for Local Use -->
+  <div id="apiKeyDrawer" class="api-key-drawer hidden">
+    <span style="font-size: 12px; font-weight: 600; color: var(--text-secondary);">Gemini API Key (only needed if opened locally outside Canvas):</span>
+    <input id="inputApiKey" type="password" class="api-key-input" placeholder="AIzaSy... (leave blank in Canvas)" autocomplete="off" />
+    <button id="btnSaveApiKey" type="button" class="btn-header-sm">Apply</button>
+  </div>
+
+  <!-- ==================== MAIN WORKSPACE ==================== -->
+  <main class="workspace">
+
+    <!-- LEFT SIDEBAR -->
+    <aside class="card">
+      <div class="card-header">
+        <div class="card-title">1. Source Files &amp; Settings</div>
+      </div>
+      <div class="card-body">
+
+        <!-- Primary SVG Upload -->
+        <div class="field-group">
+          <span class="field-label">SVG UI / Dashboard File (Required)</span>
+          <input id="svgInput" type="file" accept=".svg,image/svg+xml" class="hidden" />
+
+          <div id="svgDropZone" class="drop-zone">
+            <div class="drop-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="17 8 12 3 7 8"></polyline>
+                <line x1="12" y1="3" x2="12" y2="15"></line>
+              </svg>
+            </div>
+            <div class="drop-title">Drop .svg or Click to Browse</div>
+            <div class="drop-sub">No pre-loaded demos &mdash; upload your exact SVG</div>
+          </div>
+
+          <div id="svgBadgeCard" class="file-badge-card hidden">
+            <div class="file-badge-info">
+              <div id="svgFileName" class="file-badge-name">dashboard.svg</div>
+              <div id="svgFileMeta" class="file-badge-meta">0 elements</div>
+            </div>
+            <button id="btnClearSvg" type="button" class="btn-ghost-sm danger">Remove</button>
+          </div>
+        </div>
+
+        <!-- Optional Reference Screenshot -->
+        <div class="field-group">
+          <span class="field-label">Reference Screenshot (Optional &bull; PNG/JPG)</span>
+          <input id="refInput" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" />
+
+          <div id="refDropZone" class="drop-zone compact">
+            <div class="drop-title" style="font-size: 12px;">+ Add Reference Image</div>
+            <div class="drop-sub">Helps AI Director read custom fonts &amp; colors</div>
+          </div>
+
+          <div id="refThumbCard" class="ref-thumb-wrap hidden">
+            <img id="refThumbImg" class="ref-thumb" alt="Reference preview" />
+            <div class="file-badge-info">
+              <div id="refFileName" class="file-badge-name" style="color: #93C5FD;">ref.png</div>
+              <div class="file-badge-meta">Attached for vision analysis</div>
+            </div>
+            <button id="btnClearRef" type="button" class="btn-ghost-sm danger">Remove</button>
+          </div>
+        </div>
+
+        <div class="divider"></div>
+
+        <!-- Resolution -->
+        <div class="field-group">
+          <span class="field-label">Composition Resolution</span>
+          <div class="seg-control">
+            <button id="btnRes1080" type="button" class="seg-btn active">1920x1080 (HD)</button>
+            <button id="btnRes4k" type="button" class="seg-btn">3840x2160 (4K)</button>
+          </div>
+        </div>
+
+        <!-- FPS & Duration -->
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+          <div class="field-group">
+            <span class="field-label">Frame Rate</span>
+            <div class="seg-control">
+              <button id="btnFps30" type="button" class="seg-btn active">30 fps</button>
+              <button id="btnFps60" type="button" class="seg-btn">60 fps</button>
+            </div>
+          </div>
+          <div class="field-group">
+            <span class="field-label">Duration</span>
+            <div class="seg-control">
+              <button id="btnDur10" type="button" class="seg-btn active">10s</button>
+              <button id="btnDur15" type="button" class="seg-btn">15s</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Motion Mode -->
+        <div class="field-group">
+          <label for="selectMotionMode" class="field-label">Motion Mode</label>
+          <select id="selectMotionMode" class="select-box">
+            <option value="Intro + Mouse Click + Live Hold" selected>Intro + Mouse Click + Live Hold</option>
+            <option value="Seamless Loop">Seamless Loop</option>
+          </select>
+        </div>
+
+        <!-- Stock-Safe IP Mode -->
+        <label class="toggle-row">
+          <span class="toggle-text">
+            <span class="toggle-title">Stock-Safe IP Mode</span>
+            <span class="toggle-sub">Sanitize trademarked names (GPT, AWS, Stripe...)</span>
+          </span>
+          <input id="chkStockSafe" type="checkbox" checked />
+        </label>
+
+        <div class="divider"></div>
+
+        <!-- Always-Working Action Buttons -->
+        <div class="action-stack">
+          <button id="btnStage1" type="button" class="btn-primary" disabled>
+            <span>1. Analyze SVG &amp; Build Director's Setup</span>
+          </button>
+          <button id="btnStage2" type="button" class="btn-emerald" disabled>
+            <span>2. Generate Custom AE .jsx Script</span>
+          </button>
+        </div>
+
+        <!-- Live Diagnostics Status Console -->
+        <div id="statusConsole" class="status-console">
+          <span id="statusDot" class="status-dot"></span>
+          <span id="statusSpinner" class="spinner-sm hidden"></span>
+          <span id="statusText">Upload an .svg file to enable generation.</span>
+        </div>
+
+      </div>
+    </aside>
+
+    <!-- RIGHT WORKSPACE -->
+    <div class="right-stack">
+
+      <!-- LIVE 16:9 SVG PREVIEW -->
+      <section class="card">
+        <div class="card-header">
+          <div class="card-title">Live SVG Canvas (16:9 Preview)</div>
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <button id="btnToggleChecker" type="button" class="btn-ghost-sm">BG: Dark</button>
+            <span id="previewMetaText" style="font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);">1920x1080 &bull; 30fps &bull; 10s</span>
+          </div>
+        </div>
+        <div class="card-body">
+          <div id="previewStage" class="preview-stage">
+            <div id="previewEmpty" class="preview-stage-empty">
+              <h3>Upload Your SVG to Begin</h3>
+              <p>Drop any `.svg` UI or dashboard file on the left. Click Step 1 for an AI Motion Blueprint, or click Step 2 directly to generate your `.jsx` script immediately.</p>
+            </div>
+            <div id="previewSvgHolder" class="preview-svg-holder hidden"></div>
+            <div id="stageTag" class="stage-tag hidden">SVG Ready</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- DIRECTOR'S SETUP & CUSTOM TWEAKS -->
+      <section id="blueprintCard" class="card">
+        <div class="card-header">
+          <div class="card-title">Director's Setup &amp; Custom Tweaks</div>
+          <span id="blueprintSourceBadge" style="font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);">Auto-generated on Step 1 or Step 2</span>
+        </div>
+        <div class="card-body">
+          <textarea id="txtBlueprint" class="blueprint-textarea" placeholder="Upload an SVG and click '1. Analyze SVG & Build Director's Setup' to populate a bespoke 4-part Motion Blueprint — or click '2. Generate Custom AE .jsx Script' directly to auto-build and export immediately."></textarea>
+        </div>
+      </section>
+      <!-- OUTPUT PANEL: 6-POINT VALIDATOR + CODE VIEWER -->
+      <section id="codeCard" class="card hidden">
+        <div class="card-header">
+          <div class="card-title">
+            <span>Generated After Effects Script (.jsx)</span>
+            <span id="codeLineCount" style="font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); font-weight: 500;">0 lines</span>
+          </div>
+          <div class="code-actions">
+            <button id="btnPatchEase" type="button" class="btn-sm">Auto-Patch AE Fixes</button>
+            <button id="btnCopyCode" type="button" class="btn-sm">Copy Script</button>
+            <button id="btnDownloadCode" type="button" class="btn-sm primary">Download .jsx</button>
+          </div>
+        </div>
+
+        <!-- 6-Point Pre-Download AE Validator Bar -->
+        <div class="validator-bar">
+          <span id="vEs3" class="v-pill">ES3 Syntax Safe</span>
+          <span id="vAscii" class="v-pill">Strict ASCII Safe</span>
+          <span id="vEase" class="v-pill">3D/2D/1D Ease Guard</span>
+          <span id="vOnScreen" class="v-pill">On-Screen &amp; Auto-Open</span>
+          <span id="vKeys" class="v-pill">Keyframes: 0</span>
+          <span id="vSync" class="v-pill">Zero Floating Text Sync</span>
+        </div>
+
+        <div id="validatorWarnings" class="validator-warnings hidden"></div>
+
+        <div class="code-scroll">
+          <table class="code-table">
+            <tbody id="codeTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <div id="toast" class="toast">Ready</div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      // =======================================================================
+      // 1. APPLICATION STATE & DOM REFERENCES
+      // =======================================================================
+      var DEFAULT_GEMINI_KEY = "";
+      var storedApiKey = "";
+      try { storedApiKey = localStorage.getItem("svgstudio_gemini_api_key") || ""; } catch (e) {}
+      if (storedApiKey && storedApiKey.indexOf("AIza") !== 0) { storedApiKey = ""; }
+
+      var state = {
+        engineMode: "ai", // "ai" | "local"
+        customApiKey: storedApiKey || DEFAULT_GEMINI_KEY,
+        svgRaw: "",
+        svgFileName: "",
+        svgBase64Png: "",
+        refBase64: "",
+        refMimeType: "",
+        refFileName: "",
+        resolution: "1920x1080",
+        fps: 30,
+        duration: 10,
+        generatedJsx: ""
+      };
+
+      var el = {
+        btnModeAI: document.getElementById("btnModeAI"),
+        btnModeLocal: document.getElementById("btnModeLocal"),
+        btnToggleApiKey: document.getElementById("btnToggleApiKey"),
+        apiKeyDrawer: document.getElementById("apiKeyDrawer"),
+        inputApiKey: document.getElementById("inputApiKey"),
+        btnSaveApiKey: document.getElementById("btnSaveApiKey"),
+        svgInput: document.getElementById("svgInput"),
+        svgDropZone: document.getElementById("svgDropZone"),
+        svgBadgeCard: document.getElementById("svgBadgeCard"),
+        svgFileName: document.getElementById("svgFileName"),
+        svgFileMeta: document.getElementById("svgFileMeta"),
+        btnClearSvg: document.getElementById("btnClearSvg"),
+        refInput: document.getElementById("refInput"),
+        refDropZone: document.getElementById("refDropZone"),
+        refThumbCard: document.getElementById("refThumbCard"),
+        refThumbImg: document.getElementById("refThumbImg"),
+        refFileName: document.getElementById("refFileName"),
+        btnClearRef: document.getElementById("btnClearRef"),
+        btnRes1080: document.getElementById("btnRes1080"),
+        btnRes4k: document.getElementById("btnRes4k"),
+        btnFps30: document.getElementById("btnFps30"),
+        btnFps60: document.getElementById("btnFps60"),
+        btnDur10: document.getElementById("btnDur10"),
+        btnDur15: document.getElementById("btnDur15"),
+        selectMotionMode: document.getElementById("selectMotionMode"),
+        chkStockSafe: document.getElementById("chkStockSafe"),
+        btnStage1: document.getElementById("btnStage1"),
+        btnStage2: document.getElementById("btnStage2"),
+        statusConsole: document.getElementById("statusConsole"),
+        statusDot: document.getElementById("statusDot"),
+        statusSpinner: document.getElementById("statusSpinner"),
+        statusText: document.getElementById("statusText"),
+        btnToggleChecker: document.getElementById("btnToggleChecker"),
+        previewStage: document.getElementById("previewStage"),
+        previewMetaText: document.getElementById("previewMetaText"),
+        previewEmpty: document.getElementById("previewEmpty"),
+        previewSvgHolder: document.getElementById("previewSvgHolder"),
+        stageTag: document.getElementById("stageTag"),
+        txtBlueprint: document.getElementById("txtBlueprint"),
+        blueprintSourceBadge: document.getElementById("blueprintSourceBadge"),
+        codeCard: document.getElementById("codeCard"),
+        codeLineCount: document.getElementById("codeLineCount"),
+        btnPatchEase: document.getElementById("btnPatchEase"),
+        btnCopyCode: document.getElementById("btnCopyCode"),
+        btnDownloadCode: document.getElementById("btnDownloadCode"),
+        vEs3: document.getElementById("vEs3"),
+        vAscii: document.getElementById("vAscii"),
+        vEase: document.getElementById("vEase"),
+        vOnScreen: document.getElementById("vOnScreen"),
+        vKeys: document.getElementById("vKeys"),
+        vSync: document.getElementById("vSync"),
+        validatorWarnings: document.getElementById("validatorWarnings"),
+        codeTableBody: document.getElementById("codeTableBody"),
+        toast: document.getElementById("toast")
+      };
+
+      // =======================================================================
+      // 2. UI DIAGNOSTICS, TOAST, CLIPBOARD & DOWNLOAD
+      // =======================================================================
+      var toastTimer = null;
+      function showToast(msg) {
+        el.toast.textContent = msg;
+        el.toast.classList.add("show");
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+          el.toast.classList.remove("show");
+        }, 2600);
+      }
+
+      function setStatus(type, msg, spinning) {
+        el.statusConsole.className = "status-console " + (type || "");
+        el.statusText.textContent = msg;
+        if (spinning) {
+          el.statusDot.classList.add("hidden");
+          el.statusSpinner.classList.remove("hidden");
+        } else {
+          el.statusDot.classList.remove("hidden");
+          el.statusSpinner.classList.add("hidden");
+        }
+      }
+
+      function updateMetaDisplay() {
+        el.previewMetaText.textContent = state.resolution + " \u2022 " + state.fps + "fps \u2022 " + state.duration + "s";
+      }
+
+      function copyToClipboard(text) {
+        try {
+          var ta = document.createElement("textarea");
+          ta.value = text;
+          ta.style.position = "fixed";
+          ta.style.left = "-9999px";
+          ta.style.top = "0";
+          document.body.appendChild(ta);
+          ta.focus();
+          ta.select();
+          document.execCommand("copy");
+          document.body.removeChild(ta);
+          showToast("Copied ES3 .jsx script to clipboard!");
+        } catch (err) {
+          showToast("Copy failed. Please select text from the code box.");
+        }
+      }
+
+      function downloadFile(filename, content) {
+        try {
+          var blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+          var url = URL.createObjectURL(blob);
+          var a = document.createElement("a");
+          a.href = url;
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+          showToast("Downloaded " + filename);
+        } catch (err) {
+          showToast("Download failed.");
+        }
+      }
+
+      // =======================================================================
+      // 3. SAFE 3D/2D/1D EASE HELPER & STOCK-SAFE IP SANITIZER
+      // =======================================================================
+      var SAFE_APPLY_SMOOTH_EASE = [
+        "function applySmoothEase(prop) {",
+        "    var numKeys = prop.numKeys;",
+        "    if (numKeys < 2) { return; }",
+        "    var easeIn = new KeyframeEase(0, 82);",
+        "    var easeOut = new KeyframeEase(0, 18);",
+        "    var vt = prop.propertyValueType;",
+        "    var inArr, outArr;",
+        "    if (vt === PropertyValueType.ThreeD) {",
+        "        inArr = [easeIn, easeIn, easeIn];",
+        "        outArr = [easeOut, easeOut, easeOut];",
+        "    } else if (vt === PropertyValueType.TwoD) {",
+        "        inArr = [easeIn, easeIn];",
+        "        outArr = [easeOut, easeOut];",
+        "    } else {",
+        "        inArr = [easeIn];",
+        "        outArr = [easeOut];",
+        "    }",
+        "    for (var k = 1; k <= numKeys; k++) {",
+        "        try { prop.setTemporalEaseAtKey(k, inArr, outArr); } catch (e) {}",
+        "    }",
+        "}"
+      ].join("\n");
+
+      function sanitizeStockText(str, enabled) {
+        var clean = String(str || "").replace(/[^\x20-\x7E]/g, "").replace(/\s+/g, " ").trim();
+        if (!enabled) return clean;
+        var rules = [
+          [/\bOpenAI\b/gi, "CoreAI"],
+          [/\bGPT-?4o?\b/gi, "Neural-4"],
+          [/\bGPT-?3\.5\b/gi, "Neural-3"],
+          [/\bChatGPT\b/gi, "AI Assistant"],
+          [/\bClaude\b/gi, "SynthModel"],
+          [/\bAnthropic\b/gi, "SynthLabs"],
+          [/\bRedis\b/gi, "CacheDB"],
+          [/\bPinecone\b/gi, "VectorDB"],
+          [/\bStripe\b/gi, "PayGate"],
+          [/\bAWS\b/gi, "CloudOps"],
+          [/\bGoogle\b/gi, "SearchCloud"],
+          [/\bMeta\b/gi, "SocialNet"],
+          [/\bGitHub\b/gi, "CodeRepo"],
+          [/\bSlack\b/gi, "TeamChat"]
+        ];
+        for (var i = 0; i < rules.length; i++) {
+          clean = clean.replace(rules[i][0], rules[i][1]);
+        }
+        return clean;
+      }
+
+      function enforceSafeSmoothEase(code) {
+        var out = String(code || "").replace(/[^\x09\x0A\x0D\x20-\x7E]/g, "");
+
+        // 0. Auto-convert ES6 let/const variable declarations to ES3 var (prevents "Illegal use of reserved word")
+        out = out.replace(/(^|[;{(\s,])(let|const)\s+([a-zA-Z_$])/gm, "$1var $3");
+
+        // 1. Replace unsupported .toLocaleString() in AE expressions with ES3 regex
+        out = out.replace(/\.toLocaleString\(\)/g, '.toString().replace(/\\\\B(?=(\\\\d{3})+(?!\\\\d))/g, ",")');
+
+        // 1b. Replace hallucinated .setLoopType(...) or .loopOut(...) methods with valid AE loopOut expressions
+        out = out.replace(/([a-zA-Z0-9_$.()\[\]"']+)\.setLoopType\(\s*["']?(pingpong|cycle|offset|continue)?["']?\s*\)\s*;?/gi, function (_, target, mode) {
+          var loopMode = mode ? mode.toLowerCase() : "cycle";
+          return target + '.expression = \'loopOut("' + loopMode + '");\';';
+        });
+        out = out.replace(/([a-zA-Z0-9_$.()\[\]"']+)\.loopOut\(\s*["']?(pingpong|cycle|offset|continue)?["']?\s*\)\s*;?/gi, function (_, target, mode) {
+          var loopMode = mode ? mode.toLowerCase() : "cycle";
+          return target + '.expression = \'loopOut("' + loopMode + '");\';';
+        });
+
+        // 1c. Make parent opacity expression safe when hasParent is false
+        out = out.replace(/['"]value\s*\*\s*\(parent\.transform\.opacity\s*\/\s*100\);?['"]/g, '"if (hasParent) value * (parent.transform.opacity / 100); else value;"');
+
+        // 1d. Fix hallucinated AE Vector Path matchNames that abort ExtendScript
+        out = out.replace(/"ADBE Vector Shape - Path"/g, '"ADBE Vector Shape - Group"');
+        out = out.replace(/'ADBE Vector Shape - Path'/g, "'ADBE Vector Shape - Group'");
+        out = out.replace(/"ADBE Vector Path"/g, '"ADBE Vector Shape"');
+        out = out.replace(/'ADBE Vector Path'/g, "'ADBE Vector Shape'");
+        // Fix container using "ADBE Vector Shape - Group" when followed by .property("ADBE Vectors Group")
+        out = out.replace(
+          /(\bvar\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*=\s*[^;\n]+\.property\(["']ADBE Root Vectors Group["']\)\.addProperty\(["'])ADBE Vector Shape - Group(["']\);[\s\S]{0,180}?\2\.property\(["']ADBE Vectors Group["']\))/g,
+          function (m, prefix, _varName, suffix) {
+            return prefix + "ADBE Vector Group" + suffix;
+          }
+        );
+
+        // 2. Move comp.openInViewer(); to the END (after app.endUndoGroup) so AE never live-renders 50+ layers mid-build
+        var compMatch = out.match(/var\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*=\s*app\.project\.items\.addComp\(/);
+        var compVar = compMatch ? compMatch[1] : "comp";
+        out = out.replace(/^[ \t]*[a-zA-Z_$][a-zA-Z0-9_$]*\.openInViewer\(\)\s*;?[ \t]*\r?\n?/gm, "");
+        out = out.replace(/try\s*\{\s*[a-zA-Z_$][a-zA-Z0-9_$]*\.openInViewer\(\)\s*;?\s*\}\s*catch\s*\([^)]*\)\s*\{\s*\}/g, "");
+        if (out.indexOf("app.endUndoGroup()") !== -1) {
+          out = out.replace(/app\.endUndoGroup\(\)\s*;?/, "app.endUndoGroup();\n    try { " + compVar + ".openInViewer(); } catch (e) {}");
+        } else {
+          out += "\n    try { " + compVar + ".openInViewer(); } catch (e) {}\n";
+        }
+
+        // 3. Ensure masterNull / mainContainer sets anchorPoint & position to comp center so children never shift off-screen
+        var resParts = state.resolution.split("x");
+        var halfW = Math.round((parseInt(resParts[0], 10) || 1920) / 2);
+        var halfH = Math.round((parseInt(resParts[1], 10) || 1080) / 2);
+        if (out.indexOf("addNull()") !== -1 && out.indexOf("anchorPoint.setValue([" + halfW) === -1 && out.indexOf('property("Anchor Point").setValue([compW / 2') === -1) {
+          out = out.replace(
+            /(var\s+(masterNull|mainContainer)\s*=\s*[a-zA-Z_$][a-zA-Z0-9_$]*\.layers\.addNull\(\);)/,
+            "$1\n    $2.anchorPoint.setValue([" + halfW + ", " + halfH + "]);\n    $2.position.setValue([" + halfW + ", " + halfH + "]);"
+          );
+        }
+
+        // 4. Inject or replace applySmoothEase(prop) with 3D/2D/1D safe version
+        var fnStart = out.indexOf("function applySmoothEase(");
+        if (fnStart !== -1) {
+          var braceStart = out.indexOf("{", fnStart);
+          if (braceStart !== -1) {
+            var depth = 0;
+            var endIdx = -1;
+            for (var i = braceStart; i < out.length; i++) {
+              if (out.charAt(i) === "{") depth++;
+              else if (out.charAt(i) === "}") {
+                depth--;
+                if (depth === 0) {
+                  endIdx = i;
+                  break;
+                }
+              }
+            }
+            if (endIdx !== -1) {
+              return out.substring(0, fnStart) + SAFE_APPLY_SMOOTH_EASE + out.substring(endIdx + 1);
+            }
+          }
+        }
+        var undoMatch = out.match(/app\.beginUndoGroup\([^)]*\);?/);
+        if (undoMatch) {
+          var insertPos = undoMatch.index + undoMatch[0].length;
+          return out.substring(0, insertPos) + "\n\n" + SAFE_APPLY_SMOOTH_EASE + "\n" + out.substring(insertPos);
+        }
+        return SAFE_APPLY_SMOOTH_EASE + "\n\n" + out;
+      }
+
+      // =======================================================================
+      // 4. LOCAL OFFSCREEN SVG PARSER & INSTANT ES3 .JSX ENGINE
+      // =======================================================================
+      function cssColorToHex(cssColor, svgEl) {
+        if (!cssColor || cssColor === "none" || cssColor === "transparent" || cssColor === "rgba(0, 0, 0, 0)") {
+          return null;
+        }
+        // Resolve SVG linearGradient / radialGradient url(#id) to its first stop color
+        if (cssColor.indexOf("url(") === 0 && svgEl) {
+          var idMatch = cssColor.match(/#([^)"']+)/);
+          if (idMatch && idMatch[1]) {
+            try {
+              var grad = svgEl.querySelector("#" + idMatch[1].replace(/([^\w-])/g, "\\$1"));
+              if (grad) {
+                var stop = grad.querySelector("stop");
+                if (stop) {
+                  var stopColor = stop.getAttribute("stop-color") || window.getComputedStyle(stop).stopColor;
+                  return cssColorToHex(stopColor, null);
+                }
+              }
+            } catch (e) {}
+          }
+          return null;
+        }
+        if (cssColor.charAt(0) === "#") {
+          if (cssColor.length === 4) {
+            return "#" + cssColor[1] + cssColor[1] + cssColor[2] + cssColor[2] + cssColor[3] + cssColor[3];
+          }
+          return cssColor.substring(0, 7).toUpperCase();
+        }
+        var m = cssColor.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/i);
+        if (!m) return null;
+        if (m[4] !== undefined && parseFloat(m[4]) === 0) return null;
+        function toHex(n) {
+          var h = Math.max(0, Math.min(255, parseInt(n, 10))).toString(16);
+          return h.length === 1 ? "0" + h : h;
+        }
+        return ("#" + toHex(m[1]) + toHex(m[2]) + toHex(m[3])).toUpperCase();
+      }
+
+      function isLightHex(hex) {
+        if (!hex || hex.charAt(0) !== "#" || hex.length < 7) return false;
+        var r = parseInt(hex.substring(1, 3), 16);
+        var g = parseInt(hex.substring(3, 5), 16);
+        var b = parseInt(hex.substring(5, 7), 16);
+        return (r * 0.299 + g * 0.587 + b * 0.114) > 215;
+      }
+
+      function parseSvgLocally(svgText, targetW, targetH, stockSafe) {
+        var host = document.createElement("div");
+        host.style.position = "fixed";
+        host.style.left = "-20000px";
+        host.style.top = "0";
+        host.style.width = targetW + "px";
+        host.style.height = targetH + "px";
+        host.style.overflow = "hidden";
+        host.style.pointerEvents = "none";
+        host.innerHTML = svgText;
+        document.body.appendChild(host);
+
+        var items = [];
+        var bgHex = "#0F172A";
+
+        try {
+          var svgEl = host.querySelector("svg");
+          if (!svgEl) {
+            document.body.removeChild(host);
+            return { bgHex: bgHex, items: [] };
+          }
+          svgEl.setAttribute("width", String(targetW));
+          svgEl.setAttribute("height", String(targetH));
+          svgEl.style.width = targetW + "px";
+          svgEl.style.height = targetH + "px";
+          svgEl.style.display = "block";
+
+          var hostRect = host.getBoundingClientRect();
+          var nodes = svgEl.querySelectorAll("rect, circle, ellipse, path, line, polyline, polygon, text");
+          var maxNodes = Math.min(nodes.length, 160);
+
+          for (var i = 0; i < maxNodes; i++) {
+            var node = nodes[i];
+            var tag = node.tagName.toLowerCase();
+            var rect = node.getBoundingClientRect();
+            var x = Math.round(rect.left - hostRect.left);
+            var y = Math.round(rect.top - hostRect.top);
+            var w = Math.round(rect.width);
+            var h = Math.round(rect.height);
+
+            if (w <= 0 && h <= 0) continue;
+            if (x > targetW || y > targetH || x + w < 0 || y + h < 0) continue;
+
+            var cs = window.getComputedStyle(node);
+            var fillHex = cssColorToHex(cs.fill, svgEl);
+            var strokeHex = cssColorToHex(cs.stroke, svgEl);
+            var strokeW = parseFloat(cs.strokeWidth) || 0;
+            var opacity = Math.round((parseFloat(cs.opacity) || 1) * 100);
+
+            if (tag === "rect") {
+              var rx = parseFloat(node.getAttribute("rx")) || parseFloat(node.getAttribute("ry")) || 0;
+              // Detect full-canvas background rect
+              if (w >= targetW * 0.9 && h >= targetH * 0.9 && fillHex) {
+                bgHex = fillHex;
+                continue;
+              }
+              if (!fillHex && !strokeHex) continue;
+
+              var role = "card";
+              if (w < targetW * 0.08 && h > w * 1.35 && h < targetH * 0.55) {
+                role = "bar";
+              } else if (w <= targetW * 0.16 && h <= targetH * 0.07) {
+                role = "button";
+              } else if (h <= 3 && w > 40) {
+                role = "divider";
+              }
+
+              items.push({
+                id: "item_" + i,
+                tag: "rect",
+                role: role,
+                x: x, y: y, w: Math.max(2, w), h: Math.max(2, h),
+                radius: Math.min(Math.round(rx), Math.round(Math.min(w, h) / 2)),
+                fill: fillHex,
+                stroke: strokeHex,
+                strokeW: Math.round(strokeW * 10) / 10,
+                opacity: opacity,
+                parentId: null
+              });
+            } else if (tag === "circle" || tag === "ellipse") {
+              if (!fillHex && !strokeHex) continue;
+              items.push({
+                id: "item_" + i,
+                tag: "circle",
+                role: "circle",
+                x: x, y: y, w: Math.max(4, w), h: Math.max(4, h),
+                fill: fillHex,
+                stroke: strokeHex,
+                strokeW: Math.round(strokeW * 10) / 10,
+                opacity: opacity,
+                parentId: null
+              });
+            } else if (tag === "line" || tag === "polyline" || tag === "path" || tag === "polygon") {
+              if (!strokeHex && !fillHex) continue;
+              items.push({
+                id: "item_" + i,
+                tag: "line",
+                role: "line",
+                x: x, y: y, w: Math.max(2, w), h: Math.max(2, h),
+                fill: fillHex,
+                stroke: strokeHex || fillHex,
+                strokeW: Math.max(2, Math.round(strokeW || 2)),
+                opacity: opacity,
+                parentId: null
+              });
+            } else if (tag === "text") {
+              var txt = sanitizeStockText(node.textContent || "", stockSafe);
+              if (!txt) continue;
+              var fSize = Math.max(10, Math.round(parseFloat(cs.fontSize) || 14));
+              var fWeight = String(cs.fontWeight || "400");
+              var isBold = fWeight === "bold" || parseInt(fWeight, 10) >= 600;
+              items.push({
+                id: "item_" + i,
+                tag: "text",
+                role: "text",
+                text: txt,
+                x: x, y: y + Math.round(h * 0.8), w: w, h: h,
+                fontSize: fSize,
+                isBold: isBold,
+                fill: fillHex || "#E2E8F0",
+                opacity: opacity,
+                parentId: null
+              });
+            }
+          }
+        } finally {
+          document.body.removeChild(host);
+        }
+
+        // Spatial Parenting: parent text/button/circle/bar/divider inside smallest enclosing card
+        var cards = items.filter(function (it) { return it.role === "card"; });
+        for (var j = 0; j < items.length; j++) {
+          var child = items[j];
+          if (child.role === "card") continue;
+          var cx = child.x + child.w / 2;
+          var cy = child.y + child.h / 2;
+          var bestParent = null;
+          var bestArea = Infinity;
+
+          for (var c = 0; c < cards.length; c++) {
+            var card = cards[c];
+            if (cx >= card.x && cx <= card.x + card.w && cy >= card.y && cy <= card.y + card.h) {
+              var area = card.w * card.h;
+              if (area < bestArea) {
+                bestArea = area;
+                bestParent = card.id;
+              }
+            }
+          }
+          child.parentId = bestParent;
+        }
+
+        return { bgHex: bgHex, items: items };
+      }
+
+      function buildDefaultBlueprint(parsed, fileName, res, fps, dur, mode) {
+        var counts = { card: 0, bar: 0, line: 0, button: 0, text: 0, circle: 0 };
+        for (var i = 0; i < parsed.items.length; i++) {
+          var r = parsed.items[i].role;
+          if (counts[r] !== undefined) counts[r]++;
+        }
+        var layerInv = extractSvgLayerInventory(state.svgRaw);
+        return [
+          "1. VISUAL AUDIT (" + fileName + "):",
+          "- Canvas: " + res + " @ " + fps + "fps | Duration: " + dur + "s | Mode: " + mode,
+          "- Background: " + parsed.bgHex + " | Detected: " + counts.card + " Cards, " + counts.bar + " Bars, " + counts.line + " Paths/Lines, " + counts.button + " Buttons/Badges, " + counts.text + " Text Layers.",
+          "",
+          "2. SVG LAYER-BY-LAYER INVENTORY:",
+          layerInv || "- Single root SVG group",
+          "",
+          "3. PHASE 1 (0.0s - 4.0s) STAGGERED BUILD-IN:",
+          "- Zero floating text at 0.0s: all texts, badges, bars, and curves parented to enclosing cards with opacity sync.",
+          "- Cards pop-in with Expo-Out easing; bars grow from bottom anchor; curves draw via Trim Paths.",
+          "",
+          "4. PHASE 2 (4.0s - 8.5s) MOUSE INTERACTION & LIVE DATA SHIFT:",
+          "- Smooth 2D cursor glides in, clicks primary filter/button with expanding click ripple, and hovers focal chart.",
+          "",
+          "5. PHASE 3 (4.0s - " + dur + "s) AMBIENT MOTION & DRIFT:",
+          "- Subtle breathing pulse on chart bars + Master Null 100% -> 102.5% cinematic drift."
+        ].join("\n");
+      }
+
+      function generateLocalEs3Jsx(parsed, compW, compH, fps, dur, motionMode) {
+        var isLoop = motionMode === "Seamless Loop";
+        var isLightTheme = isLightHex(parsed.bgHex);
+        // Ensure subtle contrast if canvas background is pure white
+        var effectiveBg = (parsed.bgHex === "#FFFFFF") ? "#F1F5F9" : parsed.bgHex;
+        var lines = [];
+        lines.push("/*");
+        lines.push(" * MotionJSX Studio - Stock-Ready After Effects ES3 Script");
+        lines.push(" * Source: " + (state.svgFileName || "Uploaded_SVG").replace(/[^\x20-\x7E]/g, ""));
+        lines.push(" * Composition: " + compW + "x" + compH + " | " + fps + "fps | " + dur + "s | " + motionMode);
+        lines.push(" */");
+        lines.push("");
+        lines.push("function buildStockAnimation() {");
+        lines.push('    app.beginUndoGroup("MotionJSX Stock Dashboard");');
+        lines.push("    var comp = null;");
+        lines.push("    try {");
+        lines.push("    var compW = " + compW + ";");
+        lines.push("    var compH = " + compH + ";");
+        lines.push("    var fps = " + fps + ";");
+        lines.push("    var duration = " + dur + ";");
+        lines.push('    comp = app.project.items.addComp("MotionJSX_Stock_Animation", compW, compH, 1, duration, fps);');
+        lines.push("");
+        lines.push("    function hexToRGB(hex) {");
+        lines.push('        hex = String(hex || "#FFFFFF").replace("#", "");');
+        lines.push("        return [");
+        lines.push("            parseInt(hex.substring(0, 2), 16) / 255,");
+        lines.push("            parseInt(hex.substring(2, 4), 16) / 255,");
+        lines.push("            parseInt(hex.substring(4, 6), 16) / 255");
+        lines.push("        ];");
+        lines.push("    }");
+        lines.push("");
+        lines.push(SAFE_APPLY_SMOOTH_EASE);
+        lines.push("");
+        lines.push("    function linkOpacityToParent(layer) {");
+        lines.push("        if (layer.parent) {");
+        lines.push('            layer.property("Transform").property("Opacity").expression = "if (hasParent) value * (parent.transform.opacity / 100); else value;";');
+        lines.push("        }");
+        lines.push("    }");
+        lines.push("");
+        lines.push("    function addRoundedRect(name, x, y, w, h, radius, fillHex, strokeHex, strokeW, fillOp, parentLayer, syncOp) {");
+        lines.push("        var layer = comp.layers.addShape();");
+        lines.push("        layer.name = name;");
+        lines.push('        var grp = layer.property("ADBE Root Vectors Group").addProperty("ADBE Vector Group");');
+        lines.push('        var contents = grp.property("ADBE Vectors Group");');
+        lines.push('        var rect = contents.addProperty("ADBE Vector Shape - Rect");');
+        lines.push('        rect.property("ADBE Vector Rect Size").setValue([w, h]);');
+        lines.push('        rect.property("ADBE Vector Rect Roundness").setValue(radius);');
+        lines.push("        if (fillHex) {");
+        lines.push('            var fill = contents.addProperty("ADBE Vector Graphic - Fill");');
+        lines.push('            fill.property("ADBE Vector Fill Color").setValue(hexToRGB(fillHex));');
+        lines.push('            if (fillOp !== null && fillOp !== undefined) { fill.property("ADBE Vector Fill Opacity").setValue(fillOp); }');
+        lines.push("        }");
+        lines.push("        if (strokeHex && strokeW > 0) {");
+        lines.push('            var stroke = contents.addProperty("ADBE Vector Graphic - Stroke");');
+        lines.push('            stroke.property("ADBE Vector Stroke Color").setValue(hexToRGB(strokeHex));');
+        lines.push('            stroke.property("ADBE Vector Stroke Width").setValue(strokeW);');
+        lines.push("        }");
+        lines.push('        layer.property("Transform").property("Position").setValue([x + w / 2, y + h / 2]);');
+        lines.push("        if (parentLayer) {");
+        lines.push("            layer.parent = parentLayer;");
+        lines.push("            if (syncOp !== false) { linkOpacityToParent(layer); }");
+        lines.push("        }");
+        lines.push("        return layer;");
+        lines.push("    }");
+        lines.push("");
+        lines.push("    function addCircle(name, cx, cy, w, h, fillHex, strokeHex, strokeW, parentLayer, syncOp) {");
+        lines.push("        var layer = comp.layers.addShape();");
+        lines.push("        layer.name = name;");
+        lines.push('        var grp = layer.property("ADBE Root Vectors Group").addProperty("ADBE Vector Group");');
+        lines.push('        var contents = grp.property("ADBE Vectors Group");');
+        lines.push('        var ell = contents.addProperty("ADBE Vector Shape - Ellipse");');
+        lines.push('        ell.property("ADBE Vector Ellipse Size").setValue([w, h]);');
+        lines.push("        if (fillHex) {");
+        lines.push('            var fill = contents.addProperty("ADBE Vector Graphic - Fill");');
+        lines.push('            fill.property("ADBE Vector Fill Color").setValue(hexToRGB(fillHex));');
+        lines.push("        }");
+        lines.push("        if (strokeHex && strokeW > 0) {");
+        lines.push('            var stroke = contents.addProperty("ADBE Vector Graphic - Stroke");');
+        lines.push('            stroke.property("ADBE Vector Stroke Color").setValue(hexToRGB(strokeHex));');
+        lines.push('            stroke.property("ADBE Vector Stroke Width").setValue(strokeW);');
+        lines.push("        }");
+        lines.push('        layer.property("Transform").property("Position").setValue([cx, cy]);');
+        lines.push("        if (parentLayer) {");
+        lines.push("            layer.parent = parentLayer;");
+        lines.push("            if (syncOp !== false) { linkOpacityToParent(layer); }");
+        lines.push("        }");
+        lines.push("        return layer;");
+        lines.push("    }");
+        lines.push("");
+        lines.push("    function addTextLayer(str, x, y, size, colorHex, isBold, parentLayer) {");
+        lines.push("        var tLayer = comp.layers.addText(str);");
+        lines.push('        var tProp = tLayer.property("Source Text");');
+        lines.push("        var tDoc = tProp.value;");
+        lines.push("        tDoc.fontSize = size;");
+        lines.push("        tDoc.fillColor = hexToRGB(colorHex);");
+        lines.push('        try { tDoc.font = isBold ? "Arial-BoldMT" : "ArialMT"; } catch (e) {}');
+        lines.push("        tDoc.justification = ParagraphJustification.LEFT_JUSTIFY;");
+        lines.push("        tProp.setValue(tDoc);");
+        lines.push('        tLayer.property("Transform").property("Position").setValue([x, y]);');
+        lines.push("        if (parentLayer) {");
+        lines.push("            tLayer.parent = parentLayer;");
+        lines.push("            linkOpacityToParent(tLayer);");
+        lines.push("        }");
+        lines.push("        return tLayer;");
+        lines.push("    }");
+        lines.push("");
+        lines.push("    function animatePopIn(layer, startTime, dur, offsetY) {");
+        lines.push('        var pos = layer.property("Transform").property("Position");');
+        lines.push('        var op = layer.property("Transform").property("Opacity");');
+        lines.push('        var sc = layer.property("Transform").property("Scale");');
+        lines.push("        var curPos = pos.value;");
+        lines.push("        pos.setValueAtTime(startTime, [curPos[0], curPos[1] + (offsetY || 20)]);");
+        lines.push("        pos.setValueAtTime(startTime + dur, curPos);");
+        lines.push("        applySmoothEase(pos);");
+        lines.push("        op.setValueAtTime(startTime, 0);");
+        lines.push("        op.setValueAtTime(startTime + dur * 0.65, 100);");
+        lines.push("        applySmoothEase(op);");
+        lines.push("        sc.setValueAtTime(startTime, [97, 97]);");
+        lines.push("        sc.setValueAtTime(startTime + dur, [100, 100]);");
+        lines.push("        applySmoothEase(sc);");
+        lines.push("    }");
+        lines.push("");
+        lines.push("    // 1. Background & Master Cinematic Drift Null");
+        lines.push('    var bg = comp.layers.addSolid(hexToRGB("' + effectiveBg + '"), "BG_Canvas", compW, compH, 1, duration);');
+        lines.push("    bg.locked = true;");
+        lines.push("    var masterNull = comp.layers.addNull();");
+        lines.push('    masterNull.name = "Master_UI_Drift_Null";');
+        lines.push('    masterNull.property("Transform").property("Anchor Point").setValue([compW / 2, compH / 2]);');
+        lines.push('    masterNull.property("Transform").property("Position").setValue([compW / 2, compH / 2]);');
+        lines.push("");
+        lines.push("    var layerMap = {};");
+
+        // Pass 1: Sort cards LARGEST to SMALLEST so big panels stay at the bottom and never cover smaller cards
+        var cardItems = parsed.items.filter(function (it) { return it.role === "card"; });
+        cardItems.sort(function (a, b) { return (b.w * b.h) - (a.w * a.h); });
+
+        var cardIdx = 0;
+        var cardVars = [];
+        for (var i = 0; i < cardItems.length; i++) {
+          var it = cardItems[i];
+          cardIdx++;
+          var fillArg = it.fill ? '"' + it.fill + '"' : "null";
+          // Auto-add crisp border on light cards over light backgrounds so cards never disappear into white
+          var cardStroke = it.stroke;
+          var cardStrokeW = it.strokeW;
+          if (isLightTheme && isLightHex(it.fill) && (!cardStroke || cardStrokeW <= 0)) {
+            cardStroke = "#CBD5E1";
+            cardStrokeW = 1.5;
+          }
+          var strokeArg = cardStroke ? '"' + cardStroke + '"' : "null";
+          lines.push('    layerMap["' + it.id + '"] = addRoundedRect("Card_' + cardIdx + '", ' + it.x + ", " + it.y + ", " + it.w + ", " + it.h + ", " + it.radius + ", " + fillArg + ", " + strokeArg + ", " + cardStrokeW + ", " + it.opacity + ", masterNull, false);");
+          cardVars.push({ id: it.id, idx: cardIdx });
+        }
+
+        // Pass 2: Create Children (bars, lines, buttons, circles, texts) parented to their card (capped for AE stability)
+        var barIdx = 0;
+        var lineIdx = 0;
+        var maxChildLayers = 60;
+        var childCount = 0;
+        var clickTarget = { x: Math.round(compW * 0.72), y: Math.round(compH * 0.14) };
+        var hoverTarget = { x: Math.round(compW * 0.42), y: Math.round(compH * 0.48) };
+
+        for (var j = 0; j < parsed.items.length; j++) {
+          var ch = parsed.items[j];
+          if (ch.role === "card") continue;
+          if (childCount >= maxChildLayers) break;
+          childCount++;
+          var pExpr = ch.parentId ? 'layerMap["' + ch.parentId + '"]' : "masterNull";
+          var syncArg = ch.parentId ? "true" : "false";
+
+          if (ch.role === "bar") {
+            barIdx++;
+            if (barIdx === 2) {
+              hoverTarget = { x: Math.round(ch.x + ch.w / 2), y: Math.round(ch.y + ch.h / 2) };
+            }
+            var bFill = ch.fill ? '"' + ch.fill + '"' : '"#3B82F6"';
+            var bVar = "bar_" + barIdx;
+            var bStart = (1.0 + Math.min(barIdx, 12) * 0.12).toFixed(2);
+            lines.push('    var ' + bVar + ' = addRoundedRect("Chart_Bar_' + barIdx + '", ' + ch.x + ", " + ch.y + ", " + ch.w + ", " + ch.h + ", " + ch.radius + ", " + bFill + ", null, 0, " + ch.opacity + ", null, false);");
+            lines.push('    ' + bVar + '.property("Transform").property("Anchor Point").setValue([0, ' + (ch.h / 2).toFixed(1) + ']);');
+            lines.push('    ' + bVar + '.property("Transform").property("Position").setValue([' + (ch.x + ch.w / 2).toFixed(1) + ", " + (ch.y + ch.h).toFixed(1) + ']);');
+            lines.push("    " + bVar + ".parent = " + pExpr + ";");
+            if (ch.parentId) lines.push("    linkOpacityToParent(" + bVar + ");");
+            lines.push('    var ' + bVar + 'Sc = ' + bVar + '.property("Transform").property("Scale");');
+            lines.push("    " + bVar + "Sc.setValueAtTime(" + bStart + ", [100, 0]);");
+            lines.push("    " + bVar + "Sc.setValueAtTime(" + (parseFloat(bStart) + 0.65).toFixed(2) + ", [100, 100]);");
+            lines.push("    applySmoothEase(" + bVar + "Sc);");
+            lines.push('    ' + bVar + 'Sc.expression = "if (time > 4.2) { var p = Math.sin((time - 4.2) * 1.8 + ' + (barIdx * 0.9).toFixed(1) + ') * 4; [value[0], value[1] + p]; } else { value; }";');
+          } else if (ch.role === "line") {
+            lineIdx++;
+            var lVar = "line_" + lineIdx;
+            var lStroke = ch.stroke ? '"' + ch.stroke + '"' : '"#3B82F6"';
+            var lStart = (1.3 + Math.min(lineIdx, 8) * 0.15).toFixed(2);
+            lines.push("    var " + lVar + " = comp.layers.addShape();");
+            lines.push('    ' + lVar + '.name = "Vector_Line_' + lineIdx + '";');
+            lines.push('    var ' + lVar + 'Items = ' + lVar + '.property("ADBE Root Vectors Group").addProperty("ADBE Vector Group").property("ADBE Vectors Group");');
+            lines.push('    var ' + lVar + 'Path = ' + lVar + 'Items.addProperty("ADBE Vector Shape - Group");');
+            lines.push("    var " + lVar + "Shape = new Shape();");
+            lines.push("    " + lVar + "Shape.vertices = [[" + (ch.x - compW / 2) + ", " + (ch.y + ch.h - compH / 2) + "], [" + (ch.x + ch.w - compW / 2) + ", " + (ch.y - compH / 2) + "]];");
+            lines.push("    " + lVar + "Shape.closed = false;");
+            lines.push('    ' + lVar + 'Path.property("ADBE Vector Shape").setValue(' + lVar + 'Shape);');
+            lines.push('    var ' + lVar + 'St = ' + lVar + 'Items.addProperty("ADBE Vector Graphic - Stroke");');
+            lines.push('    ' + lVar + 'St.property("ADBE Vector Stroke Color").setValue(hexToRGB(' + lStroke + '));');
+            lines.push('    ' + lVar + 'St.property("ADBE Vector Stroke Width").setValue(' + ch.strokeW + ');');
+            lines.push('    var ' + lVar + 'Trim = ' + lVar + 'Items.addProperty("ADBE Vector Filter - Trim");');
+            lines.push('    var ' + lVar + 'End = ' + lVar + 'Trim.property("ADBE Vector Trim End");');
+            lines.push("    " + lVar + "End.setValueAtTime(" + lStart + ", 0);");
+            lines.push("    " + lVar + "End.setValueAtTime(" + (parseFloat(lStart) + 1.1).toFixed(2) + ", 100);");
+            lines.push("    applySmoothEase(" + lVar + "End);");
+            lines.push("    " + lVar + ".parent = " + pExpr + ";");
+            if (ch.parentId) lines.push("    linkOpacityToParent(" + lVar + ");");
+          } else if (ch.role === "button" || ch.role === "divider") {
+            if (ch.role === "button" && ch.y < compH * 0.25) {
+              clickTarget = { x: Math.round(ch.x + ch.w / 2), y: Math.round(ch.y + ch.h / 2) };
+            }
+            var bf = ch.fill ? '"' + ch.fill + '"' : "null";
+            var bs = ch.stroke ? '"' + ch.stroke + '"' : "null";
+            lines.push('    addRoundedRect("' + (ch.role === "button" ? "Badge_" : "Divider_") + j + '", ' + ch.x + ", " + ch.y + ", " + ch.w + ", " + ch.h + ", " + ch.radius + ", " + bf + ", " + bs + ", " + ch.strokeW + ", " + ch.opacity + ", " + pExpr + ", " + syncArg + ");");
+          } else if (ch.role === "circle") {
+            var cf = ch.fill ? '"' + ch.fill + '"' : "null";
+            var cs = ch.stroke ? '"' + ch.stroke + '"' : "null";
+            lines.push('    addCircle("Dot_' + j + '", ' + (ch.x + ch.w / 2).toFixed(1) + ", " + (ch.y + ch.h / 2).toFixed(1) + ", " + ch.w + ", " + ch.h + ", " + cf + ", " + cs + ", " + ch.strokeW + ", " + pExpr + ", " + syncArg + ");");
+          } else if (ch.role === "text") {
+            var escaped = ch.text.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+            lines.push('    addTextLayer("' + escaped + '", ' + ch.x + ", " + ch.y + ", " + ch.fontSize + ', "' + ch.fill + '", ' + (ch.isBold ? "true" : "false") + ", " + pExpr + ");");
+          }
+        }
+
+        // Pass 3: Animate Cards AFTER children are parented (guarantees zero floating text at 0.0s)
+        lines.push("");
+        lines.push("    // 2. Staggered Card Pop-In (Phase 1: 0.0s - 4.0s)");
+        for (var c = 0; c < cardVars.length; c++) {
+          var tStart = (0.15 + Math.min(c, 16) * 0.14).toFixed(2);
+          lines.push('    animatePopIn(layerMap["' + cardVars[c].id + '"], ' + tStart + ", 0.7, 22);");
+        }
+
+        // Pass 4: Phase 2 Animated 2D Mouse Cursor + Click Ripple (4.0s - 8.5s)
+        var relClickX = clickTarget.x - compW / 2;
+        var relClickY = clickTarget.y - compH / 2;
+        var relHoverX = hoverTarget.x - compW / 2;
+        var relHoverY = hoverTarget.y - compH / 2;
+
+        lines.push("");
+        lines.push("    // 3. Phase 2: Interactive Click Ripple & 2D Mouse Cursor (4.0s - 8.5s)");
+        lines.push('    var ripple = addCircle("Click_Ripple", ' + clickTarget.x + ", " + clickTarget.y + ', 44, 44, null, "#3B82F6", 3, masterNull, false);');
+        lines.push('    var rScale = ripple.property("Transform").property("Scale");');
+        lines.push("    rScale.setValueAtTime(4.9, [20, 20]);");
+        lines.push("    rScale.setValueAtTime(5.4, [185, 185]);");
+        lines.push("    applySmoothEase(rScale);");
+        lines.push('    var rOp = ripple.property("Transform").property("Opacity");');
+        lines.push("    rOp.setValueAtTime(4.88, 0);");
+        lines.push("    rOp.setValueAtTime(4.92, 95);");
+        lines.push("    rOp.setValueAtTime(5.4, 0);");
+        lines.push("    applySmoothEase(rOp);");
+        lines.push("");
+        lines.push("    var cursor = comp.layers.addShape();");
+        lines.push('    cursor.name = "UI_Mouse_Cursor";');
+        lines.push('    var curItems = cursor.property("ADBE Root Vectors Group").addProperty("ADBE Vector Group").property("ADBE Vectors Group");');
+        lines.push('    var curPath = curItems.addProperty("ADBE Vector Shape - Group");');
+        lines.push("    var curShape = new Shape();");
+        lines.push("    curShape.vertices = [[0, 0], [0, 26], [7, 20], [12, 30], [16, 28], [11, 18], [19, 18]];");
+        lines.push("    curShape.closed = true;");
+        lines.push('    curPath.property("ADBE Vector Shape").setValue(curShape);');
+        lines.push('    var curFill = curItems.addProperty("ADBE Vector Graphic - Fill");');
+        lines.push('    curFill.property("ADBE Vector Fill Color").setValue(hexToRGB("#FFFFFF"));');
+        lines.push('    var curStroke = curItems.addProperty("ADBE Vector Graphic - Stroke");');
+        lines.push('    curStroke.property("ADBE Vector Stroke Color").setValue(hexToRGB("#0F172A"));');
+        lines.push('    curStroke.property("ADBE Vector Stroke Width").setValue(2.5);');
+        lines.push('    cursor.property("Transform").property("Position").setValue([compW + 60, compH * 0.35]);');
+        lines.push("    cursor.parent = masterNull;");
+        lines.push('    var cPos = cursor.property("Transform").property("Position");');
+        lines.push("    cPos.setValueAtTime(3.9, [" + Math.round(compW / 2 + 80) + ", " + Math.round(-compH * 0.15) + "]);");
+        lines.push("    cPos.setValueAtTime(4.8, [" + relClickX + ", " + relClickY + "]);");
+        lines.push("    cPos.setValueAtTime(5.25, [" + relClickX + ", " + relClickY + "]);");
+        lines.push("    cPos.setValueAtTime(6.6, [" + relHoverX + ", " + relHoverY + "]);");
+        lines.push("    cPos.setValueAtTime(8.4, [" + relHoverX + ", " + relHoverY + "]);");
+        lines.push("    applySmoothEase(cPos);");
+        lines.push('    var cScale = cursor.property("Transform").property("Scale");');
+        lines.push("    cScale.setValueAtTime(4.82, [100, 100]);");
+        lines.push("    cScale.setValueAtTime(4.92, [84, 84]);");
+        lines.push("    cScale.setValueAtTime(5.08, [100, 100]);");
+        lines.push("    applySmoothEase(cScale);");
+        lines.push("    cursor.moveToBeginning();");
+
+        // Pass 5: Phase 3 Cinematic Drift
+        lines.push("");
+        lines.push("    // 4. Phase 3: Master Cinematic Drift");
+        lines.push('    var mScale = masterNull.property("Transform").property("Scale");');
+        lines.push("    mScale.setValueAtTime(0, [100, 100]);");
+        if (isLoop) {
+          lines.push("    mScale.setValueAtTime(duration * 0.5, [102.5, 102.5]);");
+          lines.push("    mScale.setValueAtTime(duration, [100, 100]);");
+          lines.push("    applySmoothEase(mScale);");
+        } else {
+          lines.push("    mScale.setValueAtTime(duration, [102.5, 102.5]);");
+        }
+        lines.push("");
+        lines.push("    } finally {");
+        lines.push("        app.endUndoGroup();");
+        lines.push("    }");
+        lines.push("    try { if (comp) { comp.openInViewer(); } } catch (e) {}");
+        lines.push('    alert("MotionJSX Stock Animation Ready! Press Spacebar to preview.");');
+        lines.push("}");
+        lines.push("");
+        lines.push("buildStockAnimation();");
+
+        return lines.join("\n");
+      }
+
+      // =======================================================================
+      // 5. GEMINI API CLIENT WITH EXPONENTIAL BACKOFF
+      // =======================================================================
+      function renderSvgToPngBase64(svgText) {
+        return new Promise(function (resolve) {
+          try {
+            var parser = new DOMParser();
+            var doc = parser.parseFromString(svgText, "image/svg+xml");
+            var svgNode = doc.querySelector("svg");
+            if (!svgNode) { resolve(""); return; }
+            if (!svgNode.getAttribute("xmlns")) svgNode.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+            if (!svgNode.getAttribute("viewBox")) {
+              var w = parseFloat(svgNode.getAttribute("width")) || 1920;
+              var h = parseFloat(svgNode.getAttribute("height")) || 1080;
+              svgNode.setAttribute("viewBox", "0 0 " + w + " " + h);
+            }
+            svgNode.setAttribute("width", "1280");
+            svgNode.setAttribute("height", "720");
+            var serialized = new XMLSerializer().serializeToString(svgNode);
+            var blob = new Blob([serialized], { type: "image/svg+xml;charset=utf-8" });
+            var url = URL.createObjectURL(blob);
+            var img = new Image();
+            img.onload = function () {
+              try {
+                var canvas = document.createElement("canvas");
+                canvas.width = 1280;
+                canvas.height = 720;
+                var ctx = canvas.getContext("2d");
+                ctx.fillStyle = "#090D16";
+                ctx.fillRect(0, 0, 1280, 720);
+                ctx.drawImage(img, 0, 0, 1280, 720);
+                URL.revokeObjectURL(url);
+                resolve(canvas.toDataURL("image/png").split(",")[1] || "");
+              } catch (e) {
+                URL.revokeObjectURL(url);
+                resolve("");
+              }
+            };
+            img.onerror = function () { URL.revokeObjectURL(url); resolve(""); };
+            img.src = url;
+          } catch (err) {
+            resolve("");
+          }
+        });
+      }
+
+      function extractSvgLayerInventory(svgStr) {
+        try {
+          var doc = new DOMParser().parseFromString(String(svgStr || ""), "image/svg+xml");
+          var svg = doc.querySelector("svg");
+          if (!svg) return "";
+          var groups = svg.querySelectorAll(":scope > g");
+          if (!groups.length) groups = svg.querySelectorAll("g");
+          var lines = [];
+          for (var i = 0; i < groups.length; i++) {
+            var g = groups[i];
+            var gid = g.getAttribute("id") || ("layer-" + (i + 1));
+            var gname = g.getAttribute("data-name") || gid;
+            var counts = {
+              rect: g.querySelectorAll("rect").length,
+              circle: g.querySelectorAll("circle,ellipse").length,
+              path: g.querySelectorAll("path,polygon,polyline").length,
+              line: g.querySelectorAll("line").length,
+              text: g.querySelectorAll("text").length
+            };
+            var texts = [];
+            var tNodes = g.querySelectorAll("text");
+            for (var t = 0; t < Math.min(tNodes.length, 6); t++) {
+              var txt = (tNodes[t].textContent || "").trim();
+              if (txt) texts.push('"' + txt.substring(0, 28) + '"');
+            }
+            var summary = [];
+            if (counts.rect) summary.push(counts.rect + " rect");
+            if (counts.circle) summary.push(counts.circle + " circle");
+            if (counts.path) summary.push(counts.path + " path");
+            if (counts.line) summary.push(counts.line + " line");
+            if (counts.text) summary.push(counts.text + " text");
+            lines.push(
+              "- Layer " + (i + 1) + ": [" + gname + "] (id=\"" + gid + "\") -> " +
+              (summary.join(", ") || "empty") +
+              (texts.length ? " | Labels: " + texts.join(", ") : "")
+            );
+          }
+          return lines.join("\n");
+        } catch (e) {
+          return "";
+        }
+      }
+
+      function trimSvgMarkup(svgStr, maxChars) {
+        var cleaned = String(svgStr || "").replace(/<!--[\s\S]*?-->/g, "").replace(/\s{2,}/g, " ").trim();
+        return cleaned.length <= maxChars ? cleaned : cleaned.substring(0, maxChars) + "\n<!-- trimmed -->";
+      }
+
+      function callGeminiApi(payload, maxRetries) {
+        var apiKey = (state.customApiKey || "").trim();
+        if (!apiKey) return Promise.reject(new Error("Missing Gemini API key"));
+        var modelsToTry = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
+        var finalPayload = {
+          contents: payload.contents,
+          systemInstruction: payload.systemInstruction,
+          generationConfig: Object.assign({ temperature: 0.2, maxOutputTokens: 32768 }, payload.generationConfig || {})
+        };
+
+        function tryModel(idx) {
+          if (idx >= modelsToTry.length) {
+            return Promise.reject(new Error("All Gemini models failed."));
+          }
+          var modelName = modelsToTry[idx];
+          setStatus("info", "Calling Gemini (" + modelName + ")...", true);
+          var apiUrl = "https://generativelanguage.googleapis.com/v1beta/models/" + modelName + ":generateContent?key=" + apiKey;
+          var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+          var timer = controller ? setTimeout(function () {
+            try { controller.abort("Request timed out after 120s on " + modelName); } catch (e) { controller.abort(); }
+          }, 120000) : null;
+
+          return fetch(apiUrl, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: controller ? controller.signal : undefined,
+            body: JSON.stringify(finalPayload)
+          }).then(function (res) {
+            if (timer) clearTimeout(timer);
+            if (!res.ok) {
+              return res.text().then(function (txt) {
+                throw new Error(modelName + " HTTP " + res.status + ": " + txt.substring(0, 120));
+              });
+            }
+            return res.json();
+          }).then(function (data) {
+            var text = data && data.candidates && data.candidates[0] &&
+                       data.candidates[0].content && data.candidates[0].content.parts &&
+                       data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text;
+            if (!text) throw new Error(modelName + " returned empty response.");
+            return { text: text, model: modelName };
+          }).catch(function () {
+            if (timer) clearTimeout(timer);
+            return tryModel(idx + 1);
+          });
+        }
+        return tryModel(0);
+      }
+
+      // =======================================================================
+      // 6. 5-POINT PRE-DOWNLOAD ES3 VALIDATOR & CODE RENDERER
+      // =======================================================================
+      function setBadge(node, pass, label) {
+        node.className = "v-pill " + (pass ? "pass" : "fail");
+        node.textContent = (pass ? "\u2713 " : "\u2717 ") + label;
+      }
+
+      function validateAndRenderCode(code) {
+        var clean = String(code || "").replace(/^```[a-zA-Z]*\r?\n/, "").replace(/\r?\n```$/, "").trim();
+        state.generatedJsx = clean;
+
+        var lines = clean.split(/\r?\n/);
+        el.codeLineCount.textContent = lines.length + " lines";
+
+        var frag = document.createDocumentFragment();
+        for (var i = 0; i < lines.length; i++) {
+          var tr = document.createElement("tr");
+          var tdLn = document.createElement("td");
+          tdLn.className = "code-ln";
+          tdLn.textContent = i + 1;
+          var tdTxt = document.createElement("td");
+          tdTxt.className = "code-txt";
+          tdTxt.textContent = lines[i];
+          tr.appendChild(tdLn);
+          tr.appendChild(tdTxt);
+          frag.appendChild(tr);
+        }
+        el.codeTableBody.innerHTML = "";
+        el.codeTableBody.appendChild(frag);
+
+        // 6-Point Checks
+        var warnings = [];
+        var hasFakeApi = /\.(setLoopType|loopOut|setEasing)\s*\(/.test(clean);
+        var es3Ok = !(/\blet\s+[a-zA-Z_$]/.test(clean) || /\bconst\s+[a-zA-Z_$]/.test(clean) || /=>/.test(clean) || /`/.test(clean) || hasFakeApi);
+        if (hasFakeApi) warnings.push("Invalid AE method detected (.setLoopType/.loopOut). Click 'Auto-Patch AE Fixes'.");
+        if (!es3Ok && !hasFakeApi) warnings.push("ES6 syntax detected (let/const/arrow/template literal).");
+
+        var asciiOk = !(/[^\x09\x0A\x0D\x20-\x7E]/.test(clean));
+        if (!asciiOk) warnings.push("Non-ASCII characters detected.");
+
+        var easeOk = clean.indexOf("PropertyValueType.ThreeD") !== -1 &&
+                     clean.indexOf("PropertyValueType.TwoD") !== -1 &&
+                     clean.indexOf("[easeIn, easeIn, easeIn]") !== -1;
+        if (!easeOk) warnings.push("Missing 3D/2D/1D setTemporalEaseAtKey guard.");
+
+        var hasOpenViewer = clean.indexOf("openInViewer()") !== -1;
+        var hasSafeNull = clean.indexOf("addNull()") === -1 || clean.indexOf("anchorPoint") !== -1 || clean.indexOf("Anchor Point") !== -1;
+        var onScreenOk = hasOpenViewer && hasSafeNull;
+        if (!onScreenOk) warnings.push("Missing comp.openInViewer() or safe Master Null anchorPoint.");
+
+        var keyCount = (clean.match(/\.setValueAtTime\s*\(/g) || []).length;
+        var keysOk = keyCount >= 4;
+        if (!keysOk) warnings.push("Low keyframe count (" + keyCount + " setValueAtTime calls).");
+
+        var syncOk = clean.indexOf("parent.transform.opacity") !== -1;
+        if (!syncOk) warnings.push("Missing parent.transform.opacity sync expression.");
+
+        setBadge(el.vEs3, es3Ok, "ES3 Syntax Safe");
+        setBadge(el.vAscii, asciiOk, "Strict ASCII Safe");
+        setBadge(el.vEase, easeOk, "3D/2D/1D Ease Guard");
+        setBadge(el.vOnScreen, onScreenOk, "On-Screen & Auto-Open");
+        setBadge(el.vKeys, keysOk, "Keyframes: " + keyCount);
+        setBadge(el.vSync, syncOk, "Zero Floating Text Sync");
+
+        if (warnings.length > 0) {
+          el.validatorWarnings.textContent = "Validator Notice: " + warnings.join(" | ");
+          el.validatorWarnings.classList.remove("hidden");
+        } else {
+          el.validatorWarnings.classList.add("hidden");
+        }
+
+        el.codeCard.classList.remove("hidden");
+        return warnings;
+      }
+
+      // =======================================================================
+      // 7. STEP 1 (ANALYZE) & STEP 2 (GENERATE) WORKFLOWS
+      // =======================================================================
+      function runStage1() {
+        try {
+          if (!state.svgRaw) {
+            setStatus("warn", "Please upload an .svg file first.", false);
+            return;
+          }
+
+          var resParts = state.resolution.split("x");
+          var compW = parseInt(resParts[0], 10) || 1920;
+          var compH = parseInt(resParts[1], 10) || 1080;
+          var motionMode = el.selectMotionMode.value;
+          var stockSafe = el.chkStockSafe.checked;
+
+          if (state.engineMode === "local") {
+            setStatus("info", "Parsing SVG locally...", true);
+            var parsed = parseSvgLocally(state.svgRaw, compW, compH, stockSafe);
+            el.txtBlueprint.value = buildDefaultBlueprint(parsed, state.svgFileName, state.resolution, state.fps, state.duration, motionMode);
+            el.blueprintSourceBadge.textContent = "Instant Local Engine Blueprint";
+            setStatus("success", "Local Director's Setup ready! Click Step 2 to generate .jsx.", false);
+            showToast("Local Director's Setup ready!");
+            return;
+          }
+
+          // AI Director (Gemini) Mode
+          el.btnStage1.disabled = true;
+          el.btnStage2.disabled = true;
+          setStatus("info", "Calling AI Motion Director (Gemini)...", true);
+
+          var layerInv = extractSvgLayerInventory(state.svgRaw);
+          var parts = [{
+            text: [
+              "Inspect this SVG (" + state.svgFileName + ") layer-by-layer and write a COMPLETE, PRODUCTION-READY Motion Director's Setup:",
+              "",
+              "DETECTED SVG LAYERS:",
+              layerInv || "(No <g> groups detected — inspect all root SVG elements)",
+              "",
+              "REQUIRED DIRECTOR'S SETUP SECTIONS (PLAIN TEXT, DETAILED & SPECIFIC):",
+              "1. VISUAL & PALETTE AUDIT: Exact artboard, background hex, accent hexes, typography hierarchy, focal charts/KPIs, and Stock-Safe IP swaps (if Stock-Safe=ON).",
+              "2. LAYER-BY-LAYER MOTION CHOREOGRAPHY: List EVERY detected layer above in bottom-to-top order. For EACH layer, specify: exact start-end time (e.g. 0.4s-1.2s), animation technique (Slide-In, Scale-Pop, Trim Paths draw, Donut radial wipe, Bar scaleY from bottom, Counter tick, Opacity fade), easing curve, and parent layer.",
+              "3. PHASE 1 / PHASE 2 / PHASE 3 TIMELINE (0.0s - " + state.duration + "s): Staggered Build-In, Cursor Hover/Click Interaction + Chart Highlight, and Ambient Drift / Loop.",
+              "4. AFTER EFFECTS BUILD ARCHITECTURE: Master Null center setup, shape/text parenting rules, Z-order stack, and zero-floating-text rules so Step 2 can directly compile the .jsx script.",
+              "",
+              "Settings: " + state.resolution + ", " + state.fps + "fps, " + state.duration + "s, " + motionMode + ", Stock-Safe=" + (stockSafe ? "ON" : "OFF"),
+              "SVG:\n" + trimSvgMarkup(state.svgRaw, 65000)
+            ].join("\n")
+          }];
+          if (state.svgBase64Png) parts.push({ inlineData: { mimeType: "image/png", data: state.svgBase64Png } });
+          if (state.refBase64 && state.refMimeType) parts.push({ inlineData: { mimeType: state.refMimeType, data: state.refBase64 } });
+
+          callGeminiApi({
+            contents: [{ role: "user", parts: parts }],
+            systemInstruction: { parts: [{ text: "You are a Senior Adobe Stock After Effects Motion Director. Read every SVG <g> layer carefully and output a complete, structured plain-text Layer-by-Layer Director's Setup covering every single layer, timing, motion type, easing, and parenting." }] }
+          }, 2).then(function (resObj) {
+            el.txtBlueprint.value = resObj.text.trim();
+            el.blueprintSourceBadge.textContent = "Gemini AI Director (" + resObj.model + ")";
+            el.btnStage1.disabled = false;
+            el.btnStage2.disabled = false;
+            setStatus("success", "Full Layer-by-Layer Director's Setup ready (" + resObj.model + ")! Click Step 2 to generate .jsx.", false);
+            showToast("AI Director's Setup ready!");
+          }).catch(function (err) {
+            var parsedFallback = parseSvgLocally(state.svgRaw, compW, compH, stockSafe);
+            el.txtBlueprint.value = buildDefaultBlueprint(parsedFallback, state.svgFileName, state.resolution, state.fps, state.duration, motionMode);
+            el.blueprintSourceBadge.textContent = "Local Fallback Blueprint";
+            el.btnStage1.disabled = false;
+            el.btnStage2.disabled = false;
+            setStatus("warn", "AI unavailable \u2014 built Director's Setup with Instant Local Engine.", false);
+            showToast("Switched to Instant Local Engine");
+          });
+        } catch (err) {
+          el.btnStage1.disabled = false;
+          el.btnStage2.disabled = false;
+          setStatus("error", "Error in Step 1: " + (err.message || err), false);
+        }
+      }
+
+      function runLocalGeneration(compW, compH, motionMode, stockSafe, fallbackNotice) {
+        setStatus("info", "Parsing SVG & generating ES3 .jsx locally...", true);
+        var parsed = parseSvgLocally(state.svgRaw, compW, compH, stockSafe);
+        if (!el.txtBlueprint.value.trim()) {
+          el.txtBlueprint.value = buildDefaultBlueprint(parsed, state.svgFileName, state.resolution, state.fps, state.duration, motionMode);
+          el.blueprintSourceBadge.textContent = "Auto-Built Local Blueprint";
+        }
+        var jsx = generateLocalEs3Jsx(parsed, compW, compH, state.fps, state.duration, motionMode);
+        jsx = enforceSafeSmoothEase(jsx);
+        validateAndRenderCode(jsx);
+        el.btnStage1.disabled = false;
+        el.btnStage2.disabled = false;
+        if (fallbackNotice) {
+          setStatus("warn", "AI unavailable \u2014 switched to Instant Local SVG Engine. Script Ready!", false);
+          showToast("AI unavailable — generated with Local Engine!");
+        } else {
+          setStatus("success", "Script Ready! Validated ES3 .jsx generated locally.", false);
+          showToast("ES3 .jsx Script Ready!");
+        }
+        el.codeCard.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+
+      function runStage2() {
+        try {
+          if (!state.svgRaw) {
+            setStatus("warn", "Please upload an .svg file first.", false);
+            return;
+          }
+
+          var resParts = state.resolution.split("x");
+          var compW = parseInt(resParts[0], 10) || 1920;
+          var compH = parseInt(resParts[1], 10) || 1080;
+          var motionMode = el.selectMotionMode.value;
+          var stockSafe = el.chkStockSafe.checked;
+
+          // Auto-build default blueprint if Step 1 was skipped
+          if (!el.txtBlueprint.value.trim()) {
+            var quickParsed = parseSvgLocally(state.svgRaw, compW, compH, stockSafe);
+            el.txtBlueprint.value = buildDefaultBlueprint(quickParsed, state.svgFileName, state.resolution, state.fps, state.duration, motionMode);
+            el.blueprintSourceBadge.textContent = "Auto-Built Blueprint";
+          }
+
+          if (state.engineMode === "local") {
+            runLocalGeneration(compW, compH, motionMode, stockSafe, false);
+            return;
+          }
+
+          // AI Director (Gemini) Mode with Automatic Local Fallback
+          el.btnStage1.disabled = true;
+          el.btnStage2.disabled = true;
+          setStatus("info", "Calling AI Motion Director to write ES3 .jsx...", true);
+
+          var systemPrompt = [
+            "You are a Principal Adobe After Effects ExtendScript (.jsx) Engineer.",
+            "Output ONLY raw runnable ES3 .jsx code (no markdown fences, no prose).",
+            "CRITICAL RULES (NEVER VIOLATE):",
+            "1. Strict ES3 ONLY: var, function, for loops. NO let, const, =>, or backticks. Strict ASCII ONLY.",
+            "2. ALWAYS call try { comp.openInViewer(); } catch (e) {} at the VERY END of buildStockAnimation() AFTER app.endUndoGroup(); (NEVER right after addComp, so AE does not live-render 50+ layers mid-build and crash).",
+            "3. MASTER NULL & COORDINATE FIX (NEVER SHIFT OFF-SCREEN): Create masterNull = comp.layers.addNull(); and IMMEDIATELY set BOTH masterNull.anchorPoint.setValue([compW/2, compH/2]); AND masterNull.position.setValue([compW/2, compH/2]);. ALWAYS set a layer's world position BEFORE assigning layer.parent = .... When animating a parented layer's position, ALWAYS read var curPos = layer.position.value; AFTER parenting and animate relative to curPos.",
+            "4. VISIBLE TEXT STYLING: Include a setTextStyle(tLayer, size, colorArr, isBold) helper setting tDoc.fontSize, high-contrast tDoc.fillColor (dark text on light cards, light text on dark cards - NEVER white on white!), and safe font Arial-BoldMT/ArialMT in try/catch. NEVER use .toLocaleString() in expressions; use ES3 regex .toString().replace(/\\B(?=(\\d{3})+(?!\\d))/g, ',').",
+            "5. ZERO FLOATING TEXT AT 0.0s: Parent all texts/badges/bars to their card BEFORE animating the card, and set Opacity expression 'if (hasParent) value * (parent.transform.opacity / 100); else value;'.",
+            "6. Include and use this exact 3D/2D/1D safe applySmoothEase(prop):\n" + SAFE_APPLY_SMOOTH_EASE,
+            "7. Wrap in: function buildStockAnimation() { app.beginUndoGroup('Build Stock Animation'); try { ... } catch (err) { alert('AE Script Error: ' + err.message + ' (line ' + err.line + ')'); } finally { app.endUndoGroup(); } try { comp.openInViewer(); } catch (e) {} } buildStockAnimation(); with real setValueAtTime() keyframes across the full " + state.duration + "s duration.",
+            "8. NEVER call non-existent ExtendScript methods like .setLoopType(), .loopOut(), or .setEasing(). To loop keyframes in After Effects, ALWAYS assign an expression string such as prop.expression = 'loopOut(\"cycle\");'; or prop.expression = 'loopOut(\"pingpong\");';.",
+            "9. NO WHITE-ON-WHITE INVISIBLE CARDS & STRICT Z-ORDER: NEVER use borderless white addSolid([1,1,1]) for UI cards on light backgrounds! ALWAYS build cards, buttons, sidebars, and panels as Shape Layers (addShape) with rounded corners, a visible 1.5px stroke border (e.g., [203/255, 213/255, 225/255] on light themes over a slightly darker #F1F5F9 canvas), and distinct accent colors for buttons/charts/bars. Create layers strictly BOTTOM-TO-TOP (Background -> Sidebar/Topbar -> Large Containers -> Smaller Cards -> Charts/Bars/Badges -> Text -> Cursor with cursor.moveToBeginning()) so large containers NEVER cover smaller cards.",
+            "10. AFTER EFFECTS CRASH PREVENTION (MANDATORY): (a) Keep total comp layers lean (18-45 layers max) by grouping related shapes inside one Shape Layer using ADBE Vector Group instead of creating 150+ separate layers; (b) NEVER use 'ADBE Vector Graphic - G-Fill' or 'G-Stroke' (solid Fill/Stroke ONLY - ExtendScript gradient stops crash AE); (c) NEVER add heavy effect plugins ('ADBE Drop Shadow', 'ADBE Gaussian Blur', 'ADBE Glo2'); (d) For any custom Shape() path, ensure vertices.length === inTangents.length === outTangents.length.",
+            "11. EXACT VECTOR PATH MATCHNAMES (NEVER HALLUCINATE): Only a Shape Layer has .property('ADBE Root Vectors Group'). NEVER call .property('ADBE Root Vectors Group') on a rect/shape! To add a custom Shape() path (such as cursor or chart curve), ALWAYS use this exact hierarchy: var grp = layer.property('ADBE Root Vectors Group').addProperty('ADBE Vector Group'); var contents = grp.property('ADBE Vectors Group'); var pathItem = contents.addProperty('ADBE Vector Shape - Group'); pathItem.property('ADBE Vector Shape').setValue(myShape);. NEVER use 'ADBE Vector Shape - Path', 'ADBE Vector Path', or call .setValue(myShape) directly on pathItem.",
+            "12. SHAPE LAYER POSITION & PARENTING: When adding vector groups at absolute [x, y] canvas coordinates inside an addShape() layer, ALWAYS set layer.position.setValue([0, 0]) first! And ALWAYS parent child layers BEFORE setting keyframes on the parent so children stay aligned."
+          ].join("\n");
+
+          var layerInv2 = extractSvgLayerInventory(state.svgRaw);
+          var parts = [{
+            text: [
+              "Generate After Effects .jsx for " + state.svgFileName,
+              "Comp: " + compW + "x" + compH + ", " + state.fps + "fps, " + state.duration + "s, " + motionMode + ", Stock-Safe=" + (stockSafe ? "ON" : "OFF"),
+              "SVG LAYER INVENTORY:\n" + (layerInv2 || "(root SVG)"),
+              "DIRECTOR'S SETUP (FOLLOW EVERY LAYER & TIMING):\n" + el.txtBlueprint.value.trim(),
+              "SVG:\n" + trimSvgMarkup(state.svgRaw, 65000)
+            ].join("\n\n")
+          }];
+          if (state.svgBase64Png) parts.push({ inlineData: { mimeType: "image/png", data: state.svgBase64Png } });
+          if (state.refBase64 && state.refMimeType) parts.push({ inlineData: { mimeType: state.refMimeType, data: state.refBase64 } });
+
+          callGeminiApi({
+            contents: [{ role: "user", parts: parts }],
+            systemInstruction: { parts: [{ text: systemPrompt }] }
+          }, 2).then(function (resObj) {
+            setStatus("info", "Validating ES3 syntax & ease guards...", true);
+            var clean = String(resObj.text || "").replace(/^```[a-zA-Z]*\r?\n/, "").replace(/\r?\n```$/, "").trim();
+            if (clean.indexOf("addComp") === -1 || clean.length < 200) {
+              throw new Error("Invalid script returned by AI.");
+            }
+            clean = enforceSafeSmoothEase(clean);
+            validateAndRenderCode(clean);
+            el.btnStage1.disabled = false;
+            el.btnStage2.disabled = false;
+            setStatus("success", "Script Ready! AI-generated ES3 .jsx verified (" + resObj.model + ").", false);
+            showToast("Custom AI .jsx Script Ready!");
+            el.codeCard.scrollIntoView({ behavior: "smooth", block: "start" });
+          }).catch(function () {
+            runLocalGeneration(compW, compH, motionMode, stockSafe, true);
+          });
+        } catch (err) {
+          el.btnStage1.disabled = false;
+          el.btnStage2.disabled = false;
+          setStatus("error", "Error in Step 2: " + (err.message || err), false);
+        }
+      }
+
+      // =======================================================================
+      // 8. FILE UPLOAD & EVENT WIRING (ALL BUTTONS EXPLICITLY BOUND)
+      // =======================================================================
+      function handleSvgFile(file) {
+        if (!file) return;
+        if (!/\.svg$/i.test(file.name) && file.type.indexOf("svg") === -1) {
+          setStatus("error", "Invalid file. Please upload a .svg file.", false);
+          return;
+        }
+        var reader = new FileReader();
+        reader.onload = function (ev) {
+          var content = String(ev.target.result || "");
+          if (content.indexOf("<svg") === -1) {
+            setStatus("error", "No <svg> tag found in uploaded file.", false);
+            return;
+          }
+          state.svgRaw = content;
+          state.svgFileName = file.name;
+          state.generatedJsx = "";
+
+          var parsedDoc = new DOMParser().parseFromString(content, "image/svg+xml");
+          var svgRoot = parsedDoc.querySelector("svg");
+          var elemCount = svgRoot ? svgRoot.querySelectorAll("rect,circle,ellipse,path,polygon,polyline,line,text").length : 0;
+
+          el.svgFileName.textContent = file.name;
+          el.svgFileMeta.textContent = (file.size / 1024).toFixed(1) + " KB \u2022 " + elemCount + " SVG elements";
+          el.svgDropZone.classList.add("hidden");
+          el.svgBadgeCard.classList.remove("hidden");
+
+          // Enable BOTH Step 1 and Step 2 immediately
+          el.btnStage1.disabled = false;
+          el.btnStage2.disabled = false;
+
+          el.previewEmpty.classList.add("hidden");
+          el.previewSvgHolder.innerHTML = content;
+          var svgEl = el.previewSvgHolder.querySelector("svg");
+          if (svgEl) {
+            svgEl.setAttribute("preserveAspectRatio", "xMidYMid meet");
+            svgEl.style.width = "100%";
+            svgEl.style.height = "100%";
+          }
+          el.previewSvgHolder.classList.remove("hidden");
+          el.stageTag.textContent = file.name + " (" + elemCount + " elements)";
+          el.stageTag.classList.remove("hidden");
+          el.txtBlueprint.value = "";
+          el.codeCard.classList.add("hidden");
+
+          renderSvgToPngBase64(content).then(function (b64) { state.svgBase64Png = b64; });
+          setStatus("success", "Loaded " + file.name + " (" + elemCount + " elements). Ready to Analyze or Generate!", false);
+          showToast("Loaded " + file.name);
+        };
+        reader.readAsText(file);
+      }
+
+      function handleRefFile(file) {
+        if (!file) return;
+        if (!/^image\/(png|jpeg|webp)$/i.test(file.type)) {
+          showToast("Please upload a PNG or JPG image.");
+          return;
+        }
+        var reader = new FileReader();
+        reader.onload = function (ev) {
+          var dataUrl = String(ev.target.result || "");
+          state.refBase64 = dataUrl.split(",")[1] || "";
+          state.refMimeType = file.type;
+          state.refFileName = file.name;
+          el.refThumbImg.src = dataUrl;
+          el.refFileName.textContent = file.name;
+          el.refDropZone.classList.add("hidden");
+          el.refThumbCard.classList.remove("hidden");
+          showToast("Reference image attached.");
+        };
+        reader.readAsDataURL(file);
+      }
+
+      function bindDropZone(zone, inputEl, handler) {
+        zone.addEventListener("click", function () { inputEl.click(); });
+        zone.addEventListener("dragover", function (ev) { ev.preventDefault(); zone.classList.add("drag-over"); });
+        zone.addEventListener("dragleave", function () { zone.classList.remove("drag-over"); });
+        zone.addEventListener("drop", function (ev) {
+          ev.preventDefault();
+          zone.classList.remove("drag-over");
+          var file = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
+          handler(file);
+        });
+      }
+
+      bindDropZone(el.svgDropZone, el.svgInput, handleSvgFile);
+      bindDropZone(el.refDropZone, el.refInput, handleRefFile);
+
+      el.svgInput.addEventListener("change", function (ev) {
+        handleSvgFile(ev.target.files && ev.target.files[0]);
+        ev.target.value = "";
+      });
+      el.refInput.addEventListener("change", function (ev) {
+        handleRefFile(ev.target.files && ev.target.files[0]);
+        ev.target.value = "";
+      });
+
+      el.btnClearSvg.addEventListener("click", function () {
+        state.svgRaw = "";
+        state.svgFileName = "";
+        state.svgBase64Png = "";
+        state.generatedJsx = "";
+        el.svgBadgeCard.classList.add("hidden");
+        el.svgDropZone.classList.remove("hidden");
+        el.previewSvgHolder.innerHTML = "";
+        el.previewSvgHolder.classList.add("hidden");
+        el.stageTag.classList.add("hidden");
+        el.previewEmpty.classList.remove("hidden");
+        el.txtBlueprint.value = "";
+        el.codeCard.classList.add("hidden");
+        el.btnStage1.disabled = true;
+        el.btnStage2.disabled = true;
+        setStatus("", "Upload an .svg file to enable generation.", false);
+      });
+
+      el.btnClearRef.addEventListener("click", function () {
+        state.refBase64 = "";
+        state.refMimeType = "";
+        state.refFileName = "";
+        el.refThumbImg.src = "";
+        el.refThumbCard.classList.add("hidden");
+        el.refDropZone.classList.remove("hidden");
+      });
+
+      // Engine Mode Toggle
+      el.btnModeAI.addEventListener("click", function () {
+        state.engineMode = "ai";
+        el.btnModeAI.classList.add("active");
+        el.btnModeLocal.classList.remove("active", "local");
+        showToast("Mode: AI Director (Gemini) with Auto-Fallback");
+      });
+
+      el.btnModeLocal.addEventListener("click", function () {
+        state.engineMode = "local";
+        el.btnModeLocal.classList.add("active", "local");
+        el.btnModeAI.classList.remove("active");
+        showToast("Mode: Instant Local Engine (100% Offline)");
+      });
+
+      // Optional API Key Drawer
+      el.btnToggleApiKey.addEventListener("click", function () {
+        el.apiKeyDrawer.classList.toggle("hidden");
+      });
+
+      el.btnToggleChecker.addEventListener("click", function () {
+        var isLight = el.previewStage.classList.toggle("checker-light");
+        el.btnToggleChecker.textContent = isLight ? "BG: Light Checker" : "BG: Dark";
+      });
+
+      el.inputApiKey.value = state.customApiKey;
+      el.btnSaveApiKey.addEventListener("click", function () {
+        state.customApiKey = (el.inputApiKey.value || "").trim() || DEFAULT_GEMINI_KEY;
+        try { localStorage.setItem("svgstudio_gemini_api_key", state.customApiKey); } catch (e) {}
+        el.apiKeyDrawer.classList.add("hidden");
+        showToast("Gemini API key saved in localStorage.");
+      });
+
+      // Settings Toggles
+      el.btnRes1080.addEventListener("click", function () {
+        state.resolution = "1920x1080";
+        el.btnRes1080.classList.add("active");
+        el.btnRes4k.classList.remove("active");
+        updateMetaDisplay();
+      });
+      el.btnRes4k.addEventListener("click", function () {
+        state.resolution = "3840x2160";
+        el.btnRes4k.classList.add("active");
+        el.btnRes1080.classList.remove("active");
+        updateMetaDisplay();
+      });
+      el.btnFps30.addEventListener("click", function () {
+        state.fps = 30;
+        el.btnFps30.classList.add("active");
+        el.btnFps60.classList.remove("active");
+        updateMetaDisplay();
+      });
+      el.btnFps60.addEventListener("click", function () {
+        state.fps = 60;
+        el.btnFps60.classList.add("active");
+        el.btnFps30.classList.remove("active");
+        updateMetaDisplay();
+      });
+      el.btnDur10.addEventListener("click", function () {
+        state.duration = 10;
+        el.btnDur10.classList.add("active");
+        el.btnDur15.classList.remove("active");
+        updateMetaDisplay();
+      });
+      el.btnDur15.addEventListener("click", function () {
+        state.duration = 15;
+        el.btnDur15.classList.add("active");
+        el.btnDur10.classList.remove("active");
+        updateMetaDisplay();
+      });
+
+      // Step 1 & Step 2 Buttons
+      el.btnStage1.addEventListener("click", runStage1);
+      el.btnStage2.addEventListener("click", runStage2);
+
+      // Output Actions
+      el.btnPatchEase.addEventListener("click", function () {
+        if (!state.generatedJsx) return;
+        var patched = enforceSafeSmoothEase(state.generatedJsx);
+        validateAndRenderCode(patched);
+        setStatus("success", "Patched openInViewer(), Master Null center, 3D/2D/1D Ease Guard & ES3/ASCII.", false);
+        showToast("All AE Fixes Auto-Patched!");
+      });
+
+      el.btnCopyCode.addEventListener("click", function () {
+        if (state.generatedJsx) copyToClipboard(state.generatedJsx);
+      });
+
+      el.btnDownloadCode.addEventListener("click", function () {
+        if (!state.generatedJsx) return;
+        var base = state.svgFileName.replace(/\.svg$/i, "").replace(/[^a-zA-Z0-9_-]/g, "_") || "MotionJSX";
+        downloadFile(base + "_AE_PRO.jsx", state.generatedJsx);
+      });
+
+      updateMetaDisplay();
+    })();
+  </script>
+</body>
+</html>

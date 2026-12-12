@@ -1336,3 +1336,149 @@ def test_generate_svg_animation_builds_stage_bundle_and_recompile_skips_it(monke
 
 
 
+
+
+def test_svg_clip_path_use_href_text_evenodd_and_dasharray():
+    import desktop.svg_animator as svg_anim
+
+    rich_svg = """
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 240">
+        <defs>
+            <clipPath id="HalfClip">
+                <rect x="20" y="20" width="140" height="140" />
+            </clipPath>
+            <circle id="BadgeDot" cx="300" cy="70" r="18" fill="#10b981" />
+        </defs>
+        <g clip-path="url(#HalfClip)">
+            <rect x="20" y="20" width="220" height="140" rx="16" fill="#3b82f6" />
+        </g>
+        <use href="#BadgeDot" />
+        <path d="M220,110 L280,110 L280,170 L220,170 Z M235,125 L265,125 L265,155 L235,155 Z" fill="#f59e0b" fill-rule="evenodd" />
+        <line x1="40" y1="190" x2="200" y2="190" stroke="#0f172a" stroke-width="4" stroke-dasharray="10,6" />
+        <text x="60" y="220" font-size="22" font-weight="bold" fill="#1e293b">RenderPy<tspan fill="#3b82f6">!</tspan></text>
+    </svg>
+    """
+    parsed = svg_anim.parse_svg_document(rich_svg)
+    assert parsed["success"] is True
+    assert parsed["elements_count"] >= 5
+
+    # Verify clip_calls, evenodd fill_rule, stroke_dash, and text_spec made it into elements
+    assert any(el.get("clip_calls") for el in parsed["elements"])
+    assert any(el.get("fill_rule") == "evenodd" for el in parsed["elements"])
+    assert any(el.get("stroke_dash") == [10.0, 6.0] for el in parsed["elements"])
+    assert any(el.get("text_spec") for el in parsed["elements"])
+
+    res = svg_anim.generate_svg_animation(rich_svg, preset="auto", duration=4.0, width=480, height=270, fps=24, api_key="")
+    assert res["success"] is True
+    ns = {}
+    exec(res["code"], ns)
+    surf = ns["render"](2.0)
+    assert surf.get_width() == 480 and surf.get_height() == 270
+
+
+def test_character_illustration_named_groups_and_flat_constellations():
+    import re
+    import desktop.svg_animator as svg_anim
+
+    # Scene modeled after real Illustrator character artwork: background + curvy blob + speech bubble + desk + laptop + woman(head/body/hands) + mug + steam + two 4-petal sparkles
+    char_svg = """
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720">
+        <g id="Background"><rect width="1200" height="720" fill="#4bb0b4" /></g>
+        <g id="Backdrop_Blob"><path d="M220,610 C150,420 260,120 600,150 C920,180 1020,440 940,610 Z" fill="#7cd2d2" /></g>
+        <g id="Heart_Bubble">
+            <rect x="760" y="110" width="220" height="160" rx="22" fill="#f58174" />
+            <circle cx="870" cy="190" r="46" fill="#ffffff" />
+            <path d="M870,175 C885,155 910,180 870,215 C830,180 855,155 870,175 Z" fill="#f68075" />
+        </g>
+        <g id="Coffee_Steam">
+            <path d="M905,500 C898,470 915,445 905,420" stroke="#bfe8ea" stroke-width="5" fill="none" />
+            <path d="M925,500 C918,470 935,445 925,420" stroke="#bfe8ea" stroke-width="5" fill="none" />
+        </g>
+        <g id="Coffee_Mug">
+            <rect x="880" y="510" width="70" height="95" rx="10" fill="#acdcb2" />
+            <circle cx="915" cy="558" r="14" fill="#ffffff" />
+        </g>
+        <g id="Sparkles">
+            <g id="Sparkle_1">
+                <rect x="260" y="210" width="6" height="14" rx="3" transform="rotate(-45 263 217)" fill="#4db1b5" />
+                <rect x="260" y="226" width="6" height="14" rx="3" transform="rotate(-135 263 233)" fill="#4db1b5" />
+                <rect x="276" y="226" width="6" height="14" rx="3" transform="rotate(135 279 233)" fill="#4db1b5" />
+                <rect x="276" y="210" width="6" height="14" rx="3" transform="rotate(45 279 217)" fill="#4db1b5" />
+            </g>
+            <g id="Sparkle_2">
+                <rect x="650" y="110" width="6" height="14" rx="3" transform="rotate(-45 653 117)" fill="#4db1b5" />
+                <rect x="650" y="126" width="6" height="14" rx="3" transform="rotate(-135 653 133)" fill="#4db1b5" />
+                <rect x="666" y="126" width="6" height="14" rx="3" transform="rotate(135 669 133)" fill="#4db1b5" />
+                <rect x="666" y="110" width="6" height="14" rx="3" transform="rotate(45 669 117)" fill="#4db1b5" />
+            </g>
+        </g>
+        <g id="Desk"><rect x="160" y="610" width="880" height="32" rx="16" fill="#d9f2f7" /></g>
+        <g id="Woman">
+            <g id="Head">
+                <path d="M400,260 C400,190 520,190 520,260 C530,320 510,380 460,380 C410,380 390,320 400,260 Z" fill="#f3ead4" />
+                <circle cx="465" cy="295" r="42" fill="#d79c6d" />
+            </g>
+            <g id="Body">
+                <path d="M350,608 L385,400 C420,380 510,380 545,400 L585,608 Z" fill="#df7d7a" />
+            </g>
+            <g id="Hands">
+                <path d="M370,575 L560,575 L575,605 L360,605 Z" fill="#d79c6d" />
+            </g>
+        </g>
+        <g id="Laptop">
+            <path d="M580,608 L630,420 L830,420 L780,608 Z" fill="#ffffff" />
+            <circle cx="705" cy="510" r="24" fill="#bedfe5" />
+        </g>
+    </svg>
+    """
+    parsed = svg_anim.parse_svg_document(char_svg)
+    plan = svg_anim._build_default_choreography(parsed)
+
+    assert plan.get("scene_kind") == "character_illustration"
+    assert plan["flow_links"] == []
+    by_name = {g["name"]: g for g in plan["groups"]}
+    assert "main_window" not in by_name
+    assert by_name["desk"]["role"] == "chassis" and by_name["desk"]["grounded"] is True
+    assert by_name["laptop"]["grounded"] is True
+    assert by_name["coffee_mug"]["grounded"] is True
+    assert by_name["woman__head"]["parent_group"] == "woman__body"
+    assert by_name["woman__hands"]["parent_group"] == "woman__body"
+    assert len(by_name["sparkle_1"]["elements"]) == 4
+    assert len(by_name["sparkle_2"]["elements"]) == 4
+    assert all(not g.get("halo_ripple") for g in plan["groups"])
+
+    # Verify flattened ungrouped copy also refuses UI window/card hallucination & keeps 4-petal sparkles intact
+    flat_svg = re.sub(r"</?g\b[^>]*>", "", char_svg)
+    flat_plan = svg_anim._build_default_choreography(svg_anim.parse_svg_document(flat_svg))
+    assert flat_plan.get("scene_kind") == "character_illustration"
+    assert flat_plan["flow_links"] == []
+    assert not any(g["name"] == "main_window" for g in flat_plan["groups"])
+    sparkle_groups = [g for g in flat_plan["groups"] if g["name"].startswith("sparkle_cluster_")]
+    assert len(sparkle_groups) == 2
+    assert all(len(g["elements"]) == 4 for g in sparkle_groups)
+
+
+def test_svg_strict_model_blocks_silent_structural_fallback(monkeypatch):
+    import desktop.svg_animator as svg_anim
+
+    simple_svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><circle cx="100" cy="100" r="60" fill="#3b82f6"/></svg>'
+
+    def boom(*a, **k):
+        raise RuntimeError("Quota exhausted on gemini-4-hydrogen")
+
+    monkeypatch.setattr(svg_anim, "_call_gemini", boom)
+
+    res = svg_anim.generate_svg_animation(
+        simple_svg,
+        preset="auto",
+        duration=4.0,
+        width=480,
+        height=270,
+        fps=24,
+        api_key="AIzaTestDummyKey123456",
+        model="gemini-4-hydrogen",
+        strict_model=True,
+    )
+    assert res["success"] is False
+    assert res["requested_model"] == "gemini-4-hydrogen"
+    assert "gemini-4-hydrogen" in res["error"]

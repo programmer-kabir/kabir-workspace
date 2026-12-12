@@ -1,9 +1,9 @@
-const STORAGE_KEY = 'sunamshop_site_content_v2';
+const STORAGE_KEY = 'sunamshop_site_content_v3';
 
 export const DEFAULT_SITE_CONTENT = {
   brand: {
-    site_name: 'Sunamshop',
-    navbar_company: 'Supplylink Bangladesh Ltd.',
+    site_name: 'SUNAM.SHOP',
+    navbar_company: 'SupplyLink',
     navbar_mobile_trust: '১০০ পরিবার',
     footer_brand: 'Sunamshop.com',
     footer_badge: 'Powered by Supplylink Bangladesh Ltd.',

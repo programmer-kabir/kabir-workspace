@@ -18,6 +18,7 @@ import {
 import MembershipCardPreview from '../components/MembershipCardPreview';
 import Footer from '../components/Footer';
 import MobileBottomNav from '../components/MobileBottomNav';
+import { BrandLogo } from '../components/Navbar';
 import { apiFetch, apiUrl, compressImageFile } from '../utils/api';
 import { downloadMembershipCardPng } from '../utils/cardPng';
 import { formatBdt, formatFileSize, toBnDigits } from '../utils/formatters';
@@ -207,33 +208,7 @@ export default function DashboardPage() {
       {/* Header */}
       <header className="sticky top-0 z-30 border-b border-white/10 bg-[#022c22] text-white shadow-md safe-pt">
         <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
-          <Link to="/" className="group flex min-w-0 items-center gap-2.5">
-            <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 via-emerald-500 to-teal-600 text-slate-950 shadow-lg shadow-emerald-500/25 ring-1 ring-white/25 transition-transform duration-200 group-hover:scale-105">
-              <svg
-                className="h-5 w-5 text-slate-950"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z" />
-                <path d="M3 6h18" />
-                <path d="M16 10a4 4 0 0 1-8 0" />
-              </svg>
-              <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-[#022c22]" />
-            </div>
-            <div className="min-w-0 leading-none">
-              <p className="truncate text-[16px] font-extrabold tracking-tight text-white">
-                Sunamshop
-              </p>
-              <p className="mt-1 truncate text-[10px] font-medium tracking-wide text-slate-300/90">
-                ইনভেস্টর ড্যাশবোর্ড • <span className="text-emerald-300">Supplylink</span>
-              </p>
-            </div>
-          </Link>
+          <BrandLogo />
 
           <div className="flex shrink-0 items-center gap-2">
             <button

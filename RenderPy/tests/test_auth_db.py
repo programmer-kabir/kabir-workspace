@@ -135,3 +135,101 @@ def test_safe_user_path_blocks_traversal_and_cross_user(db: AuthDB):
     assert db.resolve_safe_user_path(f"users/{bob['id']}/vid_1.mp4", alice["id"]) is None
     assert db.resolve_safe_user_path("../../etc/passwd", alice["id"]) is None
     assert db.is_path_in_user_dir(good, bob["id"]) is False
+
+
+def test_user_api_key_pool_rules_and_isolation(db: AuthDB):
+    alice = db.register_user("keyalice", "keyalice@example.com", "AlicePass123!")
+    bob = db.register_user("keybob", "keybob@example.com", "BobPass123!")
+
+    # Initial setup enforces >=3 unique valid keys
+    with pytest.raises(AuthValidationError):
+        db.save_user_api_keys(alice["id"], ["AIzaKeyAlpha1111", "AIzaKeyBeta2222"], mode="append")
+    with pytest.raises(AuthValidationError):
+        db.save_user_api_keys(
+            alice["id"],
+            ["AIzaKeyAlpha1111", "AIzaKeyAlpha1111", "AIzaKeyBeta2222"],
+            mode="replace",
+        )
+    with pytest.raises(AuthValidationError):
+        db.save_user_api_keys(alice["id"], ["short", "AIzaKeyBeta2222", "AIzaKeyGamma3333"], mode="replace")
+
+    saved = db.save_user_api_keys(
+        alice["id"],
+        [
+            {"api_key": "AIzaKeyAlpha111111", "label": "Primary"},
+            {"api_key": "AIzaKeyBeta222222", "label": "Backup 1"},
+            {"api_key": "AIzaKeyGamma333333", "label": "Backup 2"},
+        ],
+        mode="replace",
+    )
+    assert len(saved) == 3
+    assert all("api_key" not in item and "••••" in item["masked_key"] for item in saved)
+    assert db.get_raw_user_api_keys(alice["id"]) == [
+        "AIzaKeyAlpha111111",
+        "AIzaKeyBeta222222",
+        "AIzaKeyGamma333333",
+    ]
+    assert db.list_user_api_keys(bob["id"]) == []
+
+    # Later the user can add 1 or more keys anytime ("pore ja ditam pair")
+    expanded = db.save_user_api_keys(
+        alice["id"],
+        [{"api_key": "AIzaKeyDelta444444", "label": "Extra 4"}],
+        mode="append",
+    )
+    assert len(expanded) == 4
+
+    # Deleting above floor works; dropping below 3 is rejected unless clearing all
+    remaining = db.delete_user_api_key(alice["id"], expanded[3]["id"])
+    assert len(remaining) == 3
+    with pytest.raises(AuthValidationError):
+        db.delete_user_api_key(alice["id"], remaining[0]["id"])
+    with pytest.raises(AuthValidationError):
+        db.delete_user_api_key(bob["id"], remaining[0]["id"])
+
+    assert db.clear_user_api_keys(alice["id"]) == 3
+    assert db.list_user_api_keys(alice["id"]) == []
+
+
+def test_api_key_usage_telemetry_and_shared_bucket_detection(db: AuthDB):
+    alice = db.register_user("telemetry_alice", "talice@example.com", "AlicePass123!")
+    db.save_user_api_keys(
+        alice["id"],
+        [
+            {"api_key": "AIzaKeyAlpha1111111", "label": "K1"},
+            {"api_key": "AIzaKeyBeta2222222", "label": "K2"},
+            {"api_key": "AIzaKeyGamma333333", "label": "K3"},
+        ],
+        mode="replace",
+    )
+
+    err_msg_1 = "Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: gemini-4-hydrogen. Please retry in 3h7m26s."
+    err_msg_2 = "Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: gemini-4-hydrogen. Please retry in 3h7m24s."
+    db.record_api_key_event("AIzaKeyAlpha1111111", "gemini-4-hydrogen", 429, err_msg_1)
+    db.record_api_key_event("AIzaKeyBeta2222222", "gemini-4-hydrogen", 429, err_msg_2)
+    db.record_api_key_event("AIzaKeyGamma333333", "gemini-4-hydrogen", 200, "")
+
+    recs = db.get_user_api_key_records(alice["id"])
+    rows, summary = db.get_keys_usage_details(
+        recs,
+        focus_model="gemini-4-hydrogen",
+        known_limits={"gemini-4-hydrogen": 20},
+    )
+    assert len(rows) == 3
+    assert all("api_key" not in r for r in rows)
+
+    k1 = next(r for r in rows if r["label"] == "K1")
+    k3 = next(r for r in rows if r["label"] == "K3")
+    assert k1["focus_usage"]["daily_limit"] == 20
+    assert k1["focus_usage"]["limit_verified"] is True
+    assert k1["focus_usage"]["remaining_est"] == 0
+    assert k1["focus_usage"]["cooldown_active"] is True
+    assert k1["focus_usage"]["reset_in_seconds"] > 10000
+    assert k3["requests_today"] == 1
+    assert k3["focus_usage"]["remaining_est"] == 19
+    assert k3["focus_usage"]["cooldown_active"] is False
+
+    assert summary["focus_working"] == 1
+    assert summary["focus_exhausted"] == 2
+    assert summary["focus_remaining_est"] == 19
+    assert summary["shared_bucket_suspected"] is True

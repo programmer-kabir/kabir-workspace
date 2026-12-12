@@ -8,45 +8,65 @@ const NAV_LINKS = [
   { to: '/#interest-form', hash: '#interest-form', label: 'আগ্রহী ফর্ম' },
 ];
 
+export function BrandLogo({ siteName = 'SUNAM.SHOP', subtitle = 'Powered by SupplyLink' }) {
+  const isDefaultSunam = /^sunam\.?shop$/i.test(String(siteName || '').trim());
+
+  return (
+    <Link to="/#top" className="group flex min-w-0 items-center gap-2.5">
+      <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 via-emerald-500 to-teal-600 text-slate-950 shadow-lg shadow-emerald-500/25 ring-1 ring-white/25 transition-transform duration-200 group-hover:scale-105">
+        <svg
+          className="h-5 w-5 text-slate-950"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z" />
+          <path d="M3 6h18" />
+          <path d="M16 10a4 4 0 0 1-8 0" />
+        </svg>
+        <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-[#022c22]" />
+      </div>
+
+      <div className="min-w-0 leading-none">
+        <p className="text-[17px] font-extrabold tracking-tight text-white">
+          {isDefaultSunam ? (
+            <>
+              SUNAM<span className="text-amber-400">.</span>
+              <span className="text-emerald-400">SHOP</span>
+            </>
+          ) : (
+            siteName
+          )}
+        </p>
+        <p className="mt-1 truncate text-[10px] font-medium tracking-wide text-slate-300/90">
+          {subtitle}
+        </p>
+      </div>
+    </Link>
+  );
+}
+
 export default function Navbar({ brand: brandProp }) {
   const brand = brandProp || getInitialSiteContent().brand;
   const { pathname, hash } = useLocation();
 
   const isLogin = pathname === '/login';
+  const companySub = /^supplylink(\s+bangladesh\s+ltd\.?)?$/i.test(String(brand.navbar_company || '').trim())
+    ? 'SupplyLink'
+    : brand.navbar_company;
 
   return (
     <header className="sticky top-0 z-40 border-b border-white/10 bg-[#022c22] text-white shadow-md safe-pt">
       <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
-        {/* Left: Gradient Bag Icon + Existing Brand Content */}
-        <Link to="/#top" className="group flex min-w-0 items-center gap-2.5">
-          <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 via-emerald-500 to-teal-600 text-slate-950 shadow-lg shadow-emerald-500/25 ring-1 ring-white/25 transition-transform duration-200 group-hover:scale-105">
-            <svg
-              className="h-5 w-5 text-slate-950"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z" />
-              <path d="M3 6h18" />
-              <path d="M16 10a4 4 0 0 1-8 0" />
-            </svg>
-            <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-[#022c22]" />
-          </div>
-
-          <div className="min-w-0 leading-none">
-            <p className="text-[17px] font-extrabold tracking-tight text-white">
-              {brand.site_name}
-            </p>
-            <p className="mt-1 truncate text-[10px] font-medium tracking-wide text-slate-300/90">
-              <span className="sm:hidden">{brand.navbar_company}</span>
-              <span className="hidden sm:inline">Powered by {brand.navbar_company}</span>
-            </p>
-          </div>
-        </Link>
+        {/* Left: Gradient Bag Icon + SUNAM.SHOP Brand */}
+        <BrandLogo
+          siteName={brand.site_name}
+          subtitle={`Powered by ${companySub}`}
+        />
 
         {/* Center: Clean Desktop Nav Links (Hidden on Mobile) */}
         <nav className="hidden items-center gap-5 text-xs font-semibold text-slate-300 md:flex">

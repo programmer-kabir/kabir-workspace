@@ -264,6 +264,7 @@ export default function AiAgentChatSidebar({
           thread_id: threadId,
           message: clean,
           context: ctx,
+          strict_model: Boolean(latestSummaryRef.current.strictModel ?? true),
         });
 
         if (!res.success || !res.assistant_message) {
@@ -524,7 +525,18 @@ export default function AiAgentChatSidebar({
       {errorBanner && (
         <div className="mx-3 mt-2.5 flex items-start gap-2 rounded-xl border border-rose-500/35 bg-rose-950/40 px-3 py-2 text-[11px] text-rose-200">
           <AlertCircle className="h-3.5 w-3.5 text-rose-400 shrink-0 mt-0.5" />
-          <span className="flex-1 leading-snug break-words">{errorBanner}</span>
+          <div className="flex-1 min-w-0 space-y-1.5">
+            <span className="leading-snug break-words block">{errorBanner}</span>
+            {/(api key|quota|429|401|403|gemini)/i.test(errorBanner) && (
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new Event('renderpy:open-api-keys'))}
+                className="rounded-lg border border-amber-400/40 bg-amber-500/20 px-2.5 py-1 text-[10px] font-bold text-amber-200 hover:bg-amber-500/30 transition"
+              >
+                Add / Rotate API Keys
+              </button>
+            )}
+          </div>
           <button
             type="button"
             onClick={() => setErrorBanner(null)}

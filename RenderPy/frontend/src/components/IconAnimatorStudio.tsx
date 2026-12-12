@@ -23,6 +23,10 @@ import {
   ChevronDown,
   Layers,
   Package,
+  Cpu,
+  KeyRound,
+  Lock,
+  Unlock,
 } from 'lucide-react';
 import { studioApi, AgentAction, SavedIconRecord, StockBundleMeta, triggerBrowserBlobDownload } from '../services/api';
 import { SystemInfo } from '../types/pywebview';
@@ -89,7 +93,38 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = ({
   isAgentChatOpen = false,
   onVideoSaved,
 }) => {
-  const { updateSummary, registerIconAdapter, setGlobalRender } = useStudioAgent();
+  const { summary, updateSummary, registerIconAdapter, setGlobalRender } = useStudioAgent();
+  const [aiModelsList, setAiModelsList] = useState<Array<{ id: string; name: string; tag: string }>>([
+    { id: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen', tag: 'Flagship AI' },
+    { id: 'gemini-3-flash-preview', name: 'Gemini 3 Flash Preview', tag: 'Upgraded Vision' },
+    { id: 'gemini-3.5-flash', name: 'Gemini 3.5 Flash', tag: 'Active & Fast' },
+    { id: 'gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash Lite', tag: 'Fast Fallback' },
+    { id: 'gemini-3.1-flash-lite', name: 'Gemini 3.1 Flash Lite', tag: 'Creative Lite' },
+    { id: 'gemini-flash-lite-latest', name: 'Gemini Flash Lite Latest', tag: 'Ultra-Fast' },
+  ]);
+  const [iconKeysCount, setIconKeysCount] = useState<number>(0);
+  const selectedAiModel = summary.preferredModel || 'gemini-4-hydrogen';
+  const strictAiModel = summary.strictModel ?? true;
+
+  useEffect(() => {
+    let active = true;
+    studioApi.get_ai_status(selectedAiModel).then((st) => {
+      if (!active) return;
+      if (st.available_models && st.available_models.length > 0) {
+        setAiModelsList(st.available_models);
+      }
+      setIconKeysCount(st.active_keys_count ?? 0);
+    }).catch(() => {});
+    const onKeysUpd = (ev: Event) => {
+      const detail = (ev as CustomEvent)?.detail;
+      if (active && detail) setIconKeysCount(detail.active_keys_count ?? 0);
+    };
+    window.addEventListener('renderpy:ai-keys-updated', onKeysUpd);
+    return () => {
+      active = false;
+      window.removeEventListener('renderpy:ai-keys-updated', onKeysUpd);
+    };
+  }, [selectedAiModel]);
   // Batch Queue
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [activeIndex, setActiveIndex] = useState<number>(0);
@@ -350,6 +385,8 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = ({
         svg_content: targetItem.rawSvg,
         name_hint: targetItem.name,
         user_direction: customUserDirection,
+        model: selectedAiModel,
+        strict_model: strictAiModel,
       });
 
       if (res.success) {
@@ -426,13 +463,23 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = ({
           });
         }
 
-        showToast(`AI animated "${nextName}"!`);
+        showToast(
+          res.fallback_used && res.model_used
+            ? `AI animated "${nextName}" via fallback ${res.model_used}`
+            : `AI animated "${nextName}" (${res.model_used || selectedAiModel})!`
+        );
       } else {
         throw new Error(res.error || 'AI Director unavailable');
       }
-    } catch {
-      showToast('Applied built-in stagger animation.');
-      setPreset('stagger-pop');
+    } catch (err: any) {
+      const msg = err?.message || 'AI Director unavailable.';
+      if (strictAiModel) {
+        setRenderError(msg);
+        showToast(msg);
+      } else {
+        showToast('Applied built-in stagger animation.');
+        setPreset('stagger-pop');
+      }
     } finally {
       setIsAiGenerating(false);
       iconLiveRef.current.isAiGenerating = false;
@@ -1058,6 +1105,8 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = ({
         height: h,
         fps: 30,
         name_hint: exportItem.name,
+        model: selectedAiModel,
+        strict_model: backendPreset === 'ai_custom' ? strictAiModel : false,
         speed: live.speed,
       });
 
@@ -1196,6 +1245,8 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = ({
           height: h,
           fps: 30,
           name_hint: t.item.name,
+          model: selectedAiModel,
+          strict_model: backendPreset === 'ai_custom' ? strictAiModel : false,
           speed: live.speed,
         });
 
@@ -2094,6 +2145,50 @@ export const IconAnimatorStudio: React.FC<IconAnimatorStudioProps> = ({
                 placeholder="Optional vibe (e.g. playful bounce, SaaS)..."
                 className="w-full rounded-xl border border-white/10 bg-slate-900/80 px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-sky-400 focus:outline-none"
               />
+
+              <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-2 space-y-1.5">
+                <div className="flex items-center justify-between text-[10px]">
+                  <span className="font-semibold text-slate-300 flex items-center gap-1">
+                    <Cpu className="h-3 w-3 text-sky-400" />
+                    <span>Model</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => window.dispatchEvent(new Event('renderpy:open-api-keys'))}
+                    className="inline-flex items-center gap-1 text-sky-300 hover:text-sky-200 font-semibold"
+                  >
+                    <KeyRound className="h-2.5 w-2.5" />
+                    <span>Keys ({iconKeysCount})</span>
+                  </button>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <select
+                    aria-label="Icon AI Model"
+                    value={selectedAiModel}
+                    onChange={(e) => updateSummary({ preferredModel: e.target.value })}
+                    className="flex-1 min-w-0 rounded-lg border border-white/10 bg-slate-900/95 px-2 py-1 text-[11px] font-semibold text-white focus:border-sky-400 focus:outline-none"
+                  >
+                    {aiModelsList.map((m) => (
+                      <option key={m.id} value={m.id} className="bg-slate-900 text-white">
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => updateSummary({ strictModel: !strictAiModel })}
+                    title="Strict Model Lock"
+                    className={`rounded-lg border px-2 py-1 text-[10px] font-bold flex items-center gap-1 shrink-0 ${
+                      strictAiModel
+                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200'
+                        : 'border-amber-500/40 bg-amber-500/10 text-amber-200'
+                    }`}
+                  >
+                    {strictAiModel ? <Lock className="h-2.5 w-2.5" /> : <Unlock className="h-2.5 w-2.5" />}
+                    <span>{strictAiModel ? 'Lock' : 'Auto'}</span>
+                  </button>
+                </div>
+              </div>
 
               <button
                 type="button"

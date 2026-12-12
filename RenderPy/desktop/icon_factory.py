@@ -24,7 +24,15 @@ if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 from desktop.bridge import RenderPyBridge
-from desktop.ai_generator import _call_gemini, _get_api_key, _validate_script
+from desktop.ai_generator import (
+    _call_gemini,
+    _get_api_key,
+    _scrub_key_secrets,
+    _validate_script,
+    get_last_gemini_call_info,
+    is_strict_model_active,
+    strict_model_scope,
+)
 from desktop.svg_animator import parse_svg_path, parse_color, _serialize_cairo_calls
 
 
@@ -315,6 +323,7 @@ def ai_direct_icon(
     user_direction: str = "",
     api_key: Optional[str] = None,
     model: Optional[str] = None,
+    strict_model: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """
     Use Gemini AI to analyze icon semantics, engineer custom loop motion CSS keyframes,
@@ -368,7 +377,17 @@ def ai_direct_icon(
         "rigged": rig_res,
     }
 
+    eff_strict = bool(strict_model if strict_model is not None else is_strict_model_active())
     if not key:
+        if eff_strict and (model or "").strip():
+            return {
+                "success": False,
+                "error": f"No Gemini API key configured to run locked model '{model}'.",
+                "requested_model": str(model or ""),
+            }
+        fallback_result["model_used"] = "icon-fallback-css"
+        fallback_result["modelUsed"] = "icon-fallback-css"
+        fallback_result["requested_model"] = str(model or "")
         return fallback_result
 
     prompt = f"""
@@ -398,7 +417,9 @@ detectedTitle, detectedNiche, motionConcept, primaryColorHex, secondaryColorHex,
     sys_instruction = "You are a specialized JSON-only Microstock Metadata and Motion Graphics Director."
 
     try:
-        raw_text, used_model = _call_gemini(prompt, sys_instruction, key, model)
+        with strict_model_scope(eff_strict):
+            raw_text, used_model = _call_gemini(prompt, sys_instruction, key, model)
+            call_info = get_last_gemini_call_info()
         json_match = re.search(r"\{[\s\S]*\}", raw_text)
         if json_match:
             parsed = json.loads(json_match.group(0))
@@ -436,12 +457,30 @@ detectedTitle, detectedNiche, motionConcept, primaryColorHex, secondaryColorHex,
                 "recommended_preset": preset_choice,
                 "modelUsed": used_model,
                 "model_used": used_model,
+                "requested_model": str(model or call_info.get("requested_model") or used_model),
+                "fallback_used": bool(call_info.get("fallback_used", False)),
+                "fallback_reason": call_info.get("fallback_reason") or "",
                 "rigged": rig_res,
             }
     except Exception as e:
-        fallback_result["warning"] = f"AI fallback used: {str(e)}"
+        err_msg = _scrub_key_secrets(str(e))
+        if eff_strict and (model or "").strip():
+            return {
+                "success": False,
+                "error": err_msg,
+                "requested_model": str(model or ""),
+            }
+        fallback_result["warning"] = f"AI fallback used: {err_msg}"
+        fallback_result["model_used"] = "icon-fallback-css"
+        fallback_result["modelUsed"] = "icon-fallback-css"
+        fallback_result["requested_model"] = str(model or "")
+        fallback_result["fallback_used"] = bool((model or "").strip())
+        fallback_result["fallback_reason"] = err_msg
         return fallback_result
 
+    fallback_result["model_used"] = "icon-fallback-css"
+    fallback_result["modelUsed"] = "icon-fallback-css"
+    fallback_result["requested_model"] = str(model or "")
     return fallback_result
 
 
@@ -754,6 +793,7 @@ def build_icon_animation_package(
     name_hint: str = "",
     model: Optional[str] = None,
     speed: float = 1.0,
+    api_key: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Compile SVG into validated PyCairo script ready for immediate rendering."""
     rig_res = rig_svg_document(svg_text)
@@ -787,7 +827,7 @@ def build_icon_animation_package(
 
     bridge = RenderPyBridge()
     meta = bridge.inspect_script(script_path)
-    ai_meta = ai_direct_icon(svg_text, name_hint=name_hint, model=model)
+    ai_meta = ai_direct_icon(svg_text, name_hint=name_hint, api_key=api_key, model=model)
 
     return {
         "success": True,
@@ -795,6 +835,10 @@ def build_icon_animation_package(
         "code": code,
         "metadata": meta,
         "ai_metadata": ai_meta,
+        "model_used": ai_meta.get("model_used"),
+        "requested_model": ai_meta.get("requested_model"),
+        "fallback_used": bool(ai_meta.get("fallback_used", False)),
+        "fallback_reason": ai_meta.get("fallback_reason") or ai_meta.get("warning") or "",
         "layers_count": rig_res.get("layers_count"),
         "preset": preset,
         "backdrop": backdrop,

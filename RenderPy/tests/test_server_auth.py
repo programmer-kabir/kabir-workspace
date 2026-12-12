@@ -593,3 +593,160 @@ def test_bulk_delete_isolation_and_limits(server_ctx):
     )
     assert st_ad == 200 and res_ad["deleted_count"] == 2 and set(res_ad["deleted_ids"]) == set(created_alice)
     assert alice.json_req("GET", "/api/videos")[2]["total"] == 0
+
+
+def test_user_api_keys_routes_and_ai_pool_forwarding(server_ctx, monkeypatch):
+    unauth = SimpleWSGIClient(srv.app)
+    assert unauth.json_req("GET", "/api/ai/keys")[0] == 401
+    assert unauth.json_req("POST", "/api/ai/keys", {"keys": ["AIza111111111111"]})[0] == 401
+    assert unauth.json_req("DELETE", "/api/ai/keys")[0] == 401
+
+    alice = SimpleWSGIClient(srv.app)
+    bob = SimpleWSGIClient(srv.app)
+    alice.json_req("POST", "/api/auth/register", {"username": "keyroutealice", "email": "kra@example.com", "password": "Password1!"})
+    bob.json_req("POST", "/api/auth/register", {"username": "keyroutebob", "email": "krb@example.com", "password": "Password1!"})
+
+    # Reject fewer than 3 keys at initial setup
+    st_low, _, res_low = alice.json_req(
+        "POST",
+        "/api/ai/keys",
+        {"keys": [{"api_key": "AIzaRouteAlpha1111"}, {"api_key": "AIzaRouteBeta22222"}]},
+    )
+    assert st_low == 400 and res_low["success"] is False
+
+    # Save 3 keys via array + bulk raw_text -> masked in response, no raw keys leaked
+    k1 = "AIzaRouteAlphaSecret1111"
+    k2 = "AIzaRouteBetaSecret22222"
+    k3 = "AIzaRouteGammaSecret3333"
+    k4 = "AIzaRouteDeltaSecret4444"
+    st_ok, _, res_ok = alice.json_req(
+        "POST",
+        "/api/ai/keys",
+        {
+            "keys": [{"api_key": k1, "label": "Main 1"}],
+            "raw_text": f"{k2}\n{k3}",
+            "mode": "replace",
+        },
+    )
+    assert st_ok == 200 and res_ok["success"] is True
+    assert res_ok["source"] == "custom" and res_ok["active_keys_count"] == 3
+    body_dump = json.dumps(res_ok)
+    for secret in (k1, k2, k3):
+        assert secret not in body_dump
+
+    # Add 1 extra key later ("append") -> 4 active keys
+    st_add, _, res_add = alice.json_req(
+        "POST",
+        "/api/ai/keys",
+        {"raw_text": k4, "mode": "append"},
+    )
+    assert st_add == 200 and res_add["active_keys_count"] == 4
+
+    # AI routes forward Alice's 4-key rotation pool, while Bob gets None (.env fallback)
+    captured: list[tuple[str, object]] = []
+
+    def fake_gen_script(**kwargs):
+        captured.append(("ai_generate", kwargs.get("api_key")))
+        return {"success": False, "error": "mocked"}
+
+    def fake_ai_direct(**kwargs):
+        captured.append(("icon_ai_direct", kwargs.get("api_key")))
+        return {"success": True, "motionConcept": "mock"}
+
+    def fake_agent_turn(**kwargs):
+        captured.append(("agent_chat", kwargs.get("api_key")))
+        return {"success": True, "reply": "ok", "steps": [], "actions": []}
+
+    monkeypatch.setattr(srv, "generate_animation_script", fake_gen_script)
+    monkeypatch.setattr(srv, "ai_direct_icon", fake_ai_direct)
+    monkeypatch.setattr(srv, "run_agent_turn", fake_agent_turn)
+
+    alice.json_req("POST", "/api/ai/generate", {"prompt": "test animation"})
+    alice.json_req("POST", "/api/icon-factory/ai-direct", {"svg_content": "<svg viewBox='0 0 10 10'><circle cx='5' cy='5' r='3'/></svg>"})
+    alice.json_req("POST", "/api/agent/chat", {"message": "hello copilot"})
+    bob.json_req("POST", "/api/ai/generate", {"prompt": "bob prompt"})
+
+    expected_pool = f"{k1},{k2},{k3},{k4}"
+    assert captured == [
+        ("ai_generate", expected_pool),
+        ("icon_ai_direct", expected_pool),
+        ("agent_chat", expected_pool),
+        ("ai_generate", None),
+    ]
+
+    # Delete 1 key (4 -> 3) ok; deleting below 3 returns 400; clearing resets to 0
+    key4_id = res_add["keys"][3]["id"]
+    st_del4, _, res_del4 = alice.json_req("DELETE", f"/api/ai/keys/{key4_id}")
+    assert st_del4 == 200 and res_del4["active_keys_count"] == 3
+    st_del3, _, _ = alice.json_req("DELETE", f"/api/ai/keys/{res_del4['keys'][0]['id']}")
+    assert st_del3 == 400
+    st_clr, _, res_clr = alice.json_req("DELETE", "/api/ai/keys")
+    assert st_clr == 200 and res_clr["custom_keys_count"] == 0
+
+
+def test_ai_keys_check_and_strict_model_lock_endpoints(server_ctx, monkeypatch):
+    import desktop.svg_animator as svg_anim
+
+    db, _ = server_ctx
+    client = SimpleWSGIClient(srv.app)
+    st, _, reg = client.json_req(
+        "POST",
+        "/api/auth/register",
+        {"username": "quotalice", "email": "qa@example.com", "password": "Password123!"},
+    )
+    assert st == 201 and reg["success"] is True
+
+    st_k, _, _ = client.json_req(
+        "POST",
+        "/api/ai/keys",
+        {
+            "mode": "replace",
+            "keys": [
+                {"api_key": "AIzaKeyPoolAlpha11111", "label": "Pool 1"},
+                {"api_key": "AIzaKeyPoolBeta22222", "label": "Pool 2"},
+                {"api_key": "AIzaKeyPoolGamma33333", "label": "Pool 3"},
+            ],
+        },
+    )
+    assert st_k == 200
+
+    # Mock key prober to record realistic per-key telemetry without network access
+    def fake_probe(keys, models=None):
+        target_m = (models or ["gemini-4-hydrogen"])[0]
+        db.record_api_key_event(
+            keys[0],
+            target_m,
+            429,
+            "Quota exceeded for metric: generate_content_free_tier_requests, limit: 20. Please retry in 2h30m0s.",
+        )
+        db.record_api_key_event(keys[1], target_m, 200, "")
+        db.record_api_key_event(keys[2], target_m, 200, "")
+        return {"probed_keys": len(keys), "models": [target_m], "results": []}
+
+    monkeypatch.setattr(srv, "probe_api_key_limits", fake_probe)
+
+    st_chk, _, chk_res = client.json_req("POST", "/api/ai/keys/check", {"model": "gemini-4-hydrogen"})
+    assert st_chk == 200 and chk_res["success"] is True
+    assert chk_res["pool_summary"]["focus_model"] == "gemini-4-hydrogen"
+    assert chk_res["pool_summary"]["focus_exhausted"] == 1
+    assert chk_res["pool_summary"]["focus_working"] == 2
+    assert all("api_key" not in k for k in chk_res["keys"])
+    assert chk_res["keys"][0]["focus_usage"]["daily_limit"] == 20
+    assert chk_res["keys"][0]["focus_usage"]["cooldown_active"] is True
+
+    # Strictly enforce locked model on /api/svg/generate instead of falling back silently
+    monkeypatch.setattr(
+        svg_anim,
+        "_call_gemini",
+        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("Quota exceeded for locked model gemini-4-hydrogen")),
+    )
+    simple_svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="30" fill="#3b82f6"/></svg>'
+    st_strict, _, strict_res = client.json_req(
+        "POST",
+        "/api/svg/generate",
+        {"svg_content": simple_svg, "model": "gemini-4-hydrogen", "strict_model": True},
+    )
+    assert st_strict == 200
+    assert strict_res["success"] is False
+    assert strict_res["requested_model"] == "gemini-4-hydrogen"
+    assert "gemini-4-hydrogen" in strict_res["error"]

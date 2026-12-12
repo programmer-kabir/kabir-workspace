@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.web.p_cashflow.tw",
+      "sha256_cert_fingerprints": [
+        "23:02:38:3C:30:E2:6A:BC:6B:82:30:C8:6D:C0:78:7B:D0:57:2F:C1:74:7C:A5:9C:0D:12:5B:29:D7:25:C9:54"
+      ]
+    }
+  }
+]

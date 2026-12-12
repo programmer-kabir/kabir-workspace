@@ -283,3 +283,48 @@ def test_workspace_state_and_icon_history_isolation(agent_ctx):
     alice_hist = alice.json_req("GET", "/api/icons/history")[2]["icons"]
     assert len(alice_hist) == 1 and alice_hist[0]["name"] == "Alice Shield"
 
+
+
+def test_agent_respects_explicit_model_over_last_good_and_strict_lock(agent_ctx, monkeypatch):
+    alice = SimpleWSGIClient(srv.app)
+    alice.json_req(
+        "POST",
+        "/api/auth/register",
+        {"username": "strictalice", "email": "sa@example.com", "password": "Password123!"},
+    )
+
+    seen_preferred = []
+    seen_strict_flags = []
+
+    def fake_gemini(prompt, *a, preferred_model=None, **k):
+        seen_preferred.append(preferred_model)
+        seen_strict_flags.append(agent_mod.is_strict_model_active())
+        return (
+            json.dumps({
+                "reply": "Checked model lock.",
+                "steps": ["Used requested model"],
+                "actions": [],
+            }),
+            preferred_model or "gemini-4-hydrogen",
+        )
+
+    monkeypatch.setattr(agent_mod, "_LAST_GOOD_AGENT_MODEL", "gemini-3.5-flash-lite")
+    monkeypatch.setattr(agent_mod, "_get_api_key", lambda: "AIzaAgentTestKey11111")
+    monkeypatch.setattr(agent_mod, "_call_gemini", fake_gemini)
+
+    st, _, res = alice.json_req(
+        "POST",
+        "/api/agent/chat",
+        {
+            "thread_id": "thr_strict_1",
+            "message": "Check scene",
+            "model": "gemini-4-hydrogen",
+            "strict_model": True,
+            "context": {"mode": "svg", "has_svg": True, "has_stage": True},
+        },
+    )
+    assert st == 200 and res["success"] is True
+    assert seen_preferred == ["gemini-4-hydrogen"]
+    assert seen_strict_flags == [True]
+    assert res["model_used"] == "gemini-4-hydrogen"
+    assert res["requested_model"] == "gemini-4-hydrogen"

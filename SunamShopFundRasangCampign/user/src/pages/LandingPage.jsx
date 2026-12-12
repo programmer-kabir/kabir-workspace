@@ -61,6 +61,8 @@ export default function LandingPage() {
   const totalSlots = summary?.total_slots ?? 100;
   const approved = summary?.approved_slots ?? 0;
   const pending = summary?.active_pending_slots ?? 0;
+  const leadCount = summary?.lead_count ?? 0;
+  const pendingApplicants = leadCount + pending;
   const available = summary?.available_slots ?? Math.max(0, totalSlots - (approved + pending));
   const confirmedAmount = summary?.confirmed_amount ?? 0;
   const reservedAmount = summary?.reserved_amount ?? 0;
@@ -94,11 +96,10 @@ export default function LandingPage() {
             </span>
 
             <span
-              className={`rounded-full px-3 py-1 text-[11px] font-bold shadow-sm ${
-                isBookingOpen
-                  ? 'bg-amber-400 text-slate-950'
-                  : 'bg-rose-500 text-white'
-              }`}
+              className={`rounded-full px-3 py-1 text-[11px] font-bold shadow-sm ${isBookingOpen
+                ? 'bg-amber-400 text-slate-950'
+                : 'bg-rose-500 text-white'
+                }`}
             >
               {isBookingOpen ? 'স্লট উন্মুক্ত' : 'স্লট বন্ধ / পূর্ণ'}
             </span>
@@ -162,10 +163,10 @@ export default function LandingPage() {
               </div>
               <div className="border-x border-slate-200">
                 <div className="font-mono text-lg font-bold text-amber-600 sm:text-xl">
-                  {toBnDigits(pending)}
+                  {toBnDigits(pendingApplicants)}
                 </div>
                 <div className="text-[11px] font-medium text-slate-600 sm:text-xs">
-                  যাচাই চলমান
+                  আবেদন করেছে
                 </div>
               </div>
               <div>

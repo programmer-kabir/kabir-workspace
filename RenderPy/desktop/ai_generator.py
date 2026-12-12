@@ -18,8 +18,10 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, Iterator, List, Optional
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if PROJECT_ROOT not in sys.path:
@@ -100,13 +102,17 @@ def _resolve_rotated_keys(api_key: str) -> List[str]:
 
 
 AVAILABLE_MODELS = [
-    {"id": "gemini-4-hydrogen", "name": "Gemini 4 Hydrogen", "tag": "Flagship AI (Active)", "desc": "Strongest multimodal vision choreography & complex math"},
-    {"id": "gemini-3-flash-preview", "name": "Gemini 3 Flash Preview", "tag": "Upgraded Vision", "desc": "Strong multimodal SVG reasoning & fast turnaround"},
-    {"id": "gemini-3.5-flash", "name": "Gemini 3.5 Flash", "tag": "Active & Fast", "desc": "High quality, reliable speed"},
-    {"id": "gemini-3.5-flash-lite", "name": "Gemini 3.5 Flash Lite", "tag": "Fast Fallback", "desc": "Quick visual planning & low latency"},
-    {"id": "gemini-3.1-flash-lite", "name": "Gemini 3.1 Flash Lite", "tag": "Creative Lite", "desc": "Smooth vector math curves"},
-    {"id": "gemini-flash-lite-latest", "name": "Gemini Flash Lite Latest", "tag": "Ultra-Fast", "desc": "Ultra-fast reliable fallback"},
+    {"id": "gemini-4-hydrogen", "name": "Gemini 4 Hydrogen", "tag": "Flagship AI (Active)", "desc": "Strongest multimodal vision choreography & complex math", "free_rpd_hint": 20},
+    {"id": "gemini-3-flash-preview", "name": "Gemini 3 Flash Preview", "tag": "Upgraded Vision", "desc": "Strong multimodal SVG reasoning & fast turnaround", "free_rpd_hint": 20},
+    {"id": "gemini-3.5-flash", "name": "Gemini 3.5 Flash", "tag": "Active & Fast", "desc": "High quality, reliable speed", "free_rpd_hint": 20},
+    {"id": "gemini-3.5-flash-lite", "name": "Gemini 3.5 Flash Lite", "tag": "Fast Fallback", "desc": "Quick visual planning & low latency", "free_rpd_hint": None},
+    {"id": "gemini-3.1-flash-lite", "name": "Gemini 3.1 Flash Lite", "tag": "Creative Lite", "desc": "Smooth vector math curves", "free_rpd_hint": None},
+    {"id": "gemini-flash-lite-latest", "name": "Gemini Flash Lite Latest", "tag": "Ultra-Fast", "desc": "Ultra-fast reliable fallback", "free_rpd_hint": None},
 ]
+
+KNOWN_MODEL_FREE_RPD: Dict[str, Optional[int]] = {
+    m["id"]: m.get("free_rpd_hint") for m in AVAILABLE_MODELS
+}
 
 DEFAULT_MODELS = [
     "gemini-4-hydrogen",
@@ -116,6 +122,57 @@ DEFAULT_MODELS = [
     "gemini-3.1-flash-lite",
     "gemini-flash-lite-latest",
 ]
+
+_USAGE_RECORDER_LOCK = threading.Lock()
+_USAGE_RECORDER: Optional[Callable[[str, str, int, str, Optional[int]], None]] = None
+_CALL_INFO_TLS = threading.local()
+_SECRET_LEAK_RE = re.compile(r"(AIza[0-9A-Za-z_-]{8,}|AQ\.[0-9A-Za-z._-]{8,})")
+
+
+def set_api_key_usage_recorder(
+    recorder: Optional[Callable[[str, str, int, str, Optional[int]], None]],
+) -> None:
+    """Register a thread-safe callback receiving (api_key, model_id, http_status, err_msg, known_rpd)."""
+    global _USAGE_RECORDER
+    with _USAGE_RECORDER_LOCK:
+        _USAGE_RECORDER = recorder
+
+
+def _emit_usage_event(api_key: str, model_id: str, http_status: int, error_msg: str = "") -> None:
+    with _USAGE_RECORDER_LOCK:
+        cb = _USAGE_RECORDER
+    if cb is None or not api_key or not model_id:
+        return
+    try:
+        cb(api_key, model_id, int(http_status), str(error_msg or ""), KNOWN_MODEL_FREE_RPD.get(model_id))
+    except Exception:
+        pass
+
+
+def get_last_gemini_call_info() -> Dict[str, Any]:
+    """Return telemetry from the current thread's most recent _call_gemini invocation."""
+    info = getattr(_CALL_INFO_TLS, "last_info", None)
+    return dict(info) if isinstance(info, dict) else {}
+
+
+@contextmanager
+def strict_model_scope(strict: bool) -> Iterator[None]:
+    """Thread-local strict_model override compatible with monkeypatched test stubs."""
+    prev = getattr(_CALL_INFO_TLS, "strict_override", None)
+    _CALL_INFO_TLS.strict_override = bool(strict)
+    try:
+        yield
+    finally:
+        _CALL_INFO_TLS.strict_override = prev
+
+
+def is_strict_model_active() -> bool:
+    """Return True if the current thread is inside strict_model_scope(True)."""
+    return bool(getattr(_CALL_INFO_TLS, "strict_override", False))
+
+
+def _scrub_key_secrets(text: str) -> str:
+    return _SECRET_LEAK_RE.sub("[REDACTED_KEY]", str(text or ""))
 
 
 def _extract_candidate_text(data: Dict[str, Any]) -> str:
@@ -146,17 +203,32 @@ def _call_gemini(
     images_png: Optional[List[bytes]] = None,
     max_models: Optional[int] = None,
     timeout_s: int = 35,
+    strict_model: Optional[bool] = None,
 ) -> tuple[str, str]:
     """Send prompt (with one or more optional PNG images for vision) to Gemini API with multi-key rotation."""
+    eff_strict = bool(
+        strict_model
+        if strict_model is not None
+        else getattr(_CALL_INFO_TLS, "strict_override", False)
+    )
+    pref = (preferred_model or "").strip()
     candidate_models = []
-    if preferred_model and preferred_model.strip():
-        pref = preferred_model.strip()
+    if pref:
         candidate_models.append(pref)
-    for m in DEFAULT_MODELS:
-        if m not in candidate_models:
-            candidate_models.append(m)
-    if max_models is not None and max_models > 0:
-        candidate_models = candidate_models[:max_models]
+    if not eff_strict or not pref:
+        for m in DEFAULT_MODELS:
+            if m not in candidate_models:
+                candidate_models.append(m)
+        if max_models is not None and max_models > 0:
+            candidate_models = candidate_models[:max_models]
+
+    _CALL_INFO_TLS.last_info = {
+        "requested_model": pref or (candidate_models[0] if candidate_models else ""),
+        "used_model": "",
+        "strict_model": bool(eff_strict and pref),
+        "fallback_used": False,
+        "fallback_reason": "",
+    }
 
     parts: list[Dict[str, Any]] = []
     all_images: List[bytes] = []
@@ -178,6 +250,7 @@ def _call_gemini(
         raise RuntimeError("No Gemini API key provided.")
 
     last_err = None
+    pref_err = None
     for model in candidate_models:
         gen_cfg: Dict[str, Any] = {
             "temperature": 0.4,
@@ -210,13 +283,24 @@ def _call_gemini(
                 try:
                     with urllib.request.urlopen(req, timeout=max(5, int(timeout_s))) as resp:
                         data = json.loads(resp.read().decode("utf-8"))
+                        _emit_usage_event(active_key, model, getattr(resp, "status", 200), "")
                         text = _extract_candidate_text(data)
                         if text:
+                            _CALL_INFO_TLS.last_info = {
+                                "requested_model": pref or model,
+                                "used_model": model,
+                                "strict_model": bool(eff_strict and pref),
+                                "fallback_used": bool(pref and model != pref),
+                                "fallback_reason": pref_err if (pref and model != pref and pref_err) else "",
+                            }
                             return text, model
                         break
                 except urllib.error.HTTPError as e:
-                    err_body = e.read().decode("utf-8", errors="ignore")
+                    err_body = _scrub_key_secrets(e.read().decode("utf-8", errors="ignore"))
+                    _emit_usage_event(active_key, model, e.code, err_body)
                     last_err = f"HTTP {e.code} ({model}): {err_body[:180]}"
+                    if pref and model == pref and pref_err is None:
+                        pref_err = f"HTTP {e.code}: {err_body[:140]}"
                     if e.code == 400 and "responseMimeType" in gen_cfg and attempt == 0:
                         gen_cfg.pop("responseMimeType", None)
                         payload["generationConfig"] = gen_cfg
@@ -233,14 +317,87 @@ def _call_gemini(
                     time.sleep(0.20)
                     break
                 except Exception as e:
-                    last_err = f"Network error ({model}): {e}"
+                    err_txt = _scrub_key_secrets(str(e))
+                    _emit_usage_event(active_key, model, 0, err_txt)
+                    last_err = f"Network error ({model}): {err_txt}"
+                    if pref and model == pref and pref_err is None:
+                        pref_err = f"Network error: {err_txt[:120]}"
                     transient_misses += 1
                     break
 
             if model_dead or transient_misses >= 2:
                 break
 
+    if eff_strict and pref:
+        raise RuntimeError(
+            f"Locked model '{pref}' failed across {len(keys_to_try)} API key(s). "
+            f"Last error: {last_err or pref_err or 'Unknown error'}. "
+            "Pick an active model or enable Auto-Fallback in Studio."
+        )
     raise RuntimeError(f"All Gemini models failed. Last error: {last_err}")
+
+
+def probe_api_key_limits(
+    keys: List[str],
+    models: Optional[List[str]] = None,
+    timeout_s: int = 12,
+) -> Dict[str, Any]:
+    """Actively ping selected Gemini models per key (2-token probe) and record live status/quotas."""
+    clean_keys = [str(k or "").strip() for k in (keys or []) if str(k or "").strip()]
+    clean_models = [str(m or "").strip() for m in (models or []) if str(m or "").strip()]
+    if not clean_models:
+        clean_models = ["gemini-4-hydrogen", "gemini-3.5-flash-lite"]
+    if not clean_keys:
+        return {"probed_keys": 0, "probed_models": clean_models, "ok_count": 0, "quota_count": 0, "error_count": 0}
+
+    payload_bytes = json.dumps({
+        "contents": [{"parts": [{"text": "OK"}]}],
+        "generationConfig": {"maxOutputTokens": 2},
+    }).encode("utf-8")
+
+    def _ping(k: str, m: str) -> int:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent?key={k}"
+        req = urllib.request.Request(
+            url,
+            data=payload_bytes,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+                st = int(getattr(resp, "status", 200) or 200)
+                _emit_usage_event(k, m, st, "")
+                return st
+        except urllib.error.HTTPError as e:
+            body = _scrub_key_secrets(e.read().decode("utf-8", errors="ignore"))
+            _emit_usage_event(k, m, int(e.code), body)
+            return int(e.code)
+        except Exception as e:
+            _emit_usage_event(k, m, 0, _scrub_key_secrets(str(e)))
+            return 0
+
+    tasks = [(k, m) for k in clean_keys for m in clean_models]
+    ok_count = 0
+    quota_count = 0
+    error_count = 0
+    with ThreadPoolExecutor(max_workers=min(8, max(1, len(tasks)))) as ex:
+        futs = [ex.submit(_ping, k, m) for k, m in tasks]
+        for fut in futs:
+            st = fut.result()
+            if st == 200:
+                ok_count += 1
+            elif st == 429:
+                quota_count += 1
+            else:
+                error_count += 1
+
+    return {
+        "probed_keys": len(clean_keys),
+        "probed_models": clean_models,
+        "ok_count": ok_count,
+        "quota_count": quota_count,
+        "error_count": error_count,
+    }
 
 
 def _clean_code(raw_text: str) -> str:
@@ -436,6 +593,7 @@ def generate_animation_script(
     fps: int = 30,
     api_key: Optional[str] = None,
     model: Optional[str] = None,
+    strict_model: bool = False,
 ) -> Dict[str, Any]:
     """
     Takes a natural language prompt from the user, generates a PyCairo script using Gemini,
@@ -482,26 +640,34 @@ STRICT CONTRACT REQUIREMENTS:
     )
 
     try:
-        raw_code, used_model = _call_gemini(prompt, system_instruction, key, preferred_model=model)
-        code = _clean_code(raw_code)
-
-        val_err = _validate_script(code)
-        if val_err:
-            # Self-healing attempt with Gemini
-            fix_prompt = (
-                f"The generated code had an error when executing render(0.0):\n{val_err}\n\n"
-                f"Original code:\n{code}\n\n"
-                "Please fix the code so it is 100% valid PyCairo and runs without error. Return ONLY python code."
+        with strict_model_scope(strict_model):
+            raw_code, used_model = _call_gemini(
+                prompt, system_instruction, key, preferred_model=model
             )
-            raw_fixed, used_model = _call_gemini(fix_prompt, system_instruction, key, preferred_model=model)
-            code = _clean_code(raw_fixed)
-            val_err_fixed = _validate_script(code)
-            if val_err_fixed:
-                return {
-                    "success": False,
-                    "error": f"Script validation failed: {val_err_fixed}",
-                    "code": code,
-                }
+            call_info = get_last_gemini_call_info()
+            code = _clean_code(raw_code)
+
+            val_err = _validate_script(code)
+            if val_err:
+                # Self-healing attempt with Gemini
+                fix_prompt = (
+                    f"The generated code had an error when executing render(0.0):\n{val_err}\n\n"
+                    f"Original code:\n{code}\n\n"
+                    "Please fix the code so it is 100% valid PyCairo and runs without error. Return ONLY python code."
+                )
+                raw_fixed, used_model = _call_gemini(
+                    fix_prompt, system_instruction, key, preferred_model=model
+                )
+                call_info = get_last_gemini_call_info()
+                code = _clean_code(raw_fixed)
+                val_err_fixed = _validate_script(code)
+                if val_err_fixed:
+                    return {
+                        "success": False,
+                        "error": f"Script validation failed: {val_err_fixed}",
+                        "code": code,
+                        "requested_model": model or call_info.get("requested_model"),
+                    }
 
         # Save to uploads directory
         import tempfile
@@ -524,6 +690,9 @@ STRICT CONTRACT REQUIREMENTS:
             "filename": filename,
             "script_path": target_path,
             "model_used": used_model,
+            "requested_model": model or call_info.get("requested_model") or used_model,
+            "fallback_used": bool(call_info.get("fallback_used", False)),
+            "fallback_reason": call_info.get("fallback_reason") or "",
             "code": code,
             "inspection": inspection,
         }
@@ -531,5 +700,6 @@ STRICT CONTRACT REQUIREMENTS:
     except Exception as e:
         return {
             "success": False,
-            "error": str(e),
+            "error": _scrub_key_secrets(str(e)),
+            "requested_model": model or "",
         }

@@ -182,7 +182,7 @@ class UserRenderManager:
                 height=script.height,
                 fps=script.fps,
                 crf=int(options.get("crf", 18)),
-                preset=options.get("preset", "ultrafast"),
+                preset=options.get("preset", "fast"),
                 output_path=os.path.abspath(render_output_path),
                 ffmpeg_path=ffmpeg_path,
                 codec=codec,

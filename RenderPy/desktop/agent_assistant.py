@@ -14,7 +14,15 @@ import uuid
 import xml.etree.ElementTree as ET
 from typing import Any, Callable, Dict, List, Optional
 
-from desktop.ai_generator import _call_gemini, _clean_code, _get_api_key, _validate_script
+from desktop.ai_generator import (
+    _call_gemini,
+    _clean_code,
+    _get_api_key,
+    _scrub_key_secrets,
+    _validate_script,
+    get_last_gemini_call_info,
+    is_strict_model_active,
+)
 from desktop.auth_db import AuthDB
 from desktop.bridge import RenderPyBridge
 from desktop.svg_animator import parse_svg_document, validate_and_clamp_ui_choreo_patch
@@ -456,8 +464,9 @@ def run_agent_turn(
     )
 
     global _LAST_GOOD_AGENT_MODEL
-    req_pref = context.get("preferred_model")
-    if _LAST_GOOD_AGENT_MODEL and (not req_pref or req_pref == "gemini-4-hydrogen"):
+    req_pref = str(context.get("preferred_model") or "").strip() or None
+    effective_strict = bool(context.get("strict_model")) or is_strict_model_active()
+    if not req_pref and not effective_strict and _LAST_GOOD_AGENT_MODEL:
         req_pref = _LAST_GOOD_AGENT_MODEL
 
     try:
@@ -470,11 +479,16 @@ def run_agent_turn(
             max_models=8,
             timeout_s=18,
         )
+        call_info = get_last_gemini_call_info()
         if not api_key and used_model:
             _LAST_GOOD_AGENT_MODEL = used_model
         parsed = _extract_json_object(raw_reply)
     except Exception as exc:
-        return {"success": False, "error": f"Agent failed to respond: {exc}"}
+        return {
+            "success": False,
+            "error": _scrub_key_secrets(f"Agent failed to respond: {exc}"),
+            "requested_model": req_pref or "",
+        }
 
     reply_text = str(parsed.get("reply") or "Ready to apply updates.").strip()[:4000]
     raw_steps = parsed.get("steps") if isinstance(parsed.get("steps"), list) else []
@@ -679,6 +693,9 @@ def run_agent_turn(
         "success": True,
         "thread_id": thread_id,
         "model_used": used_model,
+        "requested_model": req_pref or call_info.get("requested_model") or used_model,
+        "fallback_used": bool(call_info.get("fallback_used", False)),
+        "fallback_reason": call_info.get("fallback_reason") or "",
         "user_message": user_rec,
         "assistant_message": assistant_rec,
     }

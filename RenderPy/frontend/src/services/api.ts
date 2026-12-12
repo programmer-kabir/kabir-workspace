@@ -57,6 +57,10 @@ export interface AiDirectorResult {
   suggested_primary_color?: string;
   suggested_cutout_color?: string;
   model_used?: string;
+  requested_model?: string;
+  fallback_used?: boolean;
+  fallback_reason?: string;
+  warning?: string;
   error?: string;
 }
 
@@ -66,6 +70,10 @@ export interface IconFactoryScriptResult {
   code?: string;
   metadata?: ScriptMetadata;
   ai_metadata?: AiDirectorResult;
+  model_used?: string;
+  requested_model?: string;
+  fallback_used?: boolean;
+  fallback_reason?: string;
   error?: string;
 }
 
@@ -187,6 +195,9 @@ export interface SvgGenerationResponse {
   palette?: string[];
   viewBox?: number[];
   model_used?: string;
+  requested_model?: string;
+  fallback_used?: boolean;
+  fallback_reason?: string;
   preset?: string;
   choreography_summary?: string;
   choreography_plan?: ChoreographyPlan;
@@ -196,6 +207,7 @@ export interface SvgGenerationResponse {
     healed: boolean;
     motion_score: number;
     issues: string[];
+    qa_model_used?: string | null;
   };
   error?: string;
 }
@@ -332,6 +344,7 @@ export interface WorkspaceStateSnapshot {
   unified_studio?: {
     prompt?: string;
     selectedModel?: string;
+    strictModel?: boolean;
     duration?: number;
     width?: number;
     height?: number;
@@ -352,6 +365,74 @@ export interface WorkspaceStateSnapshot {
     userScriptSourceKey?: string;
   };
   updated_at?: string;
+}
+
+export interface KeyModelQuotaStat {
+  model: string;
+  requests_ok: number;
+  requests_err: number;
+  daily_limit: number | null;
+  limit_verified: boolean;
+  remaining_est: number | null;
+  last_status: number;
+  cooldown_active: boolean;
+  reset_at: string;
+  reset_in_seconds: number;
+  reset_in_text: string;
+  last_error: string;
+  updated_at: string;
+}
+
+export interface ApiPoolUsageSummary {
+  quota_day: string;
+  focus_model: string;
+  next_reset_at: string;
+  next_reset_in_seconds: number;
+  next_reset_in_text: string;
+  total_requests_today: number;
+  focus_working: number;
+  focus_exhausted: number;
+  focus_blocked: number;
+  focus_untested: number;
+  focus_remaining_est: number | null;
+  focus_daily_limit: number | null;
+  shared_bucket_suspected: boolean;
+}
+
+export interface UserApiKeyItem {
+  id: string;
+  label: string;
+  masked_key: string;
+  created_at: string;
+  key_hash?: string;
+  requests_today?: number;
+  focus_usage?: KeyModelQuotaStat | null;
+  models_usage?: Record<string, KeyModelQuotaStat>;
+}
+
+export interface AiStatusResponse {
+  success?: boolean;
+  ready: boolean;
+  source?: 'custom' | 'server_env' | 'none';
+  active_keys_count?: number;
+  custom_keys_count?: number;
+  server_keys_count?: number;
+  min_required?: number;
+  masked_key?: string;
+  keys?: UserApiKeyItem[];
+  env_keys?: UserApiKeyItem[];
+  pool_summary?: ApiPoolUsageSummary;
+  known_limits?: Record<string, number | null>;
+  probe?: {
+    probed_keys: number;
+    probed_models: string[];
+    ok_count: number;
+    quota_count: number;
+    error_count: number;
+  };
+  models: string[];
+  available_models?: Array<{ id: string; name: string; tag: string; desc: string; free_rpd_hint?: number | null }>;
+  error?: string;
 }
 
 export interface AeStatusResponse {
@@ -787,10 +868,14 @@ class StudioApiService implements PyWebViewAPI {
     thread_id: string;
     message: string;
     context: Record<string, any>;
+    strict_model?: boolean;
   }): Promise<{
     success: boolean;
     thread_id?: string;
     model_used?: string;
+    requested_model?: string;
+    fallback_used?: boolean;
+    fallback_reason?: string;
     user_message?: AgentChatMessage;
     assistant_message?: AgentChatMessage;
     error?: string;
@@ -912,16 +997,97 @@ class StudioApiService implements PyWebViewAPI {
     }
   }
 
-  async get_ai_status(): Promise<{
-    ready: boolean;
-    models: string[];
-    available_models?: Array<{ id: string; name: string; tag: string; desc: string }>;
-    masked_key?: string;
-  }> {
+  async get_ai_status(model?: string): Promise<AiStatusResponse> {
     try {
-      return await safeJsonFetch(`${API_BASE}/ai/status`);
+      const qs = model ? `?model=${encodeURIComponent(model)}` : '';
+      return await safeJsonFetch<AiStatusResponse>(`${API_BASE}/ai/status${qs}`);
     } catch {
-      return { ready: false, models: [] };
+      return { ready: false, models: [], keys: [], active_keys_count: 0, custom_keys_count: 0 };
+    }
+  }
+
+  async list_ai_keys(model?: string): Promise<AiStatusResponse> {
+    try {
+      const qs = model ? `?model=${encodeURIComponent(model)}` : '';
+      return await safeJsonFetch<AiStatusResponse>(`${API_BASE}/ai/keys${qs}`);
+    } catch (e: any) {
+      return {
+        success: false,
+        ready: false,
+        models: [],
+        keys: [],
+        error: e?.message || 'Failed to load API keys.',
+      };
+    }
+  }
+
+  async check_ai_keys(params?: { model?: string; models?: string[] }): Promise<AiStatusResponse> {
+    try {
+      return await safeJsonFetch<AiStatusResponse>(`${API_BASE}/ai/keys/check`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params || {}),
+      });
+    } catch (e: any) {
+      return {
+        success: false,
+        ready: false,
+        models: [],
+        keys: [],
+        error: e?.message || 'Failed to check API key limits.',
+      };
+    }
+  }
+
+  async save_ai_keys(params: {
+    keys?: Array<{ api_key: string; label?: string }>;
+    raw_text?: string;
+    mode?: 'append' | 'replace';
+  }): Promise<AiStatusResponse> {
+    try {
+      return await safeJsonFetch<AiStatusResponse>(`${API_BASE}/ai/keys`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+    } catch (e: any) {
+      return {
+        success: false,
+        ready: false,
+        models: [],
+        error: e?.message || 'Failed to save API keys.',
+      };
+    }
+  }
+
+  async delete_ai_key(keyId: string): Promise<AiStatusResponse> {
+    try {
+      return await safeJsonFetch<AiStatusResponse>(
+        `${API_BASE}/ai/keys/${encodeURIComponent(keyId)}`,
+        { method: 'DELETE' }
+      );
+    } catch (e: any) {
+      return {
+        success: false,
+        ready: false,
+        models: [],
+        error: e?.message || 'Failed to delete API key.',
+      };
+    }
+  }
+
+  async clear_ai_keys(): Promise<AiStatusResponse> {
+    try {
+      return await safeJsonFetch<AiStatusResponse>(`${API_BASE}/ai/keys`, {
+        method: 'DELETE',
+      });
+    } catch (e: any) {
+      return {
+        success: false,
+        ready: false,
+        models: [],
+        error: e?.message || 'Failed to clear custom API keys.',
+      };
     }
   }
 
@@ -933,12 +1099,16 @@ class StudioApiService implements PyWebViewAPI {
     fps?: number;
     api_key?: string;
     model?: string;
+    strict_model?: boolean;
   }): Promise<{
     success: boolean;
     filename?: string;
     script_path?: string;
     code?: string;
     model_used?: string;
+    requested_model?: string;
+    fallback_used?: boolean;
+    fallback_reason?: string;
     inspection?: ScriptMetadata;
     error?: string;
   }> {
@@ -982,6 +1152,7 @@ class StudioApiService implements PyWebViewAPI {
     fps?: number;
     api_key?: string;
     model?: string;
+    strict_model?: boolean;
   }): Promise<SvgGenerationResponse> {
     try {
       return await safeJsonFetch<SvgGenerationResponse>(`${API_BASE}/svg/generate`, {
@@ -1044,6 +1215,7 @@ class StudioApiService implements PyWebViewAPI {
     name_hint?: string;
     user_direction?: string;
     model?: string;
+    strict_model?: boolean;
   }): Promise<AiDirectorResult> {
     try {
       return await safeJsonFetch<AiDirectorResult>(`${API_BASE}/icon-factory/ai-direct`, {
@@ -1068,6 +1240,7 @@ class StudioApiService implements PyWebViewAPI {
     fps?: number;
     name_hint?: string;
     model?: string;
+    strict_model?: boolean;
     speed?: number;
   }): Promise<IconFactoryScriptResult> {
     try {

@@ -5,6 +5,7 @@ import {
   FileVideo,
   Film,
   HardDrive,
+  KeyRound,
   Layers,
   Loader2,
   LogOut,
@@ -14,10 +15,11 @@ import {
   Zap,
 } from 'lucide-react';
 import { SystemInfo } from './types/pywebview';
-import { studioApi, VideoDetailRecord } from './services/api';
+import { AiStatusResponse, studioApi, VideoDetailRecord } from './services/api';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { StudioAgentProvider, StudioTab, useStudioAgent } from './context/StudioAgentContext';
 import AiAgentChatSidebar from './components/AiAgentChatSidebar';
+import ApiKeyManagerModal from './components/ApiKeyManagerModal';
 import AuthPage from './components/AuthPage';
 import MyVideosGallery from './components/MyVideosGallery';
 import UnifiedStudio, { StudioCreationMode } from './components/UnifiedStudio';
@@ -25,6 +27,7 @@ import UnifiedStudio, { StudioCreationMode } from './components/UnifiedStudio';
 function StudioShell() {
   const { user, loading, logout } = useAuth();
   const {
+    summary,
     registerNavigationHandler,
     registerOpenChatHandler,
     clearUndoStack,
@@ -38,6 +41,8 @@ function StudioShell() {
   const [activeTab, setActiveTab] = useState<'studio' | 'videos'>('studio');
   const [creationMode, setCreationMode] = useState<StudioCreationMode>('ai');
   const [isAgentChatOpen, setIsAgentChatOpen] = useState(true);
+  const [isApiKeysOpen, setIsApiKeysOpen] = useState(false);
+  const [aiKeyStatus, setAiKeyStatus] = useState<AiStatusResponse | null>(null);
   const [videosRefreshSignal, setVideosRefreshSignal] = useState(0);
   const [videoCount, setVideoCount] = useState<number | null>(null);
   const [reopenRequest, setReopenRequest] = useState<{ video: VideoDetailRecord; seq: number } | null>(null);
@@ -67,6 +72,8 @@ function StudioShell() {
   useEffect(() => {
     if (!user) {
       setVideoCount(null);
+      setAiKeyStatus(null);
+      setIsApiKeysOpen(false);
       setReopenRequest(null);
       setActiveTab('studio');
       setCreationMode('ai');
@@ -77,7 +84,22 @@ function StudioShell() {
         setVideoCount(res.total);
       }
     });
+    studioApi.get_ai_status().then((st) => setAiKeyStatus(st)).catch(() => {});
   }, [user, videosRefreshSignal]);
+
+  useEffect(() => {
+    const onOpenKeys = () => setIsApiKeysOpen(true);
+    const onKeysUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<AiStatusResponse>)?.detail;
+      if (detail) setAiKeyStatus(detail);
+    };
+    window.addEventListener('renderpy:open-api-keys', onOpenKeys);
+    window.addEventListener('renderpy:ai-keys-updated', onKeysUpdated);
+    return () => {
+      window.removeEventListener('renderpy:open-api-keys', onOpenKeys);
+      window.removeEventListener('renderpy:ai-keys-updated', onKeysUpdated);
+    };
+  }, []);
 
   const handleVideoSaved = useCallback(() => {
     setVideosRefreshSignal((n) => n + 1);
@@ -179,6 +201,36 @@ function StudioShell() {
 
           {user && (
             <div className="flex items-center gap-1.5 pl-1">
+              <button
+                type="button"
+                onClick={() => setIsApiKeysOpen(true)}
+                title="Manage Gemini API keys & automatic rotation pool (min 3 keys)"
+                className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                  aiKeyStatus && (aiKeyStatus.active_keys_count ?? 0) === 0
+                    ? 'border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                    : aiKeyStatus?.source === 'custom'
+                    ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                    : 'border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/[0.08] hover:text-white'
+                }`}
+              >
+                <KeyRound
+                  className={`h-3.5 w-3.5 ${
+                    aiKeyStatus && (aiKeyStatus.active_keys_count ?? 0) === 0
+                      ? 'text-amber-400'
+                      : aiKeyStatus?.source === 'custom'
+                      ? 'text-emerald-400'
+                      : 'text-sky-400'
+                  }`}
+                />
+                <span className="hidden sm:inline">
+                  {aiKeyStatus
+                    ? (aiKeyStatus.active_keys_count ?? 0) > 0
+                      ? `API Keys (${aiKeyStatus.active_keys_count})`
+                      : 'Add 3+ Keys'
+                    : 'API Keys'}
+                </span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => setIsAgentChatOpen((prev) => !prev)}
@@ -331,6 +383,13 @@ function StudioShell() {
                 ? 'Python Script'
                 : 'AI Prompt'
             }
+          />
+
+          <ApiKeyManagerModal
+            isOpen={isApiKeysOpen}
+            onClose={() => setIsApiKeysOpen(false)}
+            onUpdated={(nextStatus) => setAiKeyStatus(nextStatus)}
+            focusModel={summary.preferredModel || 'gemini-4-hydrogen'}
           />
         </div>
       )}
