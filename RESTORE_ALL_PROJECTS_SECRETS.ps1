@@ -1,4 +1,4 @@
-# ============================================================
+﻿# ============================================================
 # KABIR WORKSPACE — ALL PROJECTS SECRETS AUTO-RESTORE
 # Automatically extracts all .env files and secret credentials
 # into every project folder across kabir-workspace.
@@ -11,7 +11,7 @@ $ProgressPreference = 'SilentlyContinue'
 $targetZip = Join-Path $workspaceRoot "KABIR_WORKSPACE_ALL_SECRETS_BACKUP.zip"
 
 Write-Host "`n=================================================" -ForegroundColor Cyan
-Write-Host " 🔄 KABIR WORKSPACE: MASTER SECRETS AUTO-RESTORE" -ForegroundColor Cyan
+Write-Host " [RESTORE] KABIR WORKSPACE: MASTER SECRETS AUTO-RESTORE" -ForegroundColor Cyan
 Write-Host " Target Directory: $workspaceRoot" -ForegroundColor Gray
 Write-Host "=================================================" -ForegroundColor Cyan
 
@@ -25,7 +25,7 @@ try {
     Write-Host "`nRestoring all .env and secret files across all projects..." -ForegroundColor Yellow
     Expand-Archive -Path $targetZip -DestinationPath $workspaceRoot -Force
     Write-Host "`n=================================================" -ForegroundColor Cyan
-    Write-Host " ✓ Master Restore Complete!" -ForegroundColor Green
+    Write-Host " [OK] Master Restore Complete!" -ForegroundColor Green
     Write-Host " All .env files and private credentials have been restored to their exact project locations." -ForegroundColor White
     Write-Host " Every frontend and backend project is now fully configured and ready to run!" -ForegroundColor Cyan
     Write-Host "=================================================" -ForegroundColor Cyan
