@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.sunamshop.app",
+      "sha256_cert_fingerprints": [
+        "25:C2:18:A7:5B:B5:9A:31:B8:38:01:77:1C:E7:24:D1:13:42:C0:CF:F6:EF:AA:AD:A2:F7:92:F6:58:AF:64:84"
+      ]
+    }
+  }
+]

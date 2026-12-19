@@ -1,0 +1,153 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Reusable CRUD helper for business-scoped catalog metadata tables.
+ */
+final class CatalogCrud
+{
+    public static function handleSimpleCrud(
+        array $authUser,
+        string $permission,
+        string $table,
+        string $listKey,
+        array $writableFields,
+        array $requiredFields = ['name'],
+        array $readPermissions = []
+    ): void {
+        $method     = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+        $pdo        = Database::connection();
+        $businessId = (int) $authUser['business_id'];
+
+        if ($method === 'GET' && !empty($readPermissions)) {
+            PermissionMiddleware::requireAnyPermission($authUser, array_values(array_unique(array_merge([$permission], $readPermissions))));
+        } else {
+            PermissionMiddleware::requirePermission($authUser, $permission);
+        }
+
+        if ($method === 'GET') {
+            $stmt = $pdo->prepare("SELECT * FROM {$table} WHERE business_id = :biz ORDER BY id ASC");
+            $stmt->execute([':biz' => $businessId]);
+            Response::json([$listKey => $stmt->fetchAll()]);
+        }
+
+        if ($method === 'POST') {
+            $input = Response::requestJson();
+            foreach ($requiredFields as $req) {
+                if (trim((string) ($input[$req] ?? '')) === '') {
+                    Response::error("Field '{$req}' is required.", 422);
+                }
+            }
+
+            $cols   = ['business_id'];
+            $marks  = [':biz'];
+            $params = [':biz' => $businessId];
+
+            foreach ($writableFields as $col => $cast) {
+                $cols[]  = $col;
+                $marks[] = ':' . $col;
+                $params[':' . $col] = self::castValue($input[$col] ?? null, $cast);
+            }
+
+            $sql = sprintf(
+                'INSERT INTO %s (%s) VALUES (%s)',
+                $table,
+                implode(', ', $cols),
+                implode(', ', $marks)
+            );
+            $pdo->prepare($sql)->execute($params);
+            Response::json(['id' => (int) $pdo->lastInsertId()], 201);
+        }
+
+        if ($method === 'PUT') {
+            $input = Response::requestJson();
+            $id    = (int) ($_GET['id'] ?? $input['id'] ?? 0);
+            if ($id <= 0) {
+                Response::error('ID is required.', 422);
+            }
+
+            $sets   = [];
+            $params = [':id' => $id, ':biz' => $businessId];
+            foreach ($writableFields as $col => $cast) {
+                if (array_key_exists($col, $input)) {
+                    $sets[] = "{$col} = :{$col}";
+                    $params[':' . $col] = self::castValue($input[$col], $cast);
+                }
+            }
+
+            if (!empty($sets)) {
+                $sql = sprintf(
+                    'UPDATE %s SET %s WHERE id = :id AND business_id = :biz',
+                    $table,
+                    implode(', ', $sets)
+                );
+                $pdo->prepare($sql)->execute($params);
+            }
+
+            Response::json(['message' => 'Updated successfully.']);
+        }
+
+        if ($method === 'DELETE') {
+            $id = (int) ($_GET['id'] ?? 0);
+            $pdo->prepare("DELETE FROM {$table} WHERE id = :id AND business_id = :biz")
+                ->execute([':id' => $id, ':biz' => $businessId]);
+            Response::json(['message' => 'Deleted successfully.']);
+        }
+
+        Response::error('Method not allowed.', 405);
+    }
+
+    private static function castValue(mixed $val, string $cast): mixed
+    {
+        return match ($cast) {
+            'int'       => (int) $val,
+            'int_null'  => ($val === null || $val === '') ? null : (int) $val,
+            'float'     => (float) $val,
+            'float_null'=> ($val === null || $val === '') ? null : (float) $val,
+            'bool'      => !empty($val) ? 1 : 0,
+            default     => trim((string) ($val ?? '')),
+        };
+    }
+
+    /**
+     * Parse JSON or multipart `payload` field and store an optional uploaded image under public/uploads/{subdir}.
+     *
+     * @return array{0: array<string, mixed>, 1: ?string}
+     */
+    public static function parseJsonOrMultipartWithImage(
+        string $fileField = 'image',
+        string $subdir = 'products',
+        string $prefix = 'prod'
+    ): array {
+        $input = Response::requestJson();
+        if (!empty($_POST['payload']) && is_string($_POST['payload'])) {
+            $decoded = json_decode($_POST['payload'], true);
+            if (is_array($decoded)) {
+                $input = $decoded;
+            }
+        }
+
+        $imagePath = null;
+        if (!empty($_FILES[$fileField]['tmp_name'])) {
+            $maxBytes = (int) Config::get('MAX_UPLOAD_BYTES', '20971520');
+            if ((int) $_FILES[$fileField]['size'] > $maxBytes) {
+                Response::error('Uploaded image exceeds 20 MB limit.', 422);
+            }
+            $ext = strtolower(pathinfo((string) $_FILES[$fileField]['name'], PATHINFO_EXTENSION));
+            if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true)) {
+                Response::error('Unsupported image format (use JPG, PNG, WEBP, or GIF).', 422);
+            }
+            $dir = dirname(__DIR__, 2) . '/public/uploads/' . $subdir;
+            if (!is_dir($dir)) {
+                mkdir($dir, 0755, true);
+            }
+            $fname = $prefix . '_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+            if (move_uploaded_file($_FILES[$fileField]['tmp_name'], $dir . '/' . $fname)) {
+                $imagePath = 'uploads/' . $subdir . '/' . $fname;
+            }
+        }
+
+        return [$input, $imagePath];
+    }
+}

@@ -1,4 +1,4 @@
-﻿# ============================================================
+# ============================================================
 # KABIR WORKSPACE — ALL PROJECTS SECRETS AUTO-RESTORE
 # Automatically extracts all .env files and secret credentials
 # into every project folder across kabir-workspace.

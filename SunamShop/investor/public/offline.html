@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="bn">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#ffffff" />
+    <title>সংযোগ বিচ্ছিন্ন — Sunamshop</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        -webkit-tap-highlight-color: transparent;
+        user-select: none;
+      }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: #ffffff;
+        color: #06241d;
+        font-family: 'Hind Siliguri', system-ui, -apple-system, sans-serif;
+      }
+      .card {
+        width: 100%;
+        max-width: 380px;
+        text-align: center;
+        padding: 32px 24px;
+        border-radius: 24px;
+        border: 1px solid #e2e8f0;
+        background: #f8fafc;
+      }
+      .badge {
+        width: 64px;
+        height: 64px;
+        margin: 0 auto 18px;
+        border-radius: 18px;
+        background: #06241d;
+        color: #e9c97b;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 28px;
+        font-weight: 800;
+        box-shadow: 0 12px 24px -10px rgba(6, 36, 29, 0.45);
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 20px;
+        font-weight: 700;
+      }
+      p {
+        margin: 0 0 22px;
+        font-size: 14px;
+        line-height: 1.6;
+        color: #475569;
+      }
+      button {
+        width: 100%;
+        min-height: 48px;
+        border: 0;
+        border-radius: 14px;
+        background: #06241d;
+        color: #ffffff;
+        font-size: 15px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      button:active {
+        transform: scale(0.98);
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="badge">S</div>
+      <h1>ইন্টারনেট সংযোগ নেই</h1>
+      <p>
+        Sunamshop অ্যাপের লাইভ তথ্য ও ডকুমেন্ট লোড করতে ইন্টারনেট সংযোগ প্রয়োজন। ওয়াই-ফাই বা মোবাইল ডেটা চালু করে আবার চেষ্টা করুন।
+      </p>
+      <button type="button" onclick="window.location.reload()">পুনরায় চেষ্টা করুন</button>
+    </main>
+  </body>
+</html>

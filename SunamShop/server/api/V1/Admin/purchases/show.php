@@ -1,0 +1,49 @@
+<?php
+
+declare(strict_types=1);
+
+if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') {
+    Response::error('Method not allowed.', 405);
+}
+
+$authUser   = AuthMiddleware::requireAuth('admin');
+PermissionMiddleware::requirePermission($authUser, 'purchase.view');
+
+$pdo        = Database::connection();
+$businessId = (int) $authUser['business_id'];
+$id         = (int) ($_GET['id'] ?? 0);
+
+$stmt = $pdo->prepare(
+    'SELECT t.*, bl.name AS location_name, c.name AS supplier_name, c.supplier_business_name, c.mobile AS supplier_mobile
+     FROM transactions t
+     LEFT JOIN business_locations bl ON bl.id = t.location_id
+     LEFT JOIN contacts c ON c.id = t.contact_id
+     WHERE t.id = :id AND t.business_id = :biz AND t.type = "purchase"
+     LIMIT 1'
+);
+$stmt->execute([':id' => $id, ':biz' => $businessId]);
+$purchase = $stmt->fetch();
+
+if (!$purchase) {
+    Response::error('Purchase not found.', 404);
+}
+
+$linesStmt = $pdo->prepare(
+    'SELECT pl.*, p.name AS product_name, p.sku, v.sub_sku, u.short_name AS unit_short_name
+     FROM purchase_lines pl
+     INNER JOIN products p ON p.id = pl.product_id
+     INNER JOIN variations v ON v.id = pl.variation_id
+     LEFT JOIN units u ON u.id = p.unit_id
+     WHERE pl.transaction_id = :tx
+     ORDER BY pl.id ASC'
+);
+$linesStmt->execute([':tx' => $id]);
+
+$payStmt = $pdo->prepare('SELECT * FROM transaction_payments WHERE transaction_id = :tx ORDER BY id ASC');
+$payStmt->execute([':tx' => $id]);
+
+Response::json([
+    'purchase' => $purchase,
+    'lines'    => $linesStmt->fetchAll(),
+    'payments' => $payStmt->fetchAll(),
+]);
