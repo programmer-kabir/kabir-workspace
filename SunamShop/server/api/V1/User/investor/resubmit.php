@@ -33,7 +33,11 @@ try {
     $settings = $state['settings'];
 
     $invStmt = $pdo->prepare(
-        'SELECT id, status, nid_front, nid_back FROM investors WHERE id = :id FOR UPDATE'
+        'SELECT i.id, i.status, k.nid_front, k.nid_back
+         FROM investors i
+         LEFT JOIN investor_kyc k ON k.investor_id = i.id
+         WHERE i.id = :id
+         FOR UPDATE'
     );
     $invStmt->execute([':id' => $investorId]);
     $investor = $invStmt->fetch();
@@ -107,17 +111,25 @@ try {
     $pdo->prepare(
         "UPDATE investors
          SET status = 'pending',
-             nid_front = :nid_front,
-             nid_back = :nid_back,
              reject_reason = NULL,
              rejected_at = NULL,
              expires_at = DATE_ADD(NOW(), INTERVAL 24 HOUR),
              updated_at = NOW()
          WHERE id = :id"
     )->execute([
-        ':nid_front' => $nidFrontFile,
-        ':nid_back'  => $nidBackFile,
+        ':id' => $investorId,
+    ]);
+
+    $pdo->prepare(
+        "INSERT INTO investor_kyc (investor_id, nid_front, nid_back)
+         VALUES (:id, :nid_front, :nid_back)
+         ON DUPLICATE KEY UPDATE
+            nid_front = VALUES(nid_front),
+            nid_back = VALUES(nid_back)"
+    )->execute([
         ':id'        => $investorId,
+        ':nid_front' => (string) ($nidFrontFile ?? ''),
+        ':nid_back'  => (string) ($nidBackFile ?? ''),
     ]);
 
     InvestorService::writeAuditLog($pdo, null, 'investor_resubmitted', $investorId, [

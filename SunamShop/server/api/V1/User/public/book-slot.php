@@ -100,7 +100,11 @@ try {
     }
 
     $existingStmt = $pdo->prepare(
-        'SELECT id, nid_number, phone, status FROM investors WHERE phone = :phone OR nid_number = :nid'
+        'SELECT i.id, k.nid_number, u.phone, i.status
+         FROM investors i
+         INNER JOIN users u ON u.id = i.user_id
+         LEFT JOIN investor_kyc k ON k.investor_id = i.id
+         WHERE u.phone = :phone OR k.nid_number = :nid'
     );
     $existingStmt->execute([':phone' => $phone, ':nid' => $nidNumber]);
     $existingRows = $existingStmt->fetchAll();
@@ -156,35 +160,47 @@ try {
 
     $perSlotAmount = (float) $settings['per_slot_amount'];
 
+    $userId = InvestorService::ensureInvestorUser($pdo, [
+        'full_name'     => $fullName,
+        'phone'         => $phone,
+        'email'         => $email ?? '',
+        'password_hash' => password_hash($password, PASSWORD_DEFAULT),
+    ]);
+
     $insertInvestor = $pdo->prepare(
         "INSERT INTO investors (
-            full_name, guardian_name, phone, email, address, nid_number,
-            nid_front, nid_back, nominee_name, nominee_relation, nominee_nid_phone,
-            signature_file, ip_address, password_hash, status, expires_at
+            user_id, guardian_name, address, source, status, expires_at
         ) VALUES (
-            :full_name, :guardian_name, :phone, :email, :address, :nid_number,
-            :nid_front, :nid_back, :nominee_name, :nominee_relation, :nominee_nid_phone,
-            :signature_file, :ip_address, :password_hash, 'pending', DATE_ADD(NOW(), INTERVAL 24 HOUR)
+            :user_id, :guardian_name, :address, 'website', 'pending', DATE_ADD(NOW(), INTERVAL 24 HOUR)
         )"
     );
     $insertInvestor->execute([
-        ':full_name'         => $fullName,
-        ':guardian_name'     => $guardianName,
-        ':phone'             => $phone,
-        ':email'             => $email,
-        ':address'           => $address,
-        ':nid_number'        => $nidNumber,
-        ':nid_front'         => $nidFrontFile,
-        ':nid_back'          => $nidBackFile,
-        ':nominee_name'      => $nomineeName,
-        ':nominee_relation'  => $nomineeRelation,
-        ':nominee_nid_phone' => $nomineeNidPhone,
-        ':signature_file'    => $signatureFile,
-        ':ip_address'        => InvestorService::getClientIp(),
-        ':password_hash'     => password_hash($password, PASSWORD_DEFAULT),
+        ':user_id'       => $userId,
+        ':guardian_name' => $guardianName,
+        ':address'       => $address,
     ]);
 
     $investorId = (int) $pdo->lastInsertId();
+
+    $insertKyc = $pdo->prepare(
+        "INSERT INTO investor_kyc (
+            investor_id, nid_number, nid_front, nid_back, signature_file,
+            nominee_name, nominee_relation, nominee_nid_phone
+        ) VALUES (
+            :investor_id, :nid_number, :nid_front, :nid_back, :signature_file,
+            :nominee_name, :nominee_relation, :nominee_nid_phone
+        )"
+    );
+    $insertKyc->execute([
+        ':investor_id'       => $investorId,
+        ':nid_number'        => $nidNumber,
+        ':nid_front'         => $nidFrontFile,
+        ':nid_back'          => $nidBackFile,
+        ':signature_file'    => $signatureFile,
+        ':nominee_name'      => $nomineeName,
+        ':nominee_relation'  => $nomineeRelation,
+        ':nominee_nid_phone' => $nomineeNidPhone,
+    ]);
 
     $insertPayment = $pdo->prepare(
         "INSERT INTO investor_payments (

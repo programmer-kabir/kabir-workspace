@@ -85,6 +85,7 @@ export function PosTerminalPage() {
   const [custModal, setCustModal] = useState(false);
   const [newCustName, setNewCustName] = useState('');
   const [newCustMobile, setNewCustMobile] = useState('');
+  const [newCustEmail, setNewCustEmail] = useState('');
 
   const [printDocs, setPrintDocs] = useState<PrintableSaleDetail[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -120,11 +121,25 @@ export function PosTerminalPage() {
   const { data: custRes } = useQuery({
     queryKey: ['admin-pos-customers'],
     queryFn: () =>
-      apiRequest<{ contacts: { id: number; name: string; mobile: string | null; contact_id: string }[] }>(
-        '/contacts/list?type=customer'
-      ),
+      apiRequest<{
+        contacts: {
+          id: number;
+          name: string;
+          mobile: string | null;
+          contact_id: string;
+          is_approved_investor?: boolean;
+        }[];
+      }>('/contacts/list?type=customer'),
     enabled: registerOpen,
   });
+
+  // Auto-select a valid existing customer if default ID is missing (e.g. after clearing contacts)
+  useEffect(() => {
+    const list = custRes?.contacts ?? [];
+    if (list.length > 0 && !list.some((c) => Number(c.id) === Number(contactId))) {
+      setContactId(Number(list[0].id));
+    }
+  }, [custRes?.contacts, contactId]);
   const { data: catRes } = useQuery({
     queryKey: ['admin-categories'],
     queryFn: () => apiRequest<{ categories: { id: number; name: string }[] }>('/products/categories'),
@@ -250,7 +265,31 @@ export function PosTerminalPage() {
     return l.quantity * incTax;
   };
 
-  const subtotal = useMemo(() => cart.reduce((s, l) => s + lineNetTotal(l), 0), [cart]);
+  const { itemsGross, productDiscountTotal, lineTaxTotal, subtotal } = useMemo(() => {
+    let gross = 0;
+    let prodDisc = 0;
+    let lTax = 0;
+    let sub = 0;
+    for (const l of cart) {
+      const unitGross = Math.max(0, l.unit_price);
+      const discPerUnit =
+        l.line_discount_type === 'percentage'
+          ? unitGross * (Math.min(100, Math.max(0, l.line_discount_amount)) / 100)
+          : Math.min(unitGross, Math.max(0, l.line_discount_amount));
+      const afterDisc = Math.max(0, unitGross - discPerUnit);
+      const taxPerUnit = afterDisc * (l.tax_rate / 100);
+      gross += l.quantity * unitGross;
+      prodDisc += l.quantity * discPerUnit;
+      lTax += l.quantity * taxPerUnit;
+      sub += l.quantity * (afterDisc + taxPerUnit);
+    }
+    return {
+      itemsGross: gross,
+      productDiscountTotal: prodDisc,
+      lineTaxTotal: lTax,
+      subtotal: sub,
+    };
+  }, [cart]);
   const orderDiscount = useMemo(() => {
     const v = Math.max(0, Number(discValue || 0));
     return discType === 'percentage' ? subtotal * (Math.min(100, v) / 100) : v;
@@ -260,7 +299,16 @@ export function PosTerminalPage() {
     return t ? Number(t.amount) : 0;
   }, [taxRates, taxId]);
   const orderTaxAmt = Math.max(0, subtotal - orderDiscount) * (orderTaxPct / 100);
-  const grandTotal = Math.max(0, subtotal - orderDiscount + orderTaxAmt + Number(shippingCharges || 0));
+  const selectedCustomer = useMemo(
+    () => (custRes?.contacts ?? []).find((c) => Number(c.id) === Number(contactId)),
+    [custRes?.contacts, contactId]
+  );
+  const isApprovedInvestor = Boolean(selectedCustomer?.is_approved_investor);
+  const netBeforeInvestorDiscount = Math.max(0, subtotal - orderDiscount + orderTaxAmt + Number(shippingCharges || 0));
+  const investorDiscountAmt = isApprovedInvestor
+    ? Math.round(netBeforeInvestorDiscount * 0.02 * 100) / 100
+    : 0;
+  const grandTotal = Math.max(0, Math.round((netBeforeInvestorDiscount - investorDiscountAmt) * 100) / 100);
 
   const totalTendered = payments.reduce((s, p) => s + Math.max(0, Number(p.amount || 0)), 0);
   const changeReturn = Math.max(0, totalTendered - grandTotal);
@@ -367,12 +415,18 @@ export function PosTerminalPage() {
     if (!newCustName.trim()) return;
     const created = await apiRequest<{ id: number }>('/contacts/create', {
       method: 'POST',
-      body: JSON.stringify({ type: 'customer', first_name: newCustName.trim(), mobile: newCustMobile.trim() }),
+      body: JSON.stringify({
+        type: 'customer',
+        first_name: newCustName.trim(),
+        mobile: newCustMobile.trim(),
+        email: newCustEmail.trim(),
+      }),
     });
     await qc.invalidateQueries({ queryKey: ['admin-pos-customers'] });
     setContactId(created.id);
     setNewCustName('');
     setNewCustMobile('');
+    setNewCustEmail('');
     setCustModal(false);
   };
 
@@ -474,7 +528,7 @@ export function PosTerminalPage() {
                     searchable={true}
                     options={(custRes?.contacts ?? []).map((c) => ({
                       value: String(c.id),
-                      label: c.name,
+                      label: c.is_approved_investor ? `${c.name} ★ (Investor 2%)` : c.name,
                       hint: c.mobile ?? undefined,
                     }))}
                   />
@@ -712,6 +766,11 @@ export function PosTerminalPage() {
                   <span>{cart.length} items ({totalQty})</span>
                   <span>Payable</span>
                 </div>
+                {investorDiscountAmt > 0 && (
+                  <div className="text-[10px] font-semibold text-emerald-300 ss-num">
+                    Investor 2%: -{formatBDT(investorDiscountAmt)}
+                  </div>
+                )}
                 <span className="text-lg font-bold tracking-tight ss-num">
                   {formatBDT(grandTotal)}
                 </span>
@@ -862,10 +921,46 @@ export function PosTerminalPage() {
               backgroundColor: 'var(--ss-sidebar-active-bg)',
               color: 'var(--ss-sidebar-active-text)',
             }}
-            className="rounded-xl p-3.5 flex justify-between items-center shadow-xs"
+            className="rounded-xl p-3.5 shadow-xs space-y-1"
           >
-            <span className="font-medium opacity-85">Total Payable</span>
-            <span className="text-xl font-bold ss-num">{formatBDT(grandTotal)}</span>
+            <div className="flex justify-between items-center text-[11px] opacity-80">
+              <span>Item Total</span>
+              <span className="ss-num">{formatBDT(itemsGross)}</span>
+            </div>
+            {productDiscountTotal > 0 && (
+              <div className="flex justify-between items-center text-[11px] text-rose-200">
+                <span>Product Discount (-)</span>
+                <span className="ss-num">-{formatBDT(productDiscountTotal)}</span>
+              </div>
+            )}
+            {orderDiscount > 0 && (
+              <div className="flex justify-between items-center text-[11px] text-rose-200">
+                <span>Order Discount (-)</span>
+                <span className="ss-num">-{formatBDT(orderDiscount)}</span>
+              </div>
+            )}
+            {(lineTaxTotal + orderTaxAmt) > 0 && (
+              <div className="flex justify-between items-center text-[11px] opacity-80">
+                <span>Tax (+)</span>
+                <span className="ss-num">{formatBDT(lineTaxTotal + orderTaxAmt)}</span>
+              </div>
+            )}
+            {Number(shippingCharges || 0) > 0 && (
+              <div className="flex justify-between items-center text-[11px] opacity-80">
+                <span>Shipping (+)</span>
+                <span className="ss-num">{formatBDT(Number(shippingCharges || 0))}</span>
+              </div>
+            )}
+            {investorDiscountAmt > 0 && (
+              <div className="flex justify-between items-center text-[11px] text-emerald-300 font-semibold">
+                <span>Extra Investor Discount (2%)</span>
+                <span className="ss-num">-{formatBDT(investorDiscountAmt)}</span>
+              </div>
+            )}
+            <div className="flex justify-between items-center pt-1.5 border-t border-white/15">
+              <span className="font-medium opacity-85">Total Payable</span>
+              <span className="text-xl font-bold ss-num">{formatBDT(grandTotal)}</span>
+            </div>
           </div>
 
           <div className="space-y-2">
@@ -999,6 +1094,16 @@ export function PosTerminalPage() {
             <input
               value={newCustMobile}
               onChange={(e) => setNewCustMobile(e.target.value)}
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+            />
+          </div>
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">ইমেইল (Optional)</label>
+            <input
+              type="email"
+              value={newCustEmail}
+              onChange={(e) => setNewCustEmail(e.target.value)}
+              placeholder="Optional"
               className="w-full px-3 py-2 border border-slate-300 rounded-lg"
             />
           </div>

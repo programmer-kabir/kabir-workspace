@@ -9,7 +9,7 @@ InvestorService::requireMethod('GET');
 try {
     $investorId = InvestorService::requireInvestorAuth();
     $pdo = Database::connection();
-    $investor = InvestorService::fetchApprovedInvestorForDocument($pdo, $investorId);
+    $investor = InvestorService::fetchApprovedInvestorForDocument($pdo, $investorId, true);
 
     $lang = ($_GET['lang'] ?? 'bn') === 'en' ? 'en' : 'bn';
     $stampMode = ($_GET['stamp'] ?? 'digital') === 'physical' ? 'physical' : 'digital';

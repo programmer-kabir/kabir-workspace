@@ -1,5 +1,7 @@
 export const PAYMENT_METHODS: [string, string][] = [
-  ['cash', 'নগদ (Cash)'],
+  ['cash', 'ক্যাশ (Cash)'],
+  ['bkash', 'বিকাশ (bKash)'],
+  ['nagad', 'নগদ (Nagad)'],
   ['card', 'কার্ড (Card)'],
   ['cheque', 'চেক (Cheque)'],
   ['bank_transfer', 'ব্যাংক ট্রান্সফার'],

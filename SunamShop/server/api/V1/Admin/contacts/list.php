@@ -27,7 +27,13 @@ $sql = 'SELECT c.*, cg.name AS customer_group_name,
         COALESCE((SELECT SUM(tp.amount) FROM transaction_payments tp INNER JOIN transactions t ON t.id = tp.transaction_id WHERE t.contact_id = c.id AND t.type = "purchase"), 0) AS total_purchase_paid,
         COALESCE((SELECT SUM(tp.amount) FROM transaction_payments tp INNER JOIN transactions t ON t.id = tp.transaction_id WHERE t.contact_id = c.id AND t.type = "sell"), 0) AS total_sell_paid,
         COALESCE((SELECT SUM(t.final_total) FROM transactions t WHERE t.contact_id = c.id AND t.type = "purchase_return"), 0) AS total_purchase_return,
-        COALESCE((SELECT SUM(t.final_total) FROM transactions t WHERE t.contact_id = c.id AND t.type = "sell_return"), 0) AS total_sell_return
+        COALESCE((SELECT SUM(t.final_total) FROM transactions t WHERE t.contact_id = c.id AND t.type = "sell_return"), 0) AS total_sell_return,
+        EXISTS(
+            SELECT 1 FROM investors inv
+            INNER JOIN user_roles ur ON ur.user_id = inv.user_id
+            INNER JOIN roles r ON r.id = ur.role_id AND r.name = "investor"
+            WHERE inv.user_id = c.user_id AND inv.status = "approved"
+        ) AS is_approved_investor
         FROM contacts c
         LEFT JOIN customer_groups cg ON cg.id = c.customer_group_id
         WHERE c.business_id = :biz AND (c.type = :type OR c.type = "both")';
@@ -59,6 +65,7 @@ $contacts = array_map(function (array $row): array {
         : [];
     $row['purchase_due'] = max(0, (float) $row['total_purchase'] - (float) $row['total_purchase_paid']);
     $row['sell_due']     = max(0, (float) $row['total_sell'] - (float) $row['total_sell_paid']);
+    $row['is_approved_investor'] = (bool) ($row['is_approved_investor'] ?? false);
     return $row;
 }, $stmt->fetchAll());
 

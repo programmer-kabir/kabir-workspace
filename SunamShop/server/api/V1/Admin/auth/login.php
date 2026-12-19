@@ -26,8 +26,10 @@ if (!(int) $user['is_active'] || !(int) $user['allow_login']) {
     Response::error('Account is inactive or login is disabled.', 403);
 }
 
-if (($user['user_type'] ?? 'admin_staff') !== 'admin_staff') {
-    Response::error('Forbidden: customer accounts cannot sign into Admin Panel.', 403);
+$roleNames = $user['role_names'] ?? [];
+$staffRoles = array_diff($roleNames, ['customer', 'investor']);
+if (empty($staffRoles) && !empty($roleNames)) {
+    Response::error('Forbidden: customer/investor-only accounts cannot sign into Admin Panel.', 403);
 }
 
 $plainToken = bin2hex(random_bytes(32));
@@ -61,7 +63,8 @@ $pdo->prepare(
 
 $permissions = UserModel::permissionsForRole(
     $user['role_id'] ? (int) $user['role_id'] : null,
-    $user['role_name'] ?? null
+    $user['role_name'] ?? null,
+    (int) $user['id']
 );
 $context = UserModel::businessContext((int) $user['business_id']);
 

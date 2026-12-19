@@ -13,10 +13,11 @@ if ($method === 'GET') {
     $id = isset($_GET['id']) ? (int) $_GET['id'] : 0;
     if ($id > 0) {
         $stmt = $pdo->prepare(
-            'SELECT u.*, r.name AS role_name, r.display_name AS role_display_name
+            'SELECT u.*, sp.cmmsn_percent, sp.max_sales_discount_percent, sp.selected_contacts,
+                    sp.location_ids_json, sp.more_info_json, sp.bank_details_json, sp.hrm_details_json
              FROM users u
-             LEFT JOIN roles r ON r.id = u.role_id
-             WHERE u.id = :id AND u.business_id = :biz AND u.user_type = "admin_staff"
+             LEFT JOIN staff_profiles sp ON sp.user_id = u.id
+             WHERE u.id = :id AND u.business_id = :biz
              LIMIT 1'
         );
         $stmt->execute([':id' => $id, ':biz' => $businessId]);
@@ -24,18 +25,18 @@ if ($method === 'GET') {
         if (!$row) {
             Response::error('User not found.', 404);
         }
+        $row = UserModel::attachRoles($pdo, $row);
         Response::json(['user' => UserModel::sanitize($row)]);
     }
 
     $search = trim((string) ($_GET['search'] ?? ''));
-    $sql = 'SELECT u.id, u.prefix, u.first_name, u.last_name, u.username, u.email,
-                   u.role_id, u.allow_login, u.is_active, u.cmmsn_percent,
-                   u.max_sales_discount_percent, u.selected_contacts, u.location_ids_json,
-                   u.more_info_json, u.bank_details_json, u.hrm_details_json,
-                   r.name AS role_name, r.display_name AS role_display_name
+    $sql = 'SELECT u.id, u.prefix, u.first_name, u.last_name, u.username, u.email, u.phone,
+                   u.allow_login, u.is_active, sp.cmmsn_percent,
+                   sp.max_sales_discount_percent, sp.selected_contacts, sp.location_ids_json,
+                   sp.more_info_json, sp.bank_details_json, sp.hrm_details_json
             FROM users u
-            LEFT JOIN roles r ON r.id = u.role_id
-            WHERE u.business_id = :biz AND u.user_type = "admin_staff"';
+            LEFT JOIN staff_profiles sp ON sp.user_id = u.id
+            WHERE u.business_id = :biz';
     $params = [':biz' => $businessId];
 
     if ($search !== '') {
@@ -50,7 +51,10 @@ if ($method === 'GET') {
     $sql .= ' ORDER BY u.id ASC';
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
-    $users = array_map(fn(array $u) => UserModel::sanitize($u), $stmt->fetchAll());
+    $users = array_map(
+        fn(array $u) => UserModel::sanitize(UserModel::attachRoles($pdo, $u)),
+        $stmt->fetchAll()
+    );
 
     $rolesStmt = $pdo->prepare('SELECT id, name, display_name FROM roles WHERE business_id = :biz ORDER BY id ASC');
     $rolesStmt->execute([':biz' => $businessId]);
@@ -97,42 +101,77 @@ if ($method === 'POST') {
         ? password_hash($password, PASSWORD_BCRYPT)
         : password_hash(bin2hex(random_bytes(16)), PASSWORD_BCRYPT);
 
-    $stmt = $pdo->prepare(
-        'INSERT INTO users (
-            business_id, role_id, user_type, prefix, first_name, last_name,
-            username, email, password, language, allow_login, is_active,
-            cmmsn_percent, max_sales_discount_percent, selected_contacts,
-            location_ids_json, more_info_json, bank_details_json, hrm_details_json
-         ) VALUES (
-            :biz, :role_id, "admin_staff", :prefix, :first_name, :last_name,
-            :username, :email, :password, :lang, :allow_login, :is_active,
-            :cmmsn, :max_disc, :sel_contacts,
-            :loc_ids, :more_info, :bank, :hrm
-         )'
-    );
-    $stmt->execute([
-        ':biz'          => $businessId,
-        ':role_id'      => $roleId,
-        ':prefix'       => trim((string) ($input['prefix'] ?? '')),
-        ':first_name'   => $firstName,
-        ':last_name'    => trim((string) ($input['last_name'] ?? '')),
-        ':username'     => $username,
-        ':email'        => $email,
-        ':password'     => $hash,
-        ':lang'         => ($input['language'] ?? 'bn') === 'en' ? 'en' : 'bn',
-        ':allow_login'  => $allowLogin,
-        ':is_active'    => isset($input['is_active']) ? ((int) $input['is_active'] ? 1 : 0) : 1,
-        ':cmmsn'        => (float) ($input['cmmsn_percent'] ?? 0),
-        ':max_disc'     => isset($input['max_sales_discount_percent']) && $input['max_sales_discount_percent'] !== ''
-            ? (float) $input['max_sales_discount_percent'] : null,
-        ':sel_contacts' => !empty($input['selected_contacts']) ? 1 : 0,
-        ':loc_ids'      => json_encode(array_values(array_map('intval', (array) ($input['location_ids'] ?? [])))),
-        ':more_info'    => json_encode((array) ($input['more_info'] ?? []), JSON_UNESCAPED_UNICODE),
-        ':bank'         => json_encode((array) ($input['bank_details'] ?? []), JSON_UNESCAPED_UNICODE),
-        ':hrm'          => json_encode((array) ($input['hrm_details'] ?? []), JSON_UNESCAPED_UNICODE),
-    ]);
+    $phone = trim((string) ($input['phone'] ?? ''));
 
-    $newId = (int) $pdo->lastInsertId();
+    $pdo->beginTransaction();
+    try {
+        $stmt = $pdo->prepare(
+            'INSERT INTO users (
+                business_id, prefix, first_name, last_name,
+                username, phone, email, password, language, allow_login, is_active
+             ) VALUES (
+                :biz, :prefix, :first_name, :last_name,
+                :username, :phone, :email, :password, :lang, :allow_login, :is_active
+             )'
+        );
+        $stmt->execute([
+            ':biz'         => $businessId,
+            ':prefix'      => trim((string) ($input['prefix'] ?? '')),
+            ':first_name'  => $firstName,
+            ':last_name'   => trim((string) ($input['last_name'] ?? '')),
+            ':username'    => $username,
+            ':phone'       => $phone !== '' ? $phone : null,
+            ':email'       => $email,
+            ':password'    => $hash,
+            ':lang'        => ($input['language'] ?? 'bn') === 'en' ? 'en' : 'bn',
+            ':allow_login' => $allowLogin,
+            ':is_active'   => isset($input['is_active']) ? ((int) $input['is_active'] ? 1 : 0) : 1,
+        ]);
+
+        $newId = (int) $pdo->lastInsertId();
+
+        if ($roleId !== null && $roleId > 0) {
+            $pdo->prepare('INSERT IGNORE INTO user_roles (user_id, role_id) VALUES (:uid, :rid)')
+                ->execute([':uid' => $newId, ':rid' => $roleId]);
+        }
+
+        UserModel::ensureCustomerAccess($pdo, $newId, [
+            'business_id' => $businessId,
+            'first_name'  => $firstName,
+            'last_name'   => trim((string) ($input['last_name'] ?? '')),
+            'phone'       => $phone,
+            'email'       => $email,
+            'created_by'  => (int) $authUser['id'],
+        ]);
+
+        $pdo->prepare(
+            'INSERT INTO staff_profiles (
+                user_id, cmmsn_percent, max_sales_discount_percent, selected_contacts,
+                location_ids_json, more_info_json, bank_details_json, hrm_details_json
+             ) VALUES (
+                :uid, :cmmsn, :max_disc, :sel_contacts,
+                :loc_ids, :more_info, :bank, :hrm
+             )'
+        )->execute([
+            ':uid'          => $newId,
+            ':cmmsn'        => (float) ($input['cmmsn_percent'] ?? 0),
+            ':max_disc'     => isset($input['max_sales_discount_percent']) && $input['max_sales_discount_percent'] !== ''
+                ? (float) $input['max_sales_discount_percent'] : null,
+            ':sel_contacts' => !empty($input['selected_contacts']) ? 1 : 0,
+            ':loc_ids'      => json_encode(array_values(array_map('intval', (array) ($input['location_ids'] ?? [])))),
+            ':more_info'    => json_encode((array) ($input['more_info'] ?? []), JSON_UNESCAPED_UNICODE),
+            ':bank'         => json_encode((array) ($input['bank_details'] ?? []), JSON_UNESCAPED_UNICODE),
+            ':hrm'          => json_encode((array) ($input['hrm_details'] ?? []), JSON_UNESCAPED_UNICODE),
+        ]);
+
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
+
     $created = UserModel::findById($newId);
 
     Response::json(['user' => UserModel::sanitize($created)], 201);
@@ -166,41 +205,103 @@ if ($method === 'PUT') {
         Response::error('New password must be at least 6 characters.', 422);
     }
 
-    $params = [
-        ':role_id'      => !empty($input['role_id']) ? (int) $input['role_id'] : $existing['role_id'],
-        ':prefix'       => trim((string) ($input['prefix'] ?? $existing['prefix'] ?? '')),
-        ':first_name'   => $firstName,
-        ':last_name'    => trim((string) ($input['last_name'] ?? $existing['last_name'] ?? '')),
-        ':username'     => $username,
-        ':email'        => $email,
-        ':allow_login'  => isset($input['allow_login']) ? ((int) $input['allow_login'] ? 1 : 0) : (int) $existing['allow_login'],
-        ':is_active'    => isset($input['is_active']) ? ((int) $input['is_active'] ? 1 : 0) : (int) $existing['is_active'],
-        ':cmmsn'        => (float) ($input['cmmsn_percent'] ?? $existing['cmmsn_percent']),
-        ':max_disc'     => isset($input['max_sales_discount_percent']) && $input['max_sales_discount_percent'] !== ''
-            ? (float) $input['max_sales_discount_percent'] : null,
-        ':sel_contacts' => isset($input['selected_contacts']) ? ((int) $input['selected_contacts'] ? 1 : 0) : (int) $existing['selected_contacts'],
-        ':loc_ids'      => json_encode(array_values(array_map('intval', (array) ($input['location_ids'] ?? [])))),
-        ':more_info'    => json_encode((array) ($input['more_info'] ?? []), JSON_UNESCAPED_UNICODE),
-        ':bank'         => json_encode((array) ($input['bank_details'] ?? []), JSON_UNESCAPED_UNICODE),
-        ':hrm'          => json_encode((array) ($input['hrm_details'] ?? []), JSON_UNESCAPED_UNICODE),
-        ':id'           => $id,
+    $phone = isset($input['phone']) ? trim((string) $input['phone']) : (string) ($existing['phone'] ?? '');
+    $newRoleId = !empty($input['role_id']) ? (int) $input['role_id'] : (int) ($existing['role_id'] ?? 0);
+
+    $userParams = [
+        ':prefix'      => trim((string) ($input['prefix'] ?? $existing['prefix'] ?? '')),
+        ':first_name'  => $firstName,
+        ':last_name'   => trim((string) ($input['last_name'] ?? $existing['last_name'] ?? '')),
+        ':username'    => $username,
+        ':phone'       => $phone !== '' ? $phone : null,
+        ':email'       => $email,
+        ':allow_login' => isset($input['allow_login']) ? ((int) $input['allow_login'] ? 1 : 0) : (int) $existing['allow_login'],
+        ':is_active'   => isset($input['is_active']) ? ((int) $input['is_active'] ? 1 : 0) : (int) $existing['is_active'],
+        ':id'          => $id,
     ];
 
     $pwdSql = '';
     if ($password !== '') {
         $pwdSql = ', password = :password';
-        $params[':password'] = password_hash($password, PASSWORD_BCRYPT);
+        $userParams[':password'] = password_hash($password, PASSWORD_BCRYPT);
     }
 
-    $pdo->prepare(
-        "UPDATE users SET
-            role_id = :role_id, prefix = :prefix, first_name = :first_name, last_name = :last_name,
-            username = :username, email = :email, allow_login = :allow_login, is_active = :is_active,
-            cmmsn_percent = :cmmsn, max_sales_discount_percent = :max_disc, selected_contacts = :sel_contacts,
-            location_ids_json = :loc_ids, more_info_json = :more_info, bank_details_json = :bank, hrm_details_json = :hrm
-            {$pwdSql}
-         WHERE id = :id"
-    )->execute($params);
+    $cmmsn = (float) ($input['cmmsn_percent'] ?? ($existing['cmmsn_percent'] ?? 0));
+    $maxDisc = isset($input['max_sales_discount_percent']) && $input['max_sales_discount_percent'] !== ''
+        ? (float) $input['max_sales_discount_percent'] : null;
+    $selContacts = isset($input['selected_contacts'])
+        ? ((int) $input['selected_contacts'] ? 1 : 0)
+        : (int) ($existing['selected_contacts'] ?? 0);
+    $locIds = json_encode(array_values(array_map('intval', (array) ($input['location_ids'] ?? []))));
+    $moreInfo = json_encode((array) ($input['more_info'] ?? []), JSON_UNESCAPED_UNICODE);
+    $bank = json_encode((array) ($input['bank_details'] ?? []), JSON_UNESCAPED_UNICODE);
+    $hrm = json_encode((array) ($input['hrm_details'] ?? []), JSON_UNESCAPED_UNICODE);
+
+    $pdo->beginTransaction();
+    try {
+        $pdo->prepare(
+            "UPDATE users SET
+                prefix = :prefix, first_name = :first_name, last_name = :last_name,
+                username = :username, phone = :phone, email = :email,
+                allow_login = :allow_login, is_active = :is_active
+                {$pwdSql}
+             WHERE id = :id"
+        )->execute($userParams);
+
+        if ($newRoleId > 0) {
+            $oldRoleId = (int) ($existing['role_id'] ?? 0);
+            $oldRoleName = (string) ($existing['role_name'] ?? '');
+            if ($oldRoleId > 0 && $oldRoleId !== $newRoleId && !in_array($oldRoleName, ['investor', 'customer'], true)) {
+                $pdo->prepare('DELETE FROM user_roles WHERE user_id = :uid AND role_id = :rid')
+                    ->execute([':uid' => $id, ':rid' => $oldRoleId]);
+            }
+            $pdo->prepare('INSERT IGNORE INTO user_roles (user_id, role_id) VALUES (:uid, :rid)')
+                ->execute([':uid' => $id, ':rid' => $newRoleId]);
+        }
+
+        UserModel::ensureCustomerAccess($pdo, $id, [
+            'business_id' => $businessId,
+            'first_name'  => $firstName,
+            'last_name'   => trim((string) ($input['last_name'] ?? $existing['last_name'] ?? '')),
+            'phone'       => $phone,
+            'email'       => $email,
+            'created_by'  => (int) $authUser['id'],
+        ]);
+
+        $pdo->prepare(
+            'INSERT INTO staff_profiles (
+                user_id, cmmsn_percent, max_sales_discount_percent, selected_contacts,
+                location_ids_json, more_info_json, bank_details_json, hrm_details_json
+             ) VALUES (
+                :uid, :cmmsn, :max_disc, :sel_contacts,
+                :loc_ids, :more_info, :bank, :hrm
+             )
+             ON DUPLICATE KEY UPDATE
+                cmmsn_percent = VALUES(cmmsn_percent),
+                max_sales_discount_percent = VALUES(max_sales_discount_percent),
+                selected_contacts = VALUES(selected_contacts),
+                location_ids_json = VALUES(location_ids_json),
+                more_info_json = VALUES(more_info_json),
+                bank_details_json = VALUES(bank_details_json),
+                hrm_details_json = VALUES(hrm_details_json)'
+        )->execute([
+            ':uid'          => $id,
+            ':cmmsn'        => $cmmsn,
+            ':max_disc'     => $maxDisc,
+            ':sel_contacts' => $selContacts,
+            ':loc_ids'      => $locIds,
+            ':more_info'    => $moreInfo,
+            ':bank'         => $bank,
+            ':hrm'          => $hrm,
+        ]);
+
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
 
     Response::json(['user' => UserModel::sanitize(UserModel::findById($id))]);
 }
@@ -213,8 +314,33 @@ if ($method === 'DELETE') {
         Response::error('Cannot delete your own active admin account.', 422);
     }
 
-    $stmt = $pdo->prepare('DELETE FROM users WHERE id = :id AND business_id = :biz AND user_type = "admin_staff"');
-    $stmt->execute([':id' => $id, ':biz' => $businessId]);
+    $check = $pdo->prepare('SELECT id FROM users WHERE id = :id AND business_id = :biz LIMIT 1');
+    $check->execute([':id' => $id, ':biz' => $businessId]);
+    if (!$check->fetch()) {
+        Response::error('User not found.', 404);
+    }
+
+    $invCheck = $pdo->prepare('SELECT COUNT(*) FROM investors WHERE user_id = :uid');
+    $invCheck->execute([':uid' => $id]);
+    if ((int) $invCheck->fetchColumn() > 0) {
+        Response::error('Cannot delete a user linked to an investor record.', 422);
+    }
+
+    $pdo->beginTransaction();
+    try {
+        $pdo->prepare('DELETE FROM user_roles WHERE user_id = :uid')->execute([':uid' => $id]);
+        $pdo->prepare('DELETE FROM staff_profiles WHERE user_id = :uid')->execute([':uid' => $id]);
+        $pdo->prepare('DELETE FROM user_keyboard_shortcuts WHERE user_id = :uid')->execute([':uid' => $id]);
+        $pdo->prepare('UPDATE contacts SET user_id = NULL WHERE user_id = :uid')->execute([':uid' => $id]);
+        $stmt = $pdo->prepare('DELETE FROM users WHERE id = :id AND business_id = :biz');
+        $stmt->execute([':id' => $id, ':biz' => $businessId]);
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
 
     if ($stmt->rowCount() === 0) {
         Response::error('User not found.', 404);

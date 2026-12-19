@@ -66,6 +66,7 @@ export function SaleFormPage() {
   const [custModal, setCustModal] = useState(false);
   const [newCustName, setNewCustName] = useState('');
   const [newCustMobile, setNewCustMobile] = useState('');
+  const [newCustEmail, setNewCustEmail] = useState('');
 
   const [printDocs, setPrintDocs] = useState<PrintableSaleDetail[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -74,10 +75,19 @@ export function SaleFormPage() {
   const { data: custRes } = useQuery({
     queryKey: ['admin-sale-customers'],
     queryFn: () =>
-      apiRequest<{ contacts: { id: number; name: string; mobile: string | null }[] }>(
-        '/contacts/list?type=customer'
-      ),
+      apiRequest<{
+        contacts: { id: number; name: string; mobile: string | null; is_approved_investor?: boolean }[];
+      }>('/contacts/list?type=customer'),
   });
+
+  // Auto-select a valid existing customer if default ID is missing (e.g. after clearing contacts)
+  useEffect(() => {
+    if (isEdit) return;
+    const list = custRes?.contacts ?? [];
+    if (list.length > 0 && !list.some((c) => Number(c.id) === Number(contactId))) {
+      setContactId(Number(list[0].id));
+    }
+  }, [custRes?.contacts, contactId, isEdit]);
   const { data: taxRes } = useQuery({
     queryKey: ['admin-tax-rates'],
     queryFn: () => apiRequest<{ tax_rates: { id: number; name: string; amount: string }[] }>('/settings/tax-rates'),
@@ -175,12 +185,46 @@ export function SaleFormPage() {
     return l.quantity * (afterDisc * (1 + pct / 100));
   };
 
-  const subtotal = useMemo(() => lines.reduce((s, l) => s + lineTotal(l), 0), [lines, taxMap]);
+  const { itemsGross, productDiscountTotal, lineTaxTotal, subtotal } = useMemo(() => {
+    let gross = 0;
+    let prodDisc = 0;
+    let lTax = 0;
+    let sub = 0;
+    for (const l of lines) {
+      const unitGross = Math.max(0, l.unit_price_before_discount);
+      const discPerUnit =
+        l.line_discount_type === 'percentage'
+          ? unitGross * (Math.min(100, Math.max(0, l.line_discount_amount)) / 100)
+          : Math.min(unitGross, Math.max(0, l.line_discount_amount));
+      const afterDisc = Math.max(0, unitGross - discPerUnit);
+      const pct = l.tax_id ? taxMap[l.tax_id] ?? 0 : 0;
+      const taxPerUnit = afterDisc * (pct / 100);
+      gross += l.quantity * unitGross;
+      prodDisc += l.quantity * discPerUnit;
+      lTax += l.quantity * taxPerUnit;
+      sub += l.quantity * (afterDisc + taxPerUnit);
+    }
+    return {
+      itemsGross: gross,
+      productDiscountTotal: prodDisc,
+      lineTaxTotal: lTax,
+      subtotal: sub,
+    };
+  }, [lines, taxMap]);
   const discTotal =
     discType === 'percentage' ? subtotal * (Math.min(100, Number(discAmount || 0)) / 100) : Number(discAmount || 0);
   const taxable = Math.max(0, subtotal - discTotal);
   const orderTaxAmt = taxable * ((orderTaxId ? taxMap[orderTaxId] ?? 0 : 0) / 100);
-  const grandTotal = Math.max(0, taxable + orderTaxAmt + Number(shippingCharges || 0));
+  const selectedCustomer = useMemo(
+    () => (custRes?.contacts ?? []).find((c) => Number(c.id) === Number(contactId)),
+    [custRes?.contacts, contactId]
+  );
+  const isApprovedInvestor = Boolean(selectedCustomer?.is_approved_investor);
+  const netBeforeInvestorDiscount = Math.max(0, taxable + orderTaxAmt + Number(shippingCharges || 0));
+  const investorDiscountAmt = isApprovedInvestor
+    ? Math.round(netBeforeInvestorDiscount * 0.02 * 100) / 100
+    : 0;
+  const grandTotal = Math.max(0, Math.round((netBeforeInvestorDiscount - investorDiscountAmt) * 100) / 100);
 
   const saveSale = async (mode: 'paid' | 'due' | 'print' | 'default') => {
     if (lines.length === 0) {
@@ -266,12 +310,18 @@ export function SaleFormPage() {
     if (!newCustName.trim()) return;
     const created = await apiRequest<{ id: number }>('/contacts/create', {
       method: 'POST',
-      body: JSON.stringify({ type: 'customer', first_name: newCustName.trim(), mobile: newCustMobile.trim() }),
+      body: JSON.stringify({
+        type: 'customer',
+        first_name: newCustName.trim(),
+        mobile: newCustMobile.trim(),
+        email: newCustEmail.trim(),
+      }),
     });
     await qc.invalidateQueries({ queryKey: ['admin-sale-customers'] });
     setContactId(created.id);
     setNewCustName('');
     setNewCustMobile('');
+    setNewCustEmail('');
     setCustModal(false);
   };
 
@@ -386,7 +436,7 @@ export function SaleFormPage() {
                 searchable={true}
                 options={(custRes?.contacts ?? []).map((c) => ({
                   value: String(c.id),
-                  label: c.name,
+                  label: c.is_approved_investor ? `${c.name} ★ (Investor 2%)` : c.name,
                   hint: c.mobile ?? undefined,
                 }))}
               />
@@ -723,19 +773,35 @@ export function SaleFormPage() {
           {/* Summary Breakdown */}
           <div className="rounded-xl bg-slate-500/5 border border-slate-500/12 p-3.5 space-y-1.5 text-xs">
             <div className="flex justify-between">
-              <span className="opacity-70">{isBn ? 'উপ-মোট (Subtotal)' : 'Subtotal'}</span>
-              <span className="font-semibold ss-num">{formatBDT(subtotal)}</span>
+              <span className="opacity-70">{isBn ? 'পণ্যের মোট দাম (Item Total)' : 'Item Total'}</span>
+              <span className="font-semibold ss-num">{formatBDT(itemsGross)}</span>
             </div>
             <div className="flex justify-between">
-              <span className="opacity-70">{isBn ? 'ডিসকাউন্ট (-)' : 'Discount (-)'}</span>
-              <span className="font-semibold ss-num text-rose-600">-{formatBDT(discTotal)}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="opacity-70">{isBn ? 'ট্যাক্স + ডেলিভারি (+)' : 'Tax + Shipping (+)'}</span>
-              <span className="font-semibold ss-num">
-                {formatBDT(orderTaxAmt + Number(shippingCharges || 0))}
+              <span className="opacity-70">{isBn ? 'প্রোডাক্ট ডিসকাউন্ট (-)' : 'Product Discount (-)'}</span>
+              <span className={`font-semibold ss-num ${productDiscountTotal > 0 ? 'text-rose-600' : 'opacity-60'}`}>
+                -{formatBDT(productDiscountTotal)}
               </span>
             </div>
+            <div className="flex justify-between">
+              <span className="opacity-70">{isBn ? 'অর্ডার ডিসকাউন্ট (-)' : 'Order Discount (-)'}</span>
+              <span className={`font-semibold ss-num ${discTotal > 0 ? 'text-rose-600' : 'opacity-60'}`}>
+                -{formatBDT(discTotal)}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="opacity-70">{isBn ? 'ট্যাক্স (+)' : 'Tax (+)'}</span>
+              <span className="font-semibold ss-num">{formatBDT(lineTaxTotal + orderTaxAmt)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="opacity-70">{isBn ? 'ডেলিভারি চার্জ (+)' : 'Shipping (+)'}</span>
+              <span className="font-semibold ss-num">{formatBDT(Number(shippingCharges || 0))}</span>
+            </div>
+            {investorDiscountAmt > 0 && (
+              <div className="flex justify-between text-emerald-700 font-semibold">
+                <span>{isBn ? 'ইনভেস্টর এক্সট্রা ডিসকাউন্ট (২%)' : 'Investor Extra Discount (2%)'}</span>
+                <span className="ss-num">-{formatBDT(investorDiscountAmt)}</span>
+              </div>
+            )}
             <div className="flex justify-between items-center pt-2 border-t border-slate-500/15 text-sm">
               <span className="font-bold">{isBn ? 'সর্বমোট বিল' : 'Total Payable'}</span>
               <span className="text-lg font-bold ss-num" style={{ color: 'var(--ss-accent)' }}>
@@ -870,6 +936,18 @@ export function SaleFormPage() {
             <input
               value={newCustMobile}
               onChange={(e) => setNewCustMobile(e.target.value)}
+              className="w-full px-3 py-2 border border-slate-500/20 bg-slate-500/5 rounded-xl"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold opacity-75 mb-1">
+              {isBn ? 'ইমেইল (ঐচ্ছিক)' : 'Email (Optional)'}
+            </label>
+            <input
+              type="email"
+              value={newCustEmail}
+              onChange={(e) => setNewCustEmail(e.target.value)}
+              placeholder="Optional"
               className="w-full px-3 py-2 border border-slate-500/20 bg-slate-500/5 rounded-xl"
             />
           </div>

@@ -16,7 +16,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { apiRequest, getStoredToken } from '../../lib/api';
+import { API_BASE, apiRequest, getStoredToken } from '../../lib/api';
 import {
   DataTablePagination,
   DataTableToolbar,
@@ -920,7 +920,7 @@ export function SellingPriceGroupsPage() {
 
   const exportGroupPrices = async () => {
     const token = getStoredToken();
-    const res = await fetch('/api/V1/Admin/products/price-group-io?export=1', {
+    const res = await fetch(`${API_BASE}/products/price-group-io?export=1`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     const blob = await res.blob();

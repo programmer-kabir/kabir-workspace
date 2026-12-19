@@ -27,15 +27,21 @@ if ($docType === 'slip') {
     $filename = (string) ($stmt->fetchColumn() ?: '');
 } else {
     $col = match ($docType) {
-        'nid_front'      => 'nid_front',
-        'nid_back'       => 'nid_back',
-        'investor_photo' => 'investor_photo',
-        'signature'      => 'signature_file',
+        'nid_front'      => 'k.nid_front',
+        'nid_back'       => 'k.nid_back',
+        'investor_photo' => 'u.profile_photo',
+        'signature'      => 'k.signature_file',
     };
     if ($docType === 'signature') {
         $baseDir = InvestorService::signaturesPath();
     }
-    $stmt = $pdo->prepare("SELECT {$col} AS doc_file FROM investors WHERE id = :iid LIMIT 1");
+    $stmt = $pdo->prepare(
+        "SELECT {$col} AS doc_file
+         FROM investors i
+         INNER JOIN users u ON u.id = i.user_id
+         LEFT JOIN investor_kyc k ON k.investor_id = i.id
+         WHERE i.id = :iid LIMIT 1"
+    );
     $stmt->execute([':iid' => $investorId]);
     $filename = (string) ($stmt->fetchColumn() ?: '');
 }

@@ -19,6 +19,7 @@ function lazyPage<T extends Record<string, React.ComponentType<any>>, K extends 
 const ProfilePage = lazyPage(() => import('../features/auth/ProfilePage'), 'ProfilePage');
 const DashboardPage = lazyPage(() => import('../features/dashboard/DashboardPage'), 'DashboardPage');
 const DownloadAppPage = lazyPage(() => import('../features/support/DownloadAppPage'), 'DownloadAppPage');
+const UserGuidesPage = lazyPage(() => import('../features/support/UserGuidesPage'), 'UserGuidesPage');
 const UsersListPage = lazyPage(() => import('../features/settings/UsersListPage'), 'UsersListPage');
 const UserFormPage = lazyPage(() => import('../features/settings/UserFormPage'), 'UserFormPage');
 const RolesListPage = lazyPage(() => import('../features/settings/RolesListPage'), 'RolesListPage');
@@ -59,6 +60,7 @@ const DraftsListPage = lazyPage(() => import('../features/sales/DraftsQuotations
 const QuotationsListPage = lazyPage(() => import('../features/sales/DraftsQuotationsPages'), 'QuotationsListPage');
 const SellReturnsListPage = lazyPage(() => import('../features/sales/SellReturnsShipmentsPages'), 'SellReturnsListPage');
 const ShipmentsListPage = lazyPage(() => import('../features/sales/SellReturnsShipmentsPages'), 'ShipmentsListPage');
+const OnlineOrdersPage = lazyPage(() => import('../features/sales/OnlineOrdersPage'), 'OnlineOrdersPage');
 const DiscountsListPage = lazyPage(() => import('../features/sales/DiscountsImportPages'), 'DiscountsListPage');
 const ImportSalesPage = lazyPage(() => import('../features/sales/DiscountsImportPages'), 'ImportSalesPage');
 const CommissionAgentsPage = lazyPage(() => import('../features/sales/CommissionAgentsPage'), 'CommissionAgentsPage');
@@ -86,6 +88,8 @@ const RegisterReportPage = lazyPage(() => import('../features/reports/Operations
 const SalesRepresentativeReportPage = lazyPage(() => import('../features/reports/OperationsReportsPages'), 'SalesRepresentativeReportPage');
 const SellPaymentReportPage = lazyPage(() => import('../features/reports/OperationsReportsPages'), 'SellPaymentReportPage');
 const BusinessSettingsPage = lazyPage(() => import('../features/settings/BusinessSettingsPage'), 'BusinessSettingsPage');
+const AiSettingsPage = lazyPage(() => import('../features/settings/AiSettingsPage'), 'AiSettingsPage');
+const EmailSettingsPage = lazyPage(() => import('../features/settings/EmailSettingsPage'), 'EmailSettingsPage');
 const InvoiceLayoutFormPage = lazyPage(() => import('../features/settings/InvoiceSettingsPages'), 'InvoiceLayoutFormPage');
 const InvoiceSchemesAndLayoutsPage = lazyPage(() => import('../features/settings/InvoiceSettingsPages'), 'InvoiceSchemesAndLayoutsPage');
 const BarcodeFormPage = lazyPage(() => import('../features/settings/BarcodesAndTemplatesPages'), 'BarcodeFormPage');
@@ -161,6 +165,7 @@ export function AppRoutes() {
         <Route path="home" element={<DashboardPage />} />
         <Route path="user/profile" element={<ProfilePage />} />
         <Route path="download-app" element={<DownloadAppPage />} />
+        <Route path="user-guides" element={<UserGuidesPage />} />
         <Route
           path="investors"
           element={
@@ -586,6 +591,14 @@ export function AppRoutes() {
           }
         />
         <Route
+          path="online-orders"
+          element={
+            <RequirePermission permission="sell.view">
+              <OnlineOrdersPage />
+            </RequirePermission>
+          }
+        />
+        <Route
           path="discount"
           element={
             <RequirePermission permission={['sell.view', 'settings.manage']}>
@@ -658,6 +671,8 @@ export function AppRoutes() {
 
         {/* Step 7: Settings & Templates */}
         <Route path="business/settings" element={<RequirePermission permission="settings.manage"><BusinessSettingsPage /></RequirePermission>} />
+        <Route path="ai-settings" element={<RequirePermission permission="settings.manage"><AiSettingsPage /></RequirePermission>} />
+        <Route path="email-settings" element={<RequirePermission permission="settings.manage"><EmailSettingsPage /></RequirePermission>} />
         <Route path="invoice-schemes" element={<RequirePermission permission="settings.manage"><InvoiceSchemesAndLayoutsPage /></RequirePermission>} />
         <Route path="invoice-layouts/create" element={<RequirePermission permission="settings.manage"><InvoiceLayoutFormPage /></RequirePermission>} />
         <Route path="invoice-layouts/:id/edit" element={<RequirePermission permission="settings.manage"><InvoiceLayoutFormPage /></RequirePermission>} />

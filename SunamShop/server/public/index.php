@@ -16,6 +16,7 @@ require_once $baseDir . '/core/Services/SalesService.php';
 require_once $baseDir . '/core/Services/ReportService.php';
 require_once $baseDir . '/core/Services/BusinessRules.php';
 require_once $baseDir . '/core/Services/InvestorService.php';
+require_once $baseDir . '/core/Services/MailService.php';
 require_once $baseDir . '/core/Middleware/AuthMiddleware.php';
 require_once $baseDir . '/core/Middleware/PermissionMiddleware.php';
 

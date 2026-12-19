@@ -222,14 +222,66 @@ final class InvestorService
         return preg_replace('/[\s\-]+/', '', self::normalizeBdDigits(trim($nid))) ?? '';
     }
 
+    public static function ensureInvestorUser(PDO $pdo, array $data): int
+    {
+        $phone    = trim((string) ($data['phone'] ?? ''));
+        $email    = trim((string) ($data['email'] ?? ''));
+        $fullName = trim((string) ($data['full_name'] ?? 'Investor'));
+        $password = (string) ($data['password_hash'] ?? '');
+        $photo    = trim((string) ($data['profile_photo'] ?? ''));
+
+        $stmt = $pdo->prepare(
+            'SELECT id FROM users WHERE (phone = :p AND :p2 != "") OR (email = :e AND :e2 != "") LIMIT 1'
+        );
+        $stmt->execute([':p' => $phone, ':p2' => $phone, ':e' => $email, ':e2' => $email]);
+        $userId = (int) ($stmt->fetchColumn() ?: 0);
+
+        if ($userId <= 0) {
+            $uname = $phone !== '' ? $phone : ('inv_' . time() . '_' . bin2hex(random_bytes(3)));
+            $pwd   = $password !== '' ? $password : password_hash('123456', PASSWORD_DEFAULT);
+            $ins   = $pdo->prepare(
+                'INSERT INTO users (business_id, first_name, username, phone, email, password, profile_photo, allow_login, is_active)
+                 VALUES (1, :fn, :un, :ph, :em, :pw, :ph_img, 1, 1)'
+            );
+            $ins->execute([
+                ':fn'     => $fullName,
+                ':un'     => $uname,
+                ':ph'     => $phone !== '' ? $phone : null,
+                ':em'     => $email !== '' ? $email : null,
+                ':pw'     => $pwd,
+                ':ph_img' => $photo !== '' ? $photo : null,
+            ]);
+            $userId = (int) $pdo->lastInsertId();
+        }
+
+        $roleId = (int) ($pdo->query("SELECT id FROM roles WHERE name = 'investor' LIMIT 1")->fetchColumn() ?: 0);
+        if ($roleId > 0) {
+            $pdo->prepare('INSERT IGNORE INTO user_roles (user_id, role_id) VALUES (:uid, :rid)')
+                ->execute([':uid' => $userId, ':rid' => $roleId]);
+        }
+
+        // Every investor in the system must also have the `customer` role and a linked `contacts` profile
+        UserModel::ensureCustomerAccess($pdo, $userId, [
+            'business_id' => 1,
+            'first_name'  => $fullName,
+            'phone'       => $phone,
+            'email'       => $email,
+            'address'     => trim((string) ($data['address'] ?? '')),
+        ]);
+
+        return $userId;
+    }
+
     public static function findDuplicateIdentityMessage(PDO $pdo, string $phone, string $nidNumber = '', int $excludeInvestorId = 0): ?string
     {
         if ($nidNumber !== '') {
             $stmt = $pdo->prepare(
-                'SELECT id, full_name, status, phone, nid_number
-                 FROM investors
-                 WHERE id != :exclude_id
-                   AND (phone = :phone OR nid_number = :nid_val)
+                'SELECT i.id, u.first_name AS full_name, i.status, u.phone, k.nid_number
+                 FROM investors i
+                 INNER JOIN users u ON u.id = i.user_id
+                 LEFT JOIN investor_kyc k ON k.investor_id = i.id
+                 WHERE i.id != :exclude_id
+                   AND (u.phone = :phone OR k.nid_number = :nid_val)
                  LIMIT 1'
             );
             $stmt->execute([
@@ -239,10 +291,12 @@ final class InvestorService
             ]);
         } else {
             $stmt = $pdo->prepare(
-                'SELECT id, full_name, status, phone, nid_number
-                 FROM investors
-                 WHERE id != :exclude_id
-                   AND phone = :phone
+                'SELECT i.id, u.first_name AS full_name, i.status, u.phone, k.nid_number
+                 FROM investors i
+                 INNER JOIN users u ON u.id = i.user_id
+                 LEFT JOIN investor_kyc k ON k.investor_id = i.id
+                 WHERE i.id != :exclude_id
+                   AND u.phone = :phone
                  LIMIT 1'
             );
             $stmt->execute([
@@ -637,31 +691,12 @@ final class InvestorService
         ]);
         $noteId = (int) $pdo->lastInsertId();
 
-        $singleLine = trim(preg_replace('/\s+/u', ' ', $cleanText) ?? $cleanText);
-        $preview = mb_strimwidth($singleLine, 0, 220, '...');
-
-        $sql = $updateContactedAt
-            ? 'UPDATE investors
-               SET notes_count = notes_count + 1,
-                   last_note_preview = :preview,
-                   last_contacted_at = NOW()
-               WHERE id = :id'
-            : 'UPDATE investors
-               SET notes_count = notes_count + 1,
-                   last_note_preview = :preview
-               WHERE id = :id';
-
-        $pdo->prepare($sql)->execute([':preview' => $preview, ':id' => $investorId]);
         return $noteId;
     }
 
     public static function completePendingCallbacksOnResolution(PDO $pdo, int $investorId): void
     {
-        $pdo->prepare(
-            "UPDATE investors
-             SET callback_status = CASE WHEN callback_status = 'scheduled' THEN 'done' ELSE callback_status END
-             WHERE id = :id"
-        )->execute([':id' => $investorId]);
+        // Callback summary columns were removed from `investors`; history remains in `investor_notes`.
     }
 
     // -------------------------------------------------------------------------
@@ -756,16 +791,30 @@ final class InvestorService
         return new Mpdf($config);
     }
 
-    public static function fetchApprovedInvestorForDocument(PDO $pdo, int $investorId): array
+    public static function fetchApprovedInvestorForDocument(PDO $pdo, int $investorId, bool $requireCompleteKyc = false): array
     {
         $stmt = $pdo->prepare(
             "SELECT i.*,
+                    inv_u.first_name AS full_name,
+                    inv_u.phone,
+                    inv_u.email,
+                    inv_u.profile_photo AS investor_photo,
+                    k.nid_number,
+                    k.nid_front,
+                    k.nid_back,
+                    k.signature_file,
+                    k.nominee_name,
+                    k.nominee_relation,
+                    k.nominee_nid_phone,
+                    k.verification_hash,
                     TRIM(CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, ''))) AS approved_by_name,
                     p.amount AS paid_amount,
                     p.payment_method,
                     p.transaction_id,
                     p.verified_at
              FROM investors i
+             LEFT JOIN users inv_u ON inv_u.id = i.user_id
+             LEFT JOIN investor_kyc k ON k.investor_id = i.id
              LEFT JOIN users u ON u.id = i.approved_by
              LEFT JOIN investor_payments p ON p.investor_id = i.id AND p.payment_status = 'verified'
              WHERE i.id = :id AND i.status = 'approved'
@@ -777,6 +826,10 @@ final class InvestorService
 
         if (!$row || empty($row['slot_code']) || empty($row['verification_hash'])) {
             self::jsonError('শুধুমাত্র অনুমোদিত (Approved) ইনভেস্টররাই এই অফিশিয়াল ডকুমেন্ট ডাউনলোড করতে পারবেন।', 403);
+        }
+
+        if ($requireCompleteKyc && (empty($row['nid_number']) || empty($row['nominee_name']))) {
+            self::jsonError('KYC তথ্য অসম্পূর্ণ রয়েছে (KYC Pending)। এনআইডি ও নমিনির তথ্য জমা দেওয়ার পর এই ডকুমেন্টটি ডাউনলোড করা যাবে।', 422);
         }
 
         return $row;
@@ -880,8 +933,10 @@ final class InvestorService
         }
 
         $stmt = $pdo->prepare(
-            'SELECT i.slot_code, i.full_name, i.verification_hash, i.status, i.approved_at, s.per_slot_amount
+            'SELECT i.slot_code, u.first_name AS full_name, k.verification_hash, i.status, i.approved_at, s.per_slot_amount
              FROM investors i
+             LEFT JOIN users u ON u.id = i.user_id
+             LEFT JOIN investor_kyc k ON k.investor_id = i.id
              JOIN investor_settings s ON s.id = 1
              WHERE i.slot_code = :code
              LIMIT 1'

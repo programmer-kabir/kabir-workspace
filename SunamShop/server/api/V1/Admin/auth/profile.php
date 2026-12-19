@@ -57,23 +57,42 @@ if (!empty($_FILES['profile_photo']['tmp_name'])) {
 }
 
 $pdo = Database::connection();
-$pdo->prepare(
-    'UPDATE users
-     SET prefix = :prefix, first_name = :first_name, last_name = :last_name,
-         email = :email, language = :language, profile_photo = :photo,
-         more_info_json = :more_info, bank_details_json = :bank
-     WHERE id = :id'
-)->execute([
-    ':prefix'     => $prefix,
-    ':first_name' => $firstName,
-    ':last_name'  => $lastName,
-    ':email'      => $email,
-    ':language'   => $language,
-    ':photo'      => $photoPath,
-    ':more_info'  => json_encode($moreInfo, JSON_UNESCAPED_UNICODE),
-    ':bank'       => json_encode($bankDetails, JSON_UNESCAPED_UNICODE),
-    ':id'         => $user['id'],
-]);
+$pdo->beginTransaction();
+try {
+    $pdo->prepare(
+        'UPDATE users
+         SET prefix = :prefix, first_name = :first_name, last_name = :last_name,
+             email = :email, language = :language, profile_photo = :photo
+         WHERE id = :id'
+    )->execute([
+        ':prefix'     => $prefix,
+        ':first_name' => $firstName,
+        ':last_name'  => $lastName,
+        ':email'      => $email,
+        ':language'   => $language,
+        ':photo'      => $photoPath,
+        ':id'         => $user['id'],
+    ]);
+
+    $pdo->prepare(
+        'INSERT INTO staff_profiles (user_id, more_info_json, bank_details_json)
+         VALUES (:uid, :more_info, :bank)
+         ON DUPLICATE KEY UPDATE
+            more_info_json = VALUES(more_info_json),
+            bank_details_json = VALUES(bank_details_json)'
+    )->execute([
+        ':uid'       => $user['id'],
+        ':more_info' => json_encode($moreInfo, JSON_UNESCAPED_UNICODE),
+        ':bank'      => json_encode($bankDetails, JSON_UNESCAPED_UNICODE),
+    ]);
+
+    $pdo->commit();
+} catch (Throwable $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    throw $e;
+}
 
 $updated = UserModel::findById((int) $user['id']);
 Response::json([

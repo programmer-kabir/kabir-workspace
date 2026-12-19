@@ -11,13 +11,15 @@ try {
     InvestorService::expireOverduePendingSlots($pdo, false);
 
     $stmt = $pdo->prepare(
-        'SELECT id, slot_number, slot_code, full_name, guardian_name, phone, email, address,
-                nid_number, nominee_name, nominee_relation, nominee_nid_phone,
-                verification_hash, status, reject_reason, expires_at,
-                GREATEST(0, TIMESTAMPDIFF(SECOND, NOW(), expires_at)) AS seconds_remaining,
-                created_at, approved_at, rejected_at
-         FROM investors
-         WHERE id = :id
+        'SELECT i.id, i.slot_number, i.slot_code, u.first_name AS full_name, i.guardian_name, u.phone, u.email, i.address,
+                k.nid_number, k.nominee_name, k.nominee_relation, k.nominee_nid_phone,
+                k.verification_hash, i.status, i.reject_reason, i.expires_at,
+                GREATEST(0, TIMESTAMPDIFF(SECOND, NOW(), i.expires_at)) AS seconds_remaining,
+                i.created_at, i.approved_at, i.rejected_at
+         FROM investors i
+         INNER JOIN users u ON u.id = i.user_id
+         LEFT JOIN investor_kyc k ON k.investor_id = i.id
+         WHERE i.id = :id
          LIMIT 1'
     );
     $stmt->execute([':id' => $investorId]);

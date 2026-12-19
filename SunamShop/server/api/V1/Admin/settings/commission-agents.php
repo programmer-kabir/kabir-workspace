@@ -11,10 +11,12 @@ PermissionMiddleware::requireAnyPermission($authUser, ['user.view', 'user.create
 
 if ($method === 'GET') {
     $stmt = $pdo->prepare(
-        'SELECT id, prefix, first_name, last_name, email, cmmsn_percent, more_info_json, allow_login, is_active
-         FROM users
-         WHERE business_id = :biz AND user_type = "admin_staff" AND is_active = 1
-         ORDER BY id ASC'
+        'SELECT u.id, u.prefix, u.first_name, u.last_name, u.email,
+                sp.cmmsn_percent, sp.more_info_json, u.allow_login, u.is_active
+         FROM users u
+         LEFT JOIN staff_profiles sp ON sp.user_id = u.id
+         WHERE u.business_id = :biz AND u.is_active = 1
+         ORDER BY u.id ASC'
     );
     $stmt->execute([':biz' => $businessId]);
     $rows = [];
@@ -55,27 +57,59 @@ if ($method === 'POST') {
     ];
 
     $username = 'agent_' . time() . '_' . bin2hex(random_bytes(3));
-    $pdo->prepare(
-        'INSERT INTO users (
-            business_id, user_type, prefix, first_name, last_name, username, email,
-            password, allow_login, is_active, cmmsn_percent, more_info_json
-         ) VALUES (
-            :biz, "admin_staff", :prefix, :fn, :ln, :uname, :email,
-            :pwd, 0, 1, :cmmsn, :info
-         )'
-    )->execute([
-        ':biz'    => $businessId,
-        ':prefix' => trim((string) ($input['prefix'] ?? '')) ?: null,
-        ':fn'     => $first,
-        ':ln'     => trim((string) ($input['last_name'] ?? '')) ?: null,
-        ':uname'  => $username,
-        ':email'  => trim((string) ($input['email'] ?? '')) ?: null,
-        ':pwd'    => password_hash(bin2hex(random_bytes(8)), PASSWORD_BCRYPT),
-        ':cmmsn'  => max(0.0, (float) ($input['cmmsn_percent'] ?? 0)),
-        ':info'   => json_encode($info, JSON_UNESCAPED_UNICODE),
-    ]);
+    $contactNo = trim((string) ($input['contact_no'] ?? ''));
 
-    Response::json(['id' => (int) $pdo->lastInsertId()], 201);
+    $pdo->beginTransaction();
+    try {
+        $pdo->prepare(
+            'INSERT INTO users (
+                business_id, prefix, first_name, last_name, username, phone, email,
+                password, allow_login, is_active
+             ) VALUES (
+                :biz, :prefix, :fn, :ln, :uname, :phone, :email,
+                :pwd, 0, 1
+             )'
+        )->execute([
+            ':biz'    => $businessId,
+            ':prefix' => trim((string) ($input['prefix'] ?? '')) ?: null,
+            ':fn'     => $first,
+            ':ln'     => trim((string) ($input['last_name'] ?? '')) ?: null,
+            ':uname'  => $username,
+            ':phone'  => $contactNo !== '' ? $contactNo : null,
+            ':email'  => trim((string) ($input['email'] ?? '')) ?: null,
+            ':pwd'    => password_hash(bin2hex(random_bytes(8)), PASSWORD_BCRYPT),
+        ]);
+
+        $agentId = (int) $pdo->lastInsertId();
+
+        $pdo->prepare(
+            'INSERT INTO staff_profiles (user_id, cmmsn_percent, more_info_json)
+             VALUES (:uid, :cmmsn, :info)'
+        )->execute([
+            ':uid'   => $agentId,
+            ':cmmsn' => max(0.0, (float) ($input['cmmsn_percent'] ?? 0)),
+            ':info'  => json_encode($info, JSON_UNESCAPED_UNICODE),
+        ]);
+
+        UserModel::ensureCustomerAccess($pdo, $agentId, [
+            'business_id' => $businessId,
+            'first_name'  => $first,
+            'last_name'   => trim((string) ($input['last_name'] ?? '')),
+            'phone'       => $contactNo,
+            'email'       => trim((string) ($input['email'] ?? '')),
+            'address'     => trim((string) ($input['address'] ?? '')),
+            'created_by'  => (int) $authUser['id'],
+        ]);
+
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
+
+    Response::json(['id' => $agentId], 201);
 }
 
 if ($method === 'PUT') {
@@ -86,7 +120,13 @@ if ($method === 'PUT') {
         Response::error('Agent ID and first name are required.', 422);
     }
 
-    $exStmt = $pdo->prepare('SELECT more_info_json FROM users WHERE id = :id AND business_id = :biz LIMIT 1');
+    $exStmt = $pdo->prepare(
+        'SELECT u.id, sp.more_info_json
+         FROM users u
+         LEFT JOIN staff_profiles sp ON sp.user_id = u.id
+         WHERE u.id = :id AND u.business_id = :biz
+         LIMIT 1'
+    );
     $exStmt->execute([':id' => $id, ':biz' => $businessId]);
     $ex = $exStmt->fetch();
     if (!$ex) {
@@ -98,21 +138,51 @@ if ($method === 'PUT') {
     $info['mobile']              = trim((string) ($input['contact_no'] ?? ($info['mobile'] ?? '')));
     $info['current_address']     = trim((string) ($input['address'] ?? ($info['current_address'] ?? '')));
 
-    $pdo->prepare(
-        'UPDATE users SET
-            prefix = :prefix, first_name = :fn, last_name = :ln, email = :email,
-            cmmsn_percent = :cmmsn, more_info_json = :info
-         WHERE id = :id AND business_id = :biz'
-    )->execute([
-        ':prefix' => trim((string) ($input['prefix'] ?? '')) ?: null,
-        ':fn'     => $first,
-        ':ln'     => trim((string) ($input['last_name'] ?? '')) ?: null,
-        ':email'  => trim((string) ($input['email'] ?? '')) ?: null,
-        ':cmmsn'  => max(0.0, (float) ($input['cmmsn_percent'] ?? 0)),
-        ':info'   => json_encode($info, JSON_UNESCAPED_UNICODE),
-        ':id'     => $id,
-        ':biz'    => $businessId,
-    ]);
+    $pdo->beginTransaction();
+    try {
+        $pdo->prepare(
+            'UPDATE users SET
+                prefix = :prefix, first_name = :fn, last_name = :ln, phone = :phone, email = :email
+             WHERE id = :id AND business_id = :biz'
+        )->execute([
+            ':prefix' => trim((string) ($input['prefix'] ?? '')) ?: null,
+            ':fn'     => $first,
+            ':ln'     => trim((string) ($input['last_name'] ?? '')) ?: null,
+            ':phone'  => $info['mobile'] !== '' ? $info['mobile'] : null,
+            ':email'  => trim((string) ($input['email'] ?? '')) ?: null,
+            ':id'     => $id,
+            ':biz'    => $businessId,
+        ]);
+
+        $pdo->prepare(
+            'INSERT INTO staff_profiles (user_id, cmmsn_percent, more_info_json)
+             VALUES (:uid, :cmmsn, :info)
+             ON DUPLICATE KEY UPDATE
+                cmmsn_percent = VALUES(cmmsn_percent),
+                more_info_json = VALUES(more_info_json)'
+        )->execute([
+            ':uid'   => $id,
+            ':cmmsn' => max(0.0, (float) ($input['cmmsn_percent'] ?? 0)),
+            ':info'  => json_encode($info, JSON_UNESCAPED_UNICODE),
+        ]);
+
+        UserModel::ensureCustomerAccess($pdo, $id, [
+            'business_id' => $businessId,
+            'first_name'  => $first,
+            'last_name'   => trim((string) ($input['last_name'] ?? '')),
+            'phone'       => $info['mobile'],
+            'email'       => trim((string) ($input['email'] ?? '')),
+            'address'     => $info['current_address'],
+            'created_by'  => (int) $authUser['id'],
+        ]);
+
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
 
     Response::json(['message' => 'Commission agent updated.']);
 }

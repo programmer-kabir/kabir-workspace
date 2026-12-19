@@ -147,7 +147,7 @@ if ($method === 'DELETE') {
         Response::error('System Admin role cannot be deleted.', 403);
     }
 
-    $inUse = $pdo->prepare('SELECT COUNT(*) FROM users WHERE role_id = :id');
+    $inUse = $pdo->prepare('SELECT COUNT(*) FROM user_roles WHERE role_id = :id');
     $inUse->execute([':id' => $id]);
     if ((int) $inUse->fetchColumn() > 0) {
         Response::error('Cannot delete a role currently assigned to users.', 422);

@@ -27,7 +27,7 @@ if ($method === 'GET') {
     }
 
     if ($query !== '') {
-        $where[] = '(i.full_name LIKE :q1 OR i.phone LIKE :q2 OR i.nid_number LIKE :q3 OR i.slot_code LIKE :q4 OR lp.transaction_id LIKE :q5 OR i.address LIKE :q6)';
+        $where[] = '(u.first_name LIKE :q1 OR u.phone LIKE :q2 OR k.nid_number LIKE :q3 OR i.slot_code LIKE :q4 OR lp.transaction_id LIKE :q5 OR i.address LIKE :q6)';
         $like = '%' . $query . '%';
         $params[':q1'] = $like;
         $params[':q2'] = $like;
@@ -41,21 +41,24 @@ if ($method === 'GET') {
 
     $sql = "
         SELECT
-            i.id, i.slot_number, i.slot_code, i.full_name, i.guardian_name,
-            i.phone, i.email, i.address, i.lead_note,
-            i.callback_at, i.callback_status, i.last_contacted_at, i.last_note_preview, i.notes_count,
-            (CASE WHEN i.callback_status = 'scheduled' AND i.callback_at < NOW() AND i.status NOT IN ('approved', 'rejected') THEN 1 ELSE 0 END) AS is_callback_overdue,
+            i.id, i.user_id, i.slot_number, i.slot_code, COALESCE(u.first_name, CONCAT('Lead #', i.id)) AS full_name, i.guardian_name,
+            u.phone, u.email, i.address,
+            NULL AS lead_note, NULL AS callback_at, 'none' AS callback_status,
+            NULL AS last_contacted_at, '' AS last_note_preview, 0 AS notes_count,
+            0 AS is_callback_overdue,
             i.source, i.added_by_admin_id,
             TRIM(CONCAT(COALESCE(adm.first_name, ''), ' ', COALESCE(adm.last_name, ''))) AS added_by_name,
             TRIM(CONCAT(COALESCE(app.first_name, ''), ' ', COALESCE(app.last_name, ''))) AS approved_by_name,
-            i.nid_number, i.nominee_name, i.nominee_relation, i.nominee_nid_phone,
-            i.nid_front, i.nid_back, i.investor_photo, i.signature_file, i.verification_hash,
+            k.nid_number, k.nominee_name, k.nominee_relation, k.nominee_nid_phone,
+            k.nid_front, k.nid_back, u.profile_photo AS investor_photo, k.signature_file, k.verification_hash,
             i.status, i.reject_reason, i.expires_at, i.created_at, i.approved_at, i.rejected_at,
             GREATEST(0, TIMESTAMPDIFF(SECOND, NOW(), i.expires_at)) AS seconds_remaining,
-            lp.id AS payment_id, lp.amount AS paid_amount, lp.payment_method,
+            lp.id AS payment_id, lp.amount AS paid_amount, lp.payment_method, lp.bank_name AS payment_bank_name,
             lp.transaction_id, lp.slip_file, lp.payment_status, lp.refund_note,
             lp.verified_at, lp.created_at AS payment_created_at
         FROM investors i
+        LEFT JOIN users u ON u.id = i.user_id
+        LEFT JOIN investor_kyc k ON k.investor_id = i.id
         LEFT JOIN users adm ON adm.id = i.added_by_admin_id
         LEFT JOIN users app ON app.id = i.approved_by
         LEFT JOIN investor_payments lp ON lp.id = (
@@ -99,6 +102,7 @@ if ($method === 'POST') {
 
     $fullName = trim((string) ($body['full_name'] ?? ''));
     $phone = InvestorService::normalizeBdPhone((string) ($body['phone'] ?? ''));
+    $email = trim((string) ($body['email'] ?? ''));
     $address = trim((string) ($body['address'] ?? ''));
     $leadNote = trim((string) ($body['lead_note'] ?? ''));
 
@@ -107,6 +111,9 @@ if ($method === 'POST') {
     }
     if (preg_match('/^01[3-9][0-9]{8}$/', $phone) !== 1) {
         Response::error('সঠিক ১১ ডিজিটের মোবাইল নম্বর দিন (যেমন: 017XXXXXXXX)।', 422);
+    }
+    if ($mode === 'lead' && ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL))) {
+        Response::error('ওয়েটলিস্টে যোগ করতে সঠিক ইমেইল অ্যাড্রেস দেওয়া বাধ্যতামূলক।', 422);
     }
     if (mb_strlen($address) < 3 || mb_strlen($address) > 500) {
         Response::error('ঠিকানা সঠিকভাবে লিখুন।', 422);
@@ -133,23 +140,25 @@ if ($method === 'POST') {
         }
 
         try {
+            $userId = InvestorService::ensureInvestorUser($pdo, [
+                'full_name'     => $fullName,
+                'phone'         => $phone,
+                'email'         => $email,
+                'password_hash' => password_hash('123456', PASSWORD_DEFAULT),
+                'profile_photo' => $investorPhotoFile,
+            ]);
+
             $ins = $pdo->prepare(
                 "INSERT INTO investors (
-                    full_name, phone, address, investor_photo, lead_note, source, added_by_admin_id,
-                    ip_address, status, expires_at
+                    user_id, address, source, added_by_admin_id, status, expires_at
                 ) VALUES (
-                    :full_name, :phone, :address, :investor_photo, :lead_note, 'admin', :admin_id,
-                    :ip_address, 'lead', NOW()
+                    :user_id, :address, 'admin', :admin_id, 'lead', NOW()
                 )"
             );
             $ins->execute([
-                ':full_name'      => $fullName,
-                ':phone'          => $phone,
-                ':address'        => $address,
-                ':investor_photo' => $investorPhotoFile,
-                ':lead_note'      => $leadNote !== '' ? $leadNote : null,
-                ':admin_id'       => $adminId,
-                ':ip_address'     => InvestorService::getClientIp(),
+                ':user_id'  => $userId,
+                ':address'  => $address,
+                ':admin_id' => $adminId,
             ]);
 
             $leadId = (int) $pdo->lastInsertId();
@@ -157,6 +166,10 @@ if ($method === 'POST') {
                 InvestorService::insertInvestorNote($pdo, $leadId, $adminId, 'note', 'none', $leadNote, null, false);
             }
             InvestorService::writeAuditLog($pdo, $adminId, 'admin_add_lead', $leadId, ['phone' => $phone]);
+
+            if ($email !== '') {
+                MailService::sendInvestorWaitlistWelcome($pdo, $email, $fullName, $phone, $leadId);
+            }
 
             Response::json([
                 'id'      => $leadId,
@@ -181,18 +194,20 @@ if ($method === 'POST') {
     $nomineeRelation = trim((string) ($body['nominee_relation'] ?? ''));
     $nomineeNidPhone = trim((string) ($body['nominee_nid_phone'] ?? ''));
     $paymentMethod = trim((string) ($body['payment_method'] ?? 'cash'));
+    $bankName = trim((string) ($body['bank_name'] ?? ''));
     $transactionId = trim((string) ($body['transaction_id'] ?? ''));
+    $kycPending = !empty($body['kyc_pending']) && $body['kyc_pending'] !== '0';
 
-    if (mb_strlen($guardianName) < 2) {
+    if (!$kycPending && mb_strlen($guardianName) < 2) {
         Response::error('পিতা বা স্বামীর নাম দিন।', 422);
     }
     if ($email !== null && filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
         Response::error('সঠিক ইমেইল ঠিকানা দিন অথবা খালি রাখুন।', 422);
     }
-    if (preg_match('/^(?:\d{10}|\d{13}|\d{17})$/', $nidNumber) !== 1) {
+    if ((!$kycPending || $nidNumber !== '') && preg_match('/^(?:\d{10}|\d{13}|\d{17})$/', $nidNumber) !== 1) {
         Response::error('এনআইডি নম্বর অবশ্যই ১০, ১৩ বা ১৭ ডিজিটের হতে হবে।', 422);
     }
-    if (mb_strlen($nomineeName) < 2 || mb_strlen($nomineeRelation) < 2 || mb_strlen($nomineeNidPhone) < 6) {
+    if (!$kycPending && (mb_strlen($nomineeName) < 2 || mb_strlen($nomineeRelation) < 2 || mb_strlen($nomineeNidPhone) < 6)) {
         Response::error('নমিনির নাম, সম্পর্ক ও মোবাইল/NID সঠিকভাবে দিন।', 422);
     }
     $allowedMethods = ['cash', 'bank_transfer', 'bank_deposit', 'bkash', 'nagad'];
@@ -249,58 +264,72 @@ if ($method === 'POST') {
             $slipFile = InvestorService::sanitizeAndStoreImage($_FILES['payment_slip'], $kycDir);
             $storedFiles[] = $kycDir . DIRECTORY_SEPARATOR . $slipFile;
         }
+        if ($paymentMethod !== 'cash' && ($slipFile === null || $slipFile === '')) {
+            $pdo->rollBack();
+            Response::error('bKash/Nagad বা Bank পেমেন্টের জন্য স্টেটমেন্ট বা স্ক্রিনশটের ছবি আপলোড করা বাধ্যতামূলক।', 422);
+        }
 
         $slotNumber = InvestorService::allocateNextSlotNumber($pdo, $state['total_slots']);
         $slotCode = InvestorService::formatSlotCode($slotNumber);
         $verificationHash = bin2hex(random_bytes(32));
         $perSlotAmount = (float) $state['settings']['per_slot_amount'];
 
+        $userId = InvestorService::ensureInvestorUser($pdo, [
+            'full_name'     => $fullName,
+            'phone'         => $phone,
+            'email'         => $email,
+            'password_hash' => password_hash($issuedPin, PASSWORD_DEFAULT),
+            'profile_photo' => $investorPhotoFile,
+        ]);
+
         $insertInv = $pdo->prepare(
             "INSERT INTO investors (
-                slot_number, slot_code, full_name, guardian_name, phone, email, address,
-                lead_note, source, added_by_admin_id, nid_number,
-                nid_front, nid_back, investor_photo, nominee_name, nominee_relation, nominee_nid_phone,
-                signature_file, verification_hash, ip_address, password_hash, status,
+                user_id, slot_number, slot_code, guardian_name, address,
+                source, added_by_admin_id, status,
                 approved_by, expires_at, approved_at
             ) VALUES (
-                :slot_number, :slot_code, :full_name, :guardian_name, :phone, :email, :address,
-                :lead_note, 'admin', :added_by, :nid_number,
-                :nid_front, :nid_back, :investor_photo, :nominee_name, :nominee_relation, :nominee_nid_phone,
-                '', :verification_hash, :ip_address, :password_hash, 'approved',
+                :user_id, :slot_number, :slot_code, :guardian_name, :address,
+                'admin', :added_by, 'approved',
                 :approved_by, NOW(), NOW()
             )"
         );
         $insertInv->execute([
-            ':slot_number'       => $slotNumber,
-            ':slot_code'         => $slotCode,
-            ':full_name'         => $fullName,
-            ':guardian_name'     => $guardianName,
-            ':phone'             => $phone,
-            ':email'             => $email,
-            ':address'           => $address,
-            ':lead_note'         => $leadNote !== '' ? $leadNote : null,
-            ':added_by'          => $adminId,
-            ':nid_number'        => $nidNumber,
-            ':nid_front'         => $nidFrontFile,
-            ':nid_back'          => $nidBackFile,
-            ':investor_photo'    => $investorPhotoFile,
-            ':nominee_name'      => $nomineeName,
-            ':nominee_relation'  => $nomineeRelation,
-            ':nominee_nid_phone' => $nomineeNidPhone,
-            ':verification_hash' => $verificationHash,
-            ':ip_address'        => InvestorService::getClientIp(),
-            ':password_hash'     => password_hash($issuedPin, PASSWORD_DEFAULT),
-            ':approved_by'       => $adminId,
+            ':user_id'       => $userId,
+            ':slot_number'   => $slotNumber,
+            ':slot_code'     => $slotCode,
+            ':guardian_name' => $guardianName,
+            ':address'       => $address,
+            ':added_by'      => $adminId,
+            ':approved_by'   => $adminId,
         ]);
 
         $investorId = (int) $pdo->lastInsertId();
 
+        $pdo->prepare(
+            "INSERT INTO investor_kyc (
+                investor_id, nid_number, nid_front, nid_back, signature_file,
+                nominee_name, nominee_relation, nominee_nid_phone, verification_hash
+            ) VALUES (
+                :investor_id, :nid_number, :nid_front, :nid_back, '',
+                :nominee_name, :nominee_relation, :nominee_nid_phone, :verification_hash
+            )"
+        )->execute([
+            ':investor_id'       => $investorId,
+            ':nid_number'        => $nidNumber,
+            ':nid_front'         => $nidFrontFile,
+            ':nid_back'          => $nidBackFile,
+            ':nominee_name'      => $nomineeName,
+            ':nominee_relation'  => $nomineeRelation,
+            ':nominee_nid_phone' => $nomineeNidPhone,
+            ':verification_hash' => $verificationHash,
+        ]);
+
         $insertPay = $pdo->prepare(
             "INSERT INTO investor_payments (
-                investor_id, amount, payment_method, transaction_id, slip_file,
+                investor_id, amount, payment_method, bank_name, transaction_id, slip_file,
                 payment_status, verified_by, verified_at
             ) VALUES (
-                :investor_id, :amount, :payment_method, :transaction_id, :slip_file,
+                :investor_id, :amount, :payment_method, :bank_name, :transaction_id, :slip_file,
                 'verified', :verified_by, NOW()
             )"
         );
@@ -308,6 +337,7 @@ if ($method === 'POST') {
             ':investor_id'    => $investorId,
             ':amount'         => $perSlotAmount,
             ':payment_method' => $paymentMethod,
+            ':bank_name'      => $bankName !== '' ? $bankName : null,
             ':transaction_id' => $transactionId,
             ':slip_file'      => $slipFile,
             ':verified_by'    => $adminId,
@@ -320,6 +350,20 @@ if ($method === 'POST') {
         ]);
 
         $pdo->commit();
+
+        if (!empty($email)) {
+            MailService::sendInvestorConfirmed(
+                $pdo,
+                (string) $email,
+                $fullName,
+                $phone,
+                $slotCode,
+                (float) $perSlotAmount,
+                $paymentMethod,
+                $transactionId,
+                !empty($kycPending)
+            );
+        }
 
         Response::json([
             'id'             => $investorId,

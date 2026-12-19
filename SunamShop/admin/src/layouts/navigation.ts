@@ -50,6 +50,7 @@ export const SIDEBAR_MENU: NavGroup[] = [
     icon: 'ShoppingCart',
     items: [
       { labelKey: 'menu.all_sales', to: '/sells', permission: 'sell.view', subGroup: 'বিক্রয়', subGroupEn: 'Sales' },
+      { labelKey: 'menu.online_orders', to: '/online-orders', permission: 'sell.view', subGroup: 'বিক্রয়', subGroupEn: 'Sales' },
       { labelKey: 'menu.add_sale', to: '/sells/create', permission: 'sell.create', subGroup: 'বিক্রয়', subGroupEn: 'Sales' },
       { labelKey: 'menu.list_pos', to: '/pos', permission: 'pos.view', subGroup: 'POS', subGroupEn: 'POS' },
       { labelKey: 'menu.pos_mode', to: '/pos/create', permission: 'pos.create', subGroup: 'POS', subGroupEn: 'POS' },
@@ -172,6 +173,8 @@ export const SIDEBAR_MENU: NavGroup[] = [
     icon: 'Settings',
     items: [
       { labelKey: 'menu.business_settings', to: '/business/settings', permission: 'settings.manage', subGroup: 'সিস্টেম কনফিগারেশন', subGroupEn: 'System Configuration' },
+      { labelKey: 'menu.ai_settings', to: '/ai-settings', permission: 'settings.manage', subGroup: 'সিস্টেম কনফিগারেশন', subGroupEn: 'System Configuration' },
+      { labelKey: 'menu.email_settings', to: '/email-settings', permission: 'settings.manage', subGroup: 'সিস্টেম কনফিগারেশন', subGroupEn: 'System Configuration' },
       { labelKey: 'menu.business_locations', to: '/business-location', permission: 'settings.manage', subGroup: 'সিস্টেম কনফিগারেশন', subGroupEn: 'System Configuration' },
       { labelKey: 'menu.invoice_settings', to: '/invoice-schemes', permission: 'settings.manage', subGroup: 'সিস্টেম কনফিগারেশন', subGroupEn: 'System Configuration' },
       { labelKey: 'menu.barcode_settings', to: '/barcodes', permission: 'settings.manage', subGroup: 'সিস্টেম কনফিগারেশন', subGroupEn: 'System Configuration' },
@@ -181,6 +184,13 @@ export const SIDEBAR_MENU: NavGroup[] = [
       { labelKey: 'menu.roles', to: '/roles', permission: 'role.view', subGroup: 'ইউজার ও অ্যাক্সেস', subGroupEn: 'Users & Access' },
       { labelKey: 'menu.commission_agents', to: '/sales-commission-agents', permission: 'user.view', subGroup: 'ইউজার ও অ্যাক্সেস', subGroupEn: 'Users & Access' },
     ],
+  },
+  {
+    id: 'user_guides',
+    section: 'system',
+    labelKey: 'menu.user_guides',
+    icon: 'BookOpen',
+    to: '/user-guides',
   },
 ];
 

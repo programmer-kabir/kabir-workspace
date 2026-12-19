@@ -15,8 +15,10 @@ import {
   MessageSquarePlus,
   Phone,
   Plus,
+  RotateCcw,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
   Trash2,
   Upload,
   UserCheck,
@@ -24,7 +26,7 @@ import {
   Users,
   XCircle,
 } from 'lucide-react';
-import { apiRequest, getStoredToken } from '../../lib/api';
+import { API_BASE, apiRequest, getStoredToken } from '../../lib/api';
 import { Can } from '../../lib/permissions';
 import { formatBDT, formatBDDateTime } from '../../lib/formatters';
 import {
@@ -69,6 +71,7 @@ interface InvestorRow {
   payment_id: number | null;
   paid_amount: string | null;
   payment_method: string | null;
+  payment_bank_name: string | null;
   transaction_id: string | null;
   payment_status: string | null;
   refund_note: string | null;
@@ -124,7 +127,7 @@ function AuthDocImage({
     let objectUrl: string | null = null;
     const token = getStoredToken();
 
-    fetch(`/api/V1/Admin/investors/doc?investor_id=${investorId}&doc_type=${docType}`, {
+    fetch(`${API_BASE}/investors/doc?investor_id=${investorId}&doc_type=${docType}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     })
       .then((res) => {
@@ -207,6 +210,68 @@ export function InvestorsListPage() {
   const [search, setSearch] = useState('');
   const [pageError, setPageError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [aiScanning, setAiScanning] = useState(false);
+
+  const handleAiScanDoc = async (file: File | null) => {
+    if (!file) return;
+    setModalError(null);
+    setAiScanning(true);
+    try {
+      const fd = new FormData();
+      fd.append('image', file);
+      const res = await apiRequest<{
+        extracted: {
+          full_name?: string;
+          guardian_name?: string;
+          nid_number?: string;
+          address?: string;
+          notes?: string;
+        };
+      }>('/investors/ai-scan.php', {
+        method: 'POST',
+        body: fd,
+      });
+      const ex = res.extracted;
+      if (ex.full_name) setFullName(ex.full_name);
+      if (ex.guardian_name) setGuardianName(ex.guardian_name);
+      if (ex.nid_number) setNidNumber(ex.nid_number);
+      if (ex.address) setAddress(ex.address);
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : 'AI scan failed.');
+    } finally {
+      setAiScanning(false);
+    }
+  };
+
+  const handleAiPassportPhoto = async (file: File | null) => {
+    if (!file) return;
+    setModalError(null);
+    setAiScanning(true);
+    try {
+      const fd = new FormData();
+      fd.append('image', file);
+      const res = await apiRequest<{
+        image_base64: string;
+        mime_type?: string;
+      }>('/investors/ai-passport.php', {
+        method: 'POST',
+        body: fd,
+      });
+      const mime = res.mime_type || 'image/png';
+      const byteStr = atob(res.image_base64);
+      const bytes = new Uint8Array(byteStr.length);
+      for (let i = 0; i < byteStr.length; i++) {
+        bytes[i] = byteStr.charCodeAt(i);
+      }
+      const ext = mime.includes('jpeg') ? 'jpg' : 'png';
+      const passportFile = new File([bytes], `passport_${Date.now()}.${ext}`, { type: mime });
+      setPhotoFile(passportFile);
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : 'AI passport conversion failed.');
+    } finally {
+      setAiScanning(false);
+    }
+  };
 
   // Add Lead / Add Approved / Edit / Confirm Modal states
   const [entryModalOpen, setEntryModalOpen] = useState(false);
@@ -223,9 +288,11 @@ export function InvestorsListPage() {
   const [nomineeRelation, setNomineeRelation] = useState('');
   const [nomineeNidPhone, setNomineeNidPhone] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('cash');
+  const [bankName, setBankName] = useState('');
   const [transactionId, setTransactionId] = useState('');
   const [password, setPassword] = useState('');
   const [leadNote, setLeadNote] = useState('');
+  const [kycPending, setKycPending] = useState(false);
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [nidFrontFile, setNidFrontFile] = useState<File | null>(null);
   const [nidBackFile, setNidBackFile] = useState<File | null>(null);
@@ -246,6 +313,8 @@ export function InvestorsListPage() {
   const [rejectReason, setRejectReason] = useState('');
   const [refundNote, setRefundNote] = useState('');
   const [deleteRow, setDeleteRow] = useState<InvestorRow | null>(null);
+  const [revertRow, setRevertRow] = useState<InvestorRow | null>(null);
+  const [revertReason, setRevertReason] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
 
   // Share Settings Modal
@@ -279,9 +348,19 @@ export function InvestorsListPage() {
   const { data: notesRes, isLoading: notesLoading } = useQuery({
     queryKey: ['admin-investor-notes', detailRow?.id],
     queryFn: () =>
-      apiRequest<{ investor: InvestorRow; notes: NoteItem[] }>(
-        `/investors/notes?investor_id=${detailRow?.id}`
-      ),
+      apiRequest<{
+        investor: InvestorRow;
+        notes: NoteItem[];
+        audit_logs?: Array<{
+          id: number;
+          action: string;
+          admin_name: string;
+          created_at: string;
+          parsed_details?: {
+            changes?: Record<string, { old: string; new: string }>;
+          } | null;
+        }>;
+      }>(`/investors/notes?investor_id=${detailRow?.id}`),
     enabled: Boolean(detailRow?.id),
   });
 
@@ -310,9 +389,11 @@ export function InvestorsListPage() {
     setNomineeRelation('');
     setNomineeNidPhone('');
     setPaymentMethod('cash');
+    setBankName('');
     setTransactionId('');
     setPassword('');
     setLeadNote('');
+    setKycPending(false);
     setPhotoFile(null);
     setNidFrontFile(null);
     setNidBackFile(null);
@@ -342,7 +423,8 @@ export function InvestorsListPage() {
     setNomineeNidPhone(row.nominee_nid_phone ?? '');
     setLeadNote(row.lead_note ?? '');
     setPaymentMethod(row.payment_method ?? 'cash');
-    setTransactionId('');
+    setBankName(row.payment_bank_name ?? '');
+    setTransactionId(mode === 'edit' ? (row.transaction_id ?? '') : '');
     setEntryModalOpen(true);
   };
 
@@ -364,17 +446,26 @@ export function InvestorsListPage() {
   const handleEntrySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setModalError(null);
+    if (entryMode !== 'lead' && entryMode !== 'edit' && paymentMethod !== 'cash' && !slipFile) {
+      setModalError(
+        isBn
+          ? 'bKash/Nagad বা Bank পেমেন্টের জন্য স্টেটমেন্ট বা স্ক্রিনশটের ছবি আপলোড করুন।'
+          : 'Please upload the Bank Statement or bKash/Nagad screenshot.'
+      );
+      return;
+    }
     setSubmitting(true);
     try {
       const fd = new FormData();
       fd.append('full_name', fullName);
       fd.append('phone', phone);
+      fd.append('email', email);
       fd.append('address', address);
       fd.append('lead_note', leadNote);
 
       if (entryMode !== 'lead') {
+        fd.append('kyc_pending', kycPending ? '1' : '0');
         fd.append('guardian_name', guardianName);
-        fd.append('email', email);
         fd.append('nid_number', nidNumber);
         fd.append('nominee_name', nomineeName);
         fd.append('nominee_relation', nomineeRelation);
@@ -391,6 +482,7 @@ export function InvestorsListPage() {
         fd.append('mode', entryMode);
         if (entryMode === 'approved') {
           fd.append('payment_method', paymentMethod);
+          fd.append('bank_name', bankName);
           fd.append('transaction_id', transactionId);
         }
         const res = await apiRequest<{ message: string }>('/investors/index', {
@@ -400,6 +492,9 @@ export function InvestorsListPage() {
         setSuccessMsg(res.message);
       } else if (entryMode === 'edit' && activeRow) {
         fd.append('investor_id', String(activeRow.id));
+        fd.append('payment_method', paymentMethod);
+        fd.append('bank_name', bankName);
+        fd.append('transaction_id', transactionId);
         const res = await apiRequest<{ message: string }>('/investors/update', {
           method: 'POST',
           body: fd,
@@ -409,6 +504,7 @@ export function InvestorsListPage() {
         fd.append('action', 'confirm_lead');
         fd.append('investor_id', String(activeRow.id));
         fd.append('payment_method', paymentMethod);
+        fd.append('bank_name', bankName);
         fd.append('transaction_id', transactionId);
         const res = await apiRequest<{ message: string }>('/investors/confirm', {
           method: 'POST',
@@ -486,6 +582,31 @@ export function InvestorsListPage() {
     } catch (err) {
       setPageError(err instanceof Error ? err.message : 'Failed to delete record.');
       setDeleteRow(null);
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleRevertConfirm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!revertRow) return;
+    setActionLoading(true);
+    setModalError(null);
+    try {
+      const res = await apiRequest<{ message: string }>('/investors/confirm', {
+        method: 'POST',
+        body: JSON.stringify({
+          action: 'revert_to_lead',
+          investor_id: revertRow.id,
+          revert_reason: revertReason,
+        }),
+      });
+      setRevertRow(null);
+      setRevertReason('');
+      setSuccessMsg(res.message);
+      await qc.invalidateQueries({ queryKey: ['admin-investors'] });
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : 'Failed to revert slot.');
     } finally {
       setActionLoading(false);
     }
@@ -932,7 +1053,15 @@ export function InvestorsListPage() {
                       {isColVisible('nid') && (
                         <td className="py-3 px-3">
                           <div className="font-mono text-[11px] text-slate-800">
-                            {row.nid_number || '—'}
+                            {row.nid_number ? (
+                              row.nid_number
+                            ) : row.status === 'approved' ? (
+                              <span className="inline-flex items-center rounded-full bg-amber-500/15 px-2 py-0.5 font-sans text-[10px] font-semibold text-amber-800">
+                                {isBn ? 'KYC বাকি (Pending)' : 'KYC Pending'}
+                              </span>
+                            ) : (
+                              '—'
+                            )}
                           </div>
                           {row.nominee_name && (
                             <div className="text-[11px] text-slate-500 truncate max-w-[150px]">
@@ -946,10 +1075,37 @@ export function InvestorsListPage() {
                         <td className="py-3 px-3 whitespace-nowrap">
                           {row.transaction_id ? (
                             <div>
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-indigo-500/10 text-indigo-700 font-semibold text-[10px] uppercase">
-                                {row.payment_method}
-                              </span>
-                              <div className="font-mono text-[11px] text-slate-700 mt-0.5">
+                              <div className="flex items-center gap-1.5">
+                                <span className={`inline-flex items-center px-2 py-0.5 rounded-md font-semibold text-[10px] uppercase ${
+                                  row.payment_status === 'refunded' || row.payment_status === 'rejected'
+                                    ? 'bg-slate-200 text-slate-600'
+                                    : 'bg-indigo-500/10 text-indigo-700'
+                                }`}>
+                                  {row.payment_method}
+                                </span>
+                                {row.payment_status && (
+                                  <span className={`inline-flex items-center px-1.5 py-0.5 rounded font-bold text-[9px] uppercase ${
+                                    row.payment_status === 'verified'
+                                      ? 'bg-emerald-100 text-emerald-700'
+                                      : row.payment_status === 'pending_verification'
+                                        ? 'bg-amber-100 text-amber-800'
+                                        : 'bg-rose-100 text-rose-700'
+                                  }`}>
+                                    {row.payment_status === 'refunded'
+                                      ? 'Refunded'
+                                      : row.payment_status === 'verified'
+                                        ? 'Verified'
+                                        : row.payment_status === 'pending_verification'
+                                          ? 'Pending'
+                                          : row.payment_status}
+                                  </span>
+                                )}
+                              </div>
+                              <div className={`font-mono text-[11px] mt-0.5 ${
+                                row.payment_status === 'refunded' || row.payment_status === 'rejected'
+                                  ? 'text-slate-400 line-through'
+                                  : 'text-slate-700'
+                              }`}>
                                 {row.transaction_id}
                               </div>
                             </div>
@@ -1044,6 +1200,21 @@ export function InvestorsListPage() {
                               </button>
                             )}
 
+                            {row.status === 'approved' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setModalError(null);
+                                  setRevertReason('');
+                                  setRevertRow(row);
+                                }}
+                                title={isBn ? 'ওয়েটলিস্টে ফেরত পাঠান (স্লট খালি করুন)' : 'Revert to Waitlist (Unconfirm Slot)'}
+                                className="p-1.5 rounded-lg bg-amber-500/12 text-amber-700 hover:bg-amber-500/22 transition cursor-pointer"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+
                             {row.status !== 'approved' && (
                               <button
                                 type="button"
@@ -1104,6 +1275,29 @@ export function InvestorsListPage() {
             </div>
           )}
 
+          {(entryMode === 'approved' || entryMode === 'confirm_lead') && (
+            <label className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 cursor-pointer">
+              <div>
+                <div className="text-xs font-bold text-amber-900">
+                  {isBn
+                    ? 'কাগজপত্র পরে জমা দিবে (KYC Pending)'
+                    : 'Submit Documents Later (KYC Pending)'}
+                </div>
+                <div className="text-[11px] text-amber-700">
+                  {isBn
+                    ? 'টিক দিলে NID ও নমিনি ছাড়াই টাকা নিয়ে স্লট কনফার্ম হবে; পরে Edit করে কাগজ যোগ করতে পারবেন।'
+                    : 'Confirm slot with payment now and upload NID/Nominee details later via Edit.'}
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={kycPending}
+                onChange={(e) => setKycPending(e.target.checked)}
+                className="h-4 w-4 accent-amber-600"
+              />
+            </label>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">
@@ -1135,11 +1329,11 @@ export function InvestorsListPage() {
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                     {isBn
-                      ? `পিতা / স্বামীর নাম ${entryMode === 'approved' || entryMode === 'confirm_lead' ? '*' : ''}`
+                      ? `পিতা / স্বামীর নাম ${(entryMode === 'approved' || entryMode === 'confirm_lead') && !kycPending ? '*' : ''}`
                       : 'Father / Husband Name'}
                   </label>
                   <input
-                    required={entryMode === 'approved' || entryMode === 'confirm_lead'}
+                    required={(entryMode === 'approved' || entryMode === 'confirm_lead') && !kycPending}
                     value={guardianName}
                     onChange={(e) => setGuardianName(e.target.value)}
                     className="w-full px-3 py-2 border border-slate-500/20 rounded-xl bg-white"
@@ -1148,11 +1342,11 @@ export function InvestorsListPage() {
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                     {isBn
-                      ? `NID নম্বর (১০/১৩/১৭ ডিজিট) ${entryMode === 'approved' || entryMode === 'confirm_lead' ? '*' : ''}`
+                      ? `NID নম্বর (১০/১৩/১৭ ডিজিট) ${(entryMode === 'approved' || entryMode === 'confirm_lead') && !kycPending ? '*' : ''}`
                       : 'NID Number (10/13/17 digits)'}
                   </label>
                   <input
-                    required={entryMode === 'approved' || entryMode === 'confirm_lead'}
+                    required={(entryMode === 'approved' || entryMode === 'confirm_lead') && !kycPending}
                     value={nidNumber}
                     onChange={(e) => setNidNumber(e.target.value)}
                     className="w-full px-3 py-2 border border-slate-500/20 rounded-xl bg-white"
@@ -1173,19 +1367,28 @@ export function InvestorsListPage() {
               />
             </div>
 
+            <div className={entryMode === 'lead' ? 'sm:col-span-2' : ''}>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                {entryMode === 'lead'
+                  ? isBn
+                    ? 'ইমেইল *'
+                    : 'Email *'
+                  : isBn
+                    ? 'ইমেইল (ঐচ্ছিক)'
+                    : 'Email (Optional)'}
+              </label>
+              <input
+                type="email"
+                required={entryMode === 'lead'}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="example@email.com"
+                className="w-full px-3 py-2 border border-slate-500/20 rounded-xl bg-white"
+              />
+            </div>
+
             {entryMode !== 'lead' && (
               <>
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                    {isBn ? 'ইমেইল (ঐচ্ছিক)' : 'Email (Optional)'}
-                  </label>
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-500/20 rounded-xl bg-white"
-                  />
-                </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                     {entryMode === 'edit'
@@ -1207,11 +1410,11 @@ export function InvestorsListPage() {
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                     {isBn
-                      ? `নমিনির নাম ${entryMode === 'approved' || entryMode === 'confirm_lead' ? '*' : ''}`
+                      ? `নমিনির নাম ${(entryMode === 'approved' || entryMode === 'confirm_lead') && !kycPending ? '*' : ''}`
                       : 'Nominee Name'}
                   </label>
                   <input
-                    required={entryMode === 'approved' || entryMode === 'confirm_lead'}
+                    required={(entryMode === 'approved' || entryMode === 'confirm_lead') && !kycPending}
                     value={nomineeName}
                     onChange={(e) => setNomineeName(e.target.value)}
                     className="w-full px-3 py-2 border border-slate-500/20 rounded-xl bg-white"
@@ -1223,7 +1426,7 @@ export function InvestorsListPage() {
                       {isBn ? 'সম্পর্ক' : 'Relation'}
                     </label>
                     <input
-                      required={entryMode === 'approved' || entryMode === 'confirm_lead'}
+                      required={(entryMode === 'approved' || entryMode === 'confirm_lead') && !kycPending}
                       value={nomineeRelation}
                       onChange={(e) => setNomineeRelation(e.target.value)}
                       placeholder="স্ত্রী / পুত্র / ভাই"
@@ -1235,7 +1438,7 @@ export function InvestorsListPage() {
                       {isBn ? 'নমিনি ফোন/NID' : 'Nominee Phone/NID'}
                     </label>
                     <input
-                      required={entryMode === 'approved' || entryMode === 'confirm_lead'}
+                      required={(entryMode === 'approved' || entryMode === 'confirm_lead') && !kycPending}
                       value={nomineeNidPhone}
                       onChange={(e) => setNomineeNidPhone(e.target.value)}
                       className="w-full px-3 py-2 border border-slate-500/20 rounded-xl bg-white"
@@ -1245,37 +1448,24 @@ export function InvestorsListPage() {
               </>
             )}
 
-            {(entryMode === 'approved' || entryMode === 'confirm_lead') && (
-              <>
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                    {isBn ? 'পেমেন্ট মাধ্যম *' : 'Payment Method *'}
-                  </label>
-                  <SelectField
-                    value={paymentMethod}
-                    onChange={setPaymentMethod}
-                    searchable={false}
-                    options={[
-                      { value: 'cash', label: 'Cash (নগদ)' },
-                      { value: 'bkash', label: 'bKash' },
-                      { value: 'nagad', label: 'Nagad' },
-                      { value: 'bank_transfer', label: 'Bank Transfer' },
-                      { value: 'bank_deposit', label: 'Bank Deposit' },
-                    ]}
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                    {isBn ? 'ট্রানজেকশন / রসিদ আইডি (ঐচ্ছিক)' : 'Transaction / Ref ID (Optional)'}
-                  </label>
-                  <input
-                    value={transactionId}
-                    onChange={(e) => setTransactionId(e.target.value)}
-                    placeholder="Auto-generated if blank"
-                    className="w-full px-3 py-2 border border-slate-500/20 rounded-xl bg-white"
-                  />
-                </div>
-              </>
+            {entryMode !== 'lead' && (
+              <div className={paymentMethod === 'cash' ? 'sm:col-span-2' : ''}>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  {isBn ? 'পেমেন্ট মাধ্যম *' : 'Payment Method *'}
+                </label>
+                <SelectField
+                  value={paymentMethod}
+                  onChange={setPaymentMethod}
+                  searchable={false}
+                  options={[
+                    { value: 'cash', label: 'Cash (নগদ)' },
+                    { value: 'bkash', label: 'bKash' },
+                    { value: 'nagad', label: 'Nagad' },
+                    { value: 'bank_transfer', label: 'Bank Transfer' },
+                    { value: 'bank_deposit', label: 'Bank Deposit' },
+                  ]}
+                />
+              </div>
             )}
 
             <div className="sm:col-span-2">
@@ -1296,6 +1486,8 @@ export function InvestorsListPage() {
                 label={isBn ? 'ইনভেস্টরের ছবি (ঐচ্ছিক)' : 'Investor Photo (Optional)'}
                 file={photoFile}
                 onPick={setPhotoFile}
+                onAiPassport={(f) => void handleAiPassportPhoto(f)}
+                scanning={aiScanning}
               />
               {entryMode !== 'lead' && (
                 <>
@@ -1303,17 +1495,27 @@ export function InvestorsListPage() {
                     label={isBn ? 'NID সামনের ছবি' : 'NID Front Image'}
                     file={nidFrontFile}
                     onPick={setNidFrontFile}
+                    onAiScan={(f) => void handleAiScanDoc(f)}
+                    scanning={aiScanning}
                   />
                   <FilePick
                     label={isBn ? 'NID পেছনের ছবি' : 'NID Back Image'}
                     file={nidBackFile}
                     onPick={setNidBackFile}
+                    onAiScan={(f) => void handleAiScanDoc(f)}
+                    scanning={aiScanning}
                   />
-                  {(entryMode === 'approved' || entryMode === 'confirm_lead') && (
+                  {paymentMethod !== 'cash' && (
                     <FilePick
-                      label={isBn ? 'পেমেন্ট স্লিপ / রসিদ' : 'Payment Slip'}
+                      label={
+                        isBn
+                          ? `বিকাশ স্ক্রিনশট / ব্যাংক স্টেটমেন্ট ${entryMode !== 'edit' ? '*' : ''}`
+                          : `bKash Screenshot / Bank Statement ${entryMode !== 'edit' ? '*' : ''}`
+                      }
                       file={slipFile}
                       onPick={setSlipFile}
+                      onAiScan={(f) => void handleAiScanDoc(f)}
+                      scanning={aiScanning}
                     />
                   )}
                 </>
@@ -1376,8 +1578,8 @@ export function InvestorsListPage() {
               <InfoCard
                 label={isBn ? 'পেমেন্ট ও TX' : 'Payment'}
                 value={
-                  detailRow.transaction_id
-                    ? `${detailRow.payment_method} · ${detailRow.transaction_id}`
+                  detailRow.transaction_id || detailRow.payment_method
+                    ? `${detailRow.payment_method ?? ''}${detailRow.payment_bank_name ? ` (${detailRow.payment_bank_name})` : ''} · ${detailRow.transaction_id ?? ''}`
                     : '—'
                 }
               />
@@ -1547,6 +1749,50 @@ export function InvestorsListPage() {
                 )}
               </div>
             </div>
+
+            {/* Edit & Audit History */}
+            <div className="space-y-2 pt-3 border-t border-slate-500/15">
+              <div className="font-bold text-slate-800">
+                {isBn ? 'এডিট ও অ্যাক্টিভিটি হিস্ট্রি (Audit History)' : 'Edit & Audit History'}
+              </div>
+              <div className="max-h-52 overflow-y-auto space-y-2">
+                {(notesRes?.audit_logs ?? []).length === 0 ? (
+                  <div className="text-center py-3 text-slate-400">
+                    {isBn ? 'কোনো এডিট হিস্ট্রি নেই।' : 'No audit history yet.'}
+                  </div>
+                ) : (
+                  (notesRes?.audit_logs ?? []).map((log) => {
+                    const changes = log.parsed_details?.changes ?? {};
+                    const entries = Object.entries(changes);
+                    return (
+                      <div
+                        key={log.id}
+                        className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between text-[11px] text-slate-500">
+                          <span className="font-semibold text-slate-800">
+                            {log.action.replace(/_/g, ' ').toUpperCase()} — {log.admin_name}
+                          </span>
+                          <span>{formatBDDateTime(log.created_at).full}</span>
+                        </div>
+                        {entries.length > 0 && (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 pt-1 border-t border-slate-200/70">
+                            {entries.map(([field, diff]) => (
+                              <div key={field} className="text-[11px]">
+                                <span className="font-semibold text-slate-700">{field}:</span>{' '}
+                                <span className="text-rose-600 line-through">{diff.old}</span>{' '}
+                                <span className="text-slate-400">→</span>{' '}
+                                <span className="font-semibold text-emerald-700">{diff.new}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
           </div>
         )}
       </Modal>
@@ -1636,6 +1882,57 @@ export function InvestorsListPage() {
             </button>
           </div>
         </div>
+      </Modal>
+
+      {/* Revert to Waitlist Modal */}
+      <Modal
+        open={Boolean(revertRow)}
+        onClose={() => !actionLoading && setRevertRow(null)}
+        title={isBn ? 'স্লট বাতিল করে ওয়েটলিস্টে ফেরত' : 'Revert Slot to Waitlist'}
+        maxWidth="max-w-md"
+      >
+        <form onSubmit={(e) => void handleRevertConfirm(e)} className="space-y-3 text-xs">
+          {modalError && (
+            <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700">
+              {modalError}
+            </div>
+          )}
+          <p className="text-slate-600">
+            {isBn
+              ? `"${revertRow?.full_name ?? ''}"-এর [${revertRow?.slot_code ?? ''}] স্লটটি খালি করে তাকে আবার ওয়েটলিস্টে ফেরত পাঠানো হবে। এই পরিবর্তনের পূর্ণাঙ্গ রেকর্ড অডিট হিস্ট্রিতে সেভ থাকবে।`
+              : `This will release slot [${revertRow?.slot_code ?? ''}] for "${revertRow?.full_name ?? ''}" and move them back to Waitlist. A full audit record will be kept.`}
+          </p>
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">
+              {isBn ? 'কেন ফেরত পাঠানো হচ্ছে? *' : 'Reason for Revert *'}
+            </label>
+            <textarea
+              required
+              minLength={3}
+              rows={2}
+              value={revertReason}
+              onChange={(e) => setRevertReason(e.target.value)}
+              placeholder={isBn ? 'যেমন: ভুলবশত অন্যজনের নাম কনফার্ম হয়েছিল...' : 'e.g., Confirmed wrong person by mistake'}
+              className="w-full px-3 py-2 border border-slate-500/20 rounded-xl bg-white"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-500/15">
+            <button
+              type="button"
+              onClick={() => setRevertRow(null)}
+              className="px-4 py-2 rounded-xl border border-slate-500/20 font-semibold text-slate-700"
+            >
+              {isBn ? 'বাতিল' : 'Cancel'}
+            </button>
+            <button
+              type="submit"
+              disabled={actionLoading}
+              className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold"
+            >
+              {actionLoading ? '...' : isBn ? 'ওয়েটলিস্টে ফেরত পাঠান' : 'Revert to Waitlist'}
+            </button>
+          </div>
+        </form>
       </Modal>
 
       {/* Share Settings Modal */}
@@ -1776,14 +2073,67 @@ function FilePick({
   label,
   file,
   onPick,
+  onAiScan,
+  onAiPassport,
+  scanning,
 }: {
   label: string;
   file: File | null;
   onPick: (f: File | null) => void;
+  onAiScan?: (f: File) => void;
+  onAiPassport?: (f: File) => void;
+  scanning?: boolean;
 }) {
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!file) {
+      setPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    setPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
   return (
     <div>
-      <div className="text-[11px] font-semibold text-slate-600 mb-1">{label}</div>
+      <div className="flex items-center justify-between mb-1">
+        <span className="text-[11px] font-semibold text-slate-600">{label}</span>
+        <div className="flex items-center gap-1.5">
+          {file && onAiPassport && (
+            <button
+              type="button"
+              disabled={scanning}
+              onClick={() => onAiPassport(file)}
+              className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
+            >
+              {scanning ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
+              AI Passport
+            </button>
+          )}
+          {file && onAiScan && (
+            <button
+              type="button"
+              disabled={scanning}
+              onClick={() => onAiScan(file)}
+              className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-100 disabled:opacity-50 cursor-pointer"
+            >
+              {scanning ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
+              AI Scan
+            </button>
+          )}
+          {file && (
+            <button
+              type="button"
+              onClick={() => onPick(null)}
+              className="rounded-md bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-600 hover:bg-rose-100 cursor-pointer"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+      </div>
       <label className="flex items-center gap-2 px-3 py-2 rounded-xl border border-dashed border-slate-500/30 bg-slate-500/4 hover:bg-slate-500/8 cursor-pointer truncate">
         <Upload className="w-3.5 h-3.5 text-slate-500 shrink-0" />
         <span className="truncate text-slate-700">{file ? file.name : 'Choose JPG / PNG...'}</span>
@@ -1794,6 +2144,15 @@ function FilePick({
           onChange={(e) => onPick(e.target.files?.[0] ?? null)}
         />
       </label>
+      {previewUrl && (
+        <div className="mt-1.5 overflow-hidden rounded-xl border border-slate-200 bg-slate-50 p-1">
+          <img
+            src={previewUrl}
+            alt={label}
+            className="h-28 w-full rounded-lg object-contain bg-white"
+          />
+        </div>
+      )}
     </div>
   );
 }

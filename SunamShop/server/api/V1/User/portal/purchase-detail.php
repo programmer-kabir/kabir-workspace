@@ -1,0 +1,82 @@
+<?php
+
+declare(strict_types=1);
+
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
+    Response::error('Method not allowed.', 405);
+}
+
+$authUser      = AuthMiddleware::requireAuth('user');
+$userId        = (int) $authUser['id'];
+$transactionId = (int) ($_GET['id'] ?? 0);
+
+if ($transactionId <= 0) {
+    Response::error('Invalid invoice ID.', 422);
+}
+
+$pdo = Database::connection();
+
+// Enforce ownership via contacts.user_id = :uid
+$stmt = $pdo->prepare(
+    "SELECT t.id, t.invoice_no, t.transaction_date, t.status AS order_status, t.sub_type,
+            t.shipping_status, t.shipping_details, t.total_before_tax,
+            t.discount_type, t.discount_amount, t.tax_amount, t.shipping_charges,
+            t.investor_discount_percent, t.investor_discount_amount,
+            t.final_total, t.payment_status, t.additional_notes,
+            c.name AS customer_name, c.mobile AS customer_mobile,
+            bl.name AS location_name
+     FROM transactions t
+     INNER JOIN contacts c ON c.id = t.contact_id
+     LEFT JOIN business_locations bl ON bl.id = t.location_id
+     WHERE t.id = :tid AND c.user_id = :uid AND t.type = 'sell'
+     LIMIT 1"
+);
+$stmt->execute([':tid' => $transactionId, ':uid' => $userId]);
+$invoice = $stmt->fetch(PDO::FETCH_ASSOC);
+
+if (!$invoice) {
+    Response::error('Invoice not found.', 404);
+}
+
+$linesStmt = $pdo->prepare(
+    "SELECT tsl.id, p.name AS product_name, p.sku, v.name AS variation_name,
+            tsl.quantity, tsl.quantity_returned,
+            tsl.unit_price_before_discount, tsl.line_discount_type, tsl.line_discount_amount,
+            tsl.item_tax, tsl.unit_price, tsl.unit_price_inc_tax,
+            ROUND(tsl.quantity * tsl.unit_price_inc_tax, 2) AS line_total
+     FROM transaction_sell_lines tsl
+     INNER JOIN products p ON p.id = tsl.product_id
+     LEFT JOIN variations v ON v.id = tsl.variation_id
+     WHERE tsl.transaction_id = :tid
+     ORDER BY tsl.id ASC"
+);
+$linesStmt->execute([':tid' => $transactionId]);
+$items = $linesStmt->fetchAll(PDO::FETCH_ASSOC);
+
+$payStmt = $pdo->prepare(
+    "SELECT id, amount, method, paid_on, payment_ref_no, note
+     FROM transaction_payments
+     WHERE transaction_id = :tid
+     ORDER BY paid_on ASC, id ASC"
+);
+$payStmt->execute([':tid' => $transactionId]);
+$payments = $payStmt->fetchAll(PDO::FETCH_ASSOC);
+
+$paidTotal = array_sum(array_map(static fn(array $p): float => (float) $p['amount'], $payments));
+$invoice['total_before_tax']          = round((float) $invoice['total_before_tax'], 2);
+$invoice['discount_amount']           = round((float) $invoice['discount_amount'], 2);
+$invoice['tax_amount']                = round((float) $invoice['tax_amount'], 2);
+$invoice['shipping_charges']          = round((float) $invoice['shipping_charges'], 2);
+$invoice['investor_discount_percent'] = round((float) ($invoice['investor_discount_percent'] ?? 0), 2);
+$invoice['investor_discount_amount']  = round((float) ($invoice['investor_discount_amount'] ?? 0), 2);
+$invoice['final_total']               = round((float) $invoice['final_total'], 2);
+$invoice['paid_amount']               = round($paidTotal, 2);
+$invoice['due_amount']                = ($invoice['order_status'] ?? '') === 'cancelled'
+    ? 0.0
+    : max(0.0, round($invoice['final_total'] - $paidTotal, 2));
+
+Response::json([
+    'invoice'  => $invoice,
+    'items'    => $items,
+    'payments' => $payments,
+]);

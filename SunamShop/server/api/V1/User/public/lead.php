@@ -38,24 +38,27 @@ try {
         InvestorService::jsonError($dupMsg, 409);
     }
 
+    $userId = InvestorService::ensureInvestorUser($pdo, [
+        'full_name' => $fullName,
+        'phone'     => $phone,
+    ]);
+
     $ins = $pdo->prepare(
         "INSERT INTO investors (
-            full_name, phone, address, lead_note, source, added_by_admin_id,
-            ip_address, status, expires_at
+            user_id, address, source, added_by_admin_id, status, expires_at
         ) VALUES (
-            :full_name, :phone, :address, :lead_note, 'website', NULL,
-            :ip_address, 'lead', NOW()
+            :user_id, :address, 'website', NULL, 'lead', NOW()
         )"
     );
     $ins->execute([
-        ':full_name'  => $fullName,
-        ':phone'      => $phone,
-        ':address'    => $address,
-        ':lead_note'  => $leadNote !== '' ? $leadNote : null,
-        ':ip_address' => InvestorService::getClientIp(),
+        ':user_id' => $userId,
+        ':address' => $address,
     ]);
 
     $leadId = (int) $pdo->lastInsertId();
+    if ($leadNote !== '') {
+        InvestorService::insertInvestorNote($pdo, $leadId, null, 'note', 'none', $leadNote);
+    }
     InvestorService::writeAuditLog($pdo, null, 'public_lead_submitted', $leadId, ['phone' => $phone]);
 
     InvestorService::jsonResponse([

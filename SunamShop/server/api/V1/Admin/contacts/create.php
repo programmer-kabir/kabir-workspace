@@ -50,15 +50,43 @@ if ($dup->fetch()) {
     Response::error('Contact ID already exists.', 422);
 }
 
+$email = trim((string) ($input['email'] ?? ''));
+
+$userId = null;
+if (in_array($type, ['customer', 'both'], true) && $mobile !== '') {
+    $uFind = $pdo->prepare('SELECT id FROM users WHERE phone = :p OR username = :u LIMIT 1');
+    $uFind->execute([':p' => $mobile, ':u' => $mobile]);
+    $userId = (int) ($uFind->fetchColumn() ?: 0) ?: null;
+
+    if ($userId === null) {
+        $defaultHash = password_hash($mobile, PASSWORD_BCRYPT);
+        $uIns = $pdo->prepare(
+            'INSERT INTO users (business_id, first_name, username, phone, email, password, language, allow_login, is_active)
+             VALUES (:biz, :fn, :un, :ph, :em, :pw, "bn", 1, 1)'
+        );
+        $uIns->execute([
+            ':biz' => $businessId,
+            ':fn'  => $firstName !== '' ? $firstName : $fullName,
+            ':un'  => $mobile,
+            ':ph'  => $mobile,
+            ':em'  => $email !== '' ? $email : null,
+            ':pw'  => $defaultHash,
+        ]);
+        $userId = (int) $pdo->lastInsertId();
+    }
+
+    UserModel::ensureCustomerRole($pdo, $userId, $businessId);
+}
+
 $stmt = $pdo->prepare(
     'INSERT INTO contacts (
-        business_id, type, contact_id, supplier_business_name, prefix,
+        business_id, user_id, type, contact_id, supplier_business_name, prefix,
         first_name, middle_name, last_name, name, email, mobile, tax_number,
         pay_term_number, pay_term_type, credit_limit, opening_balance,
         customer_group_id, address_line_1, address_line_2, city, state, country, zip_code,
         custom_fields_json, created_by
      ) VALUES (
-        :biz, :type, :cid, :biz_name, :prefix,
+        :biz, :user_id, :type, :cid, :biz_name, :prefix,
         :fn, :mn, :ln, :name, :email, :mobile, :tax,
         :pt_num, :pt_type, :credit, :opening,
         :cg_id, :addr1, :addr2, :city, :state, :country, :zip,
@@ -68,6 +96,7 @@ $stmt = $pdo->prepare(
 
 $stmt->execute([
     ':biz'        => $businessId,
+    ':user_id'    => $userId,
     ':type'       => $type,
     ':cid'        => $contactCode,
     ':biz_name'   => trim((string) ($input['supplier_business_name'] ?? '')),
@@ -76,7 +105,7 @@ $stmt->execute([
     ':mn'         => trim((string) ($input['middle_name'] ?? '')),
     ':ln'         => trim((string) ($input['last_name'] ?? '')),
     ':name'       => $fullName,
-    ':email'      => trim((string) ($input['email'] ?? '')),
+    ':email'      => $email,
     ':mobile'     => $mobile,
     ':tax'        => trim((string) ($input['tax_number'] ?? '')),
     ':pt_num'     => isset($input['pay_term_number']) && $input['pay_term_number'] !== '' ? (int) $input['pay_term_number'] : null,
@@ -94,8 +123,14 @@ $stmt->execute([
     ':created_by' => $authUser['id'],
 ]);
 
+$newContactId = (int) $pdo->lastInsertId();
+
+if (in_array($type, ['customer', 'both'], true) && $email !== '' && $mobile !== '') {
+    MailService::sendCustomerWelcome($pdo, $email, $firstName !== '' ? $firstName : $fullName, $mobile);
+}
+
 Response::json([
-    'id'         => (int) $pdo->lastInsertId(),
+    'id'         => $newContactId,
     'contact_id' => $contactCode,
     'name'       => $fullName,
 ], 201);

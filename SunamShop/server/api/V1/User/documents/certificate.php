@@ -9,7 +9,7 @@ InvestorService::requireMethod('GET');
 try {
     $investorId = InvestorService::requireInvestorAuth();
     $pdo = Database::connection();
-    $investor = InvestorService::fetchApprovedInvestorForDocument($pdo, $investorId);
+    $investor = InvestorService::fetchApprovedInvestorForDocument($pdo, $investorId, true);
 
     $verifyUrl = InvestorService::buildVerifyUrl((string) $investor['slot_code'], (string) $investor['verification_hash']);
     $qrDataUri = InvestorService::generateQrDataUri($verifyUrl, 6);

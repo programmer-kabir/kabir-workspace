@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import {
   ArrowLeftRight,
   BarChart3,
+  BookOpen,
   Calendar,
   ChevronDown,
   ChevronLeft,
@@ -17,6 +18,7 @@ import {
   LayoutDashboard,
   List,
   LogOut,
+  Keyboard,
   Menu,
   MonitorSmartphone,
   Package,
@@ -39,6 +41,7 @@ import { apiRequest } from '../lib/api';
 import { useAuth } from '../lib/auth-context';
 import { formatBDT, formatHeaderDate } from '../lib/formatters';
 import { THEME_PRESETS, useTheme, type ThemeConfig } from '../lib/theme-context';
+import { ShortcutSettingsModal } from '../components/ShortcutSettingsModal';
 import {
   NAV_SECTIONS,
   SETTINGS_TAB_SHORTCUTS,
@@ -60,6 +63,7 @@ const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   Receipt,
   Settings,
   Landmark,
+  BookOpen,
 };
 
 const FONT_SCALES = [
@@ -137,6 +141,7 @@ export function AdminLayout() {
   const [openGroupId, setOpenGroupId] = useState<string | null>(null);
   const [hoveredGroupId, setHoveredGroupId] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [liveResults, setLiveResults] = useState<
@@ -940,6 +945,32 @@ export function AdminLayout() {
               <Globe className="w-3.5 h-3.5 text-slate-500" />
               <span>{t('app.switch_lang')}</span>
             </button>
+
+            {/* User Guides Quick Link */}
+            <Link
+              to="/user-guides"
+              title={isBn ? 'ইউজার গাইড' : 'User Guides'}
+              aria-label={isBn ? 'ইউজার গাইড' : 'User Guides'}
+              className="p-2 rounded-lg border border-indigo-200 bg-indigo-50/90 hover:bg-indigo-100 text-indigo-700 transition-colors"
+            >
+              <BookOpen className="w-4 h-4" />
+            </Link>
+
+            {/* Keyboard Shortcuts Button */}
+            <button
+              type="button"
+              onClick={() => setShortcutsOpen(true)}
+              title="Keyboard Shortcuts"
+              aria-label="Keyboard Shortcuts"
+              className="p-2 rounded-lg border border-slate-200 bg-slate-50/90 hover:bg-slate-100 text-slate-700 transition-colors"
+            >
+              <Keyboard className="w-4 h-4" />
+            </button>
+
+            <ShortcutSettingsModal
+              open={shortcutsOpen}
+              onClose={() => setShortcutsOpen(false)}
+            />
 
             {/* Live Theme Customizer Button */}
             <div className="relative">

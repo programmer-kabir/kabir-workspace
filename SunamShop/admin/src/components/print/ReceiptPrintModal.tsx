@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Printer } from 'lucide-react';
 import { Modal } from '../ui/Modal';
+import { API_ORIGIN } from '../../lib/api';
 import { formatBDT } from '../../lib/formatters';
 import { paymentMethodLabel } from '../../lib/sales-constants';
 
@@ -8,7 +9,8 @@ function resolveUploadUrl(path?: string | null): string | null {
   if (!path) return null;
   if (/^https?:\/\//i.test(path) || path.startsWith('data:')) return path;
   const cleaned = path.replace(/^\/+/, '');
-  return cleaned.startsWith('uploads/') ? `/${cleaned}` : `/uploads/${cleaned}`;
+  const rel = cleaned.startsWith('uploads/') ? `/${cleaned}` : `/uploads/${cleaned}`;
+  return `${API_ORIGIN}${rel}`;
 }
 
 export interface InvoiceLayoutConfig {
@@ -49,6 +51,8 @@ export interface PrintableSaleDetail {
     total_before_tax: string;
     discount_type?: string | null;
     discount_amount: string;
+    investor_discount_percent?: string | number | null;
+    investor_discount_amount?: string | number | null;
     tax_amount: string;
     shipping_charges: string;
     final_total: string;
@@ -69,7 +73,9 @@ export interface PrintableSaleDetail {
     quantity: string;
     unit_price_inc_tax: string;
     unit_price_before_discount: string;
+    line_discount_type?: string | null;
     line_discount_amount: string;
+    item_tax?: string | number | null;
     sell_line_note?: string | null;
   }[];
   payments?: {
@@ -190,6 +196,30 @@ export function ReceiptPrintModal({
             const total = Number(s.final_total || 0);
             const paid = Number(s.paid_amount ?? 0);
             const due = Math.max(0, total - paid);
+            const subAfterProdDisc = Number(s.total_before_tax || 0);
+            const orderDiscInput = Number(s.discount_amount || 0);
+            const orderDiscValue =
+              s.discount_type === 'percentage'
+                ? subAfterProdDisc * (Math.min(100, Math.max(0, orderDiscInput)) / 100)
+                : Math.max(0, orderDiscInput);
+            const orderTax = Number(s.tax_amount || 0);
+            const shipping = Number(s.shipping_charges || 0);
+            const invDiscPct = Number(s.investor_discount_percent || 0);
+            const invDiscAmt = Number(s.investor_discount_amount || 0);
+
+            let itemsGross = 0;
+            let productDiscTotal = 0;
+            for (const l of doc.lines) {
+              const qty = Number(l.quantity || 0);
+              const unitGross = Number(l.unit_price_before_discount || l.unit_price_inc_tax || 0);
+              const lDiscAmt = Math.max(0, Number(l.line_discount_amount || 0));
+              const discPerUnit =
+                l.line_discount_type === 'percentage'
+                  ? unitGross * (Math.min(100, lDiscAmt) / 100)
+                  : Math.min(unitGross, lDiscAmt);
+              itemsGross += qty * unitGross;
+              productDiscTotal += qty * discPerUnit;
+            }
 
             return (
               <div key={s.id} className={`${containerClass} break-after-page`}>
@@ -261,6 +291,12 @@ export function ReceiptPrintModal({
                     {doc.lines.map((l, i) => {
                       const qty = Number(l.quantity);
                       const up = Number(l.unit_price_inc_tax);
+                      const unitGross = Number(l.unit_price_before_discount || up);
+                      const lDiscAmt = Math.max(0, Number(l.line_discount_amount || 0));
+                      const lineDiscMoney =
+                        l.line_discount_type === 'percentage'
+                          ? qty * unitGross * (Math.min(100, lDiscAmt) / 100)
+                          : qty * Math.min(unitGross, lDiscAmt);
                       return (
                         <tr key={l.id ?? i} className="border-b border-slate-100">
                           <td className="py-1 pr-1">{i + 1}</td>
@@ -272,6 +308,14 @@ export function ReceiptPrintModal({
                             {showSku && (l.sub_sku || l.sku) && (
                               <div className="text-[9px] text-slate-400">SKU: {l.sub_sku || l.sku}</div>
                             )}
+                            {lineDiscMoney > 0 && (
+                              <div className="text-[9px] text-rose-600">
+                                Disc:{' '}
+                                {l.line_discount_type === 'percentage'
+                                  ? `${lDiscAmt}% (-${formatBDT(lineDiscMoney)})`
+                                  : `-${formatBDT(lineDiscMoney)}`}
+                              </div>
+                            )}
                             {l.sell_line_note && (
                               <div className="text-[10px] text-slate-500">{l.sell_line_note}</div>
                             )}
@@ -280,7 +324,7 @@ export function ReceiptPrintModal({
                             {qty.toFixed(2)} {l.unit_short_name ?? ''}
                           </td>
                           {!isPacking && !isThermal && (
-                            <td className="py-1 text-right">{formatBDT(up)}</td>
+                            <td className="py-1 text-right">{formatBDT(unitGross)}</td>
                           )}
                           {!isPacking && (
                             <td className="py-1 text-right font-medium">{formatBDT(qty * up)}</td>
@@ -293,20 +337,29 @@ export function ReceiptPrintModal({
 
                 {!isPacking && (
                   <div className="space-y-0.5 text-right">
-                    <div>Subtotal: {formatBDT(Number(s.total_before_tax || 0))}</div>
-                    {Number(s.discount_amount || 0) > 0 && (
-                      <div>
-                        Discount:{' '}
-                        {s.discount_type === 'percentage'
-                          ? `${Number(s.discount_amount)}%`
-                          : formatBDT(Number(s.discount_amount))}
+                    {productDiscTotal > 0 && (
+                      <>
+                        <div>Item Total: {formatBDT(itemsGross)}</div>
+                        <div className="text-rose-700">
+                          Product Discount (-): -{formatBDT(productDiscTotal)}
+                        </div>
+                      </>
+                    )}
+                    <div>Subtotal: {formatBDT(subAfterProdDisc)}</div>
+                    {orderDiscValue > 0 && (
+                      <div className="text-rose-700">
+                        Order Discount
+                        {s.discount_type === 'percentage' ? ` (${orderDiscInput}%)` : ''}: -
+                        {formatBDT(orderDiscValue)}
                       </div>
                     )}
-                    {Number(s.tax_amount || 0) > 0 && (
-                      <div>Tax: {formatBDT(Number(s.tax_amount))}</div>
-                    )}
-                    {Number(s.shipping_charges || 0) > 0 && (
-                      <div>Shipping: {formatBDT(Number(s.shipping_charges))}</div>
+                    {orderTax > 0 && <div>Tax (+): {formatBDT(orderTax)}</div>}
+                    {shipping > 0 && <div>Shipping (+): {formatBDT(shipping)}</div>}
+                    {invDiscAmt > 0 && (
+                      <div className="text-emerald-700 font-semibold">
+                        Investor Extra Discount ({invDiscPct > 0 ? invDiscPct : 2}%): -
+                        {formatBDT(invDiscAmt)}
+                      </div>
                     )}
                     <div className="font-bold text-sm border-t border-dashed border-slate-300 pt-1">
                       Total: {formatBDT(total)}

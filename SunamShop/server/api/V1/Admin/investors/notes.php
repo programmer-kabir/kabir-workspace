@@ -14,7 +14,12 @@ if ($method === 'GET') {
         Response::error('Invalid investor ID.', 422);
     }
 
-    $invStmt = $pdo->prepare('SELECT id, full_name, phone, status, callback_at, callback_status, notes_count, lead_note FROM investors WHERE id = :id LIMIT 1');
+    $invStmt = $pdo->prepare(
+        'SELECT i.id, u.first_name AS full_name, u.phone, i.status
+         FROM investors i
+         INNER JOIN users u ON u.id = i.user_id
+         WHERE i.id = :id LIMIT 1'
+    );
     $invStmt->execute([':id' => $investorId]);
     $investor = $invStmt->fetch();
     if (!$investor) {
@@ -33,9 +38,26 @@ if ($method === 'GET') {
     );
     $stmt->execute([':id' => $investorId]);
 
+    $auditStmt = $pdo->prepare(
+        "SELECT l.id, l.action, l.details, l.created_at,
+                COALESCE(TRIM(CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, ''))), 'System') AS admin_name
+         FROM investor_audit_logs l
+         LEFT JOIN users u ON u.id = l.admin_id
+         WHERE l.target_investor_id = :id
+         ORDER BY l.id DESC
+         LIMIT 50"
+    );
+    $auditStmt->execute([':id' => $investorId]);
+    $auditLogs = $auditStmt->fetchAll(PDO::FETCH_ASSOC);
+
+    foreach ($auditLogs as &$log) {
+        $log['parsed_details'] = is_string($log['details']) ? json_decode($log['details'], true) : null;
+    }
+
     Response::json([
-        'investor' => $investor,
-        'notes'    => $stmt->fetchAll(),
+        'investor'   => $investor,
+        'notes'      => $stmt->fetchAll(),
+        'audit_logs' => $auditLogs,
     ]);
 }
 
@@ -50,8 +72,6 @@ if ($method === 'POST') {
     }
 
     if ($action === 'mark_callback_done') {
-        $pdo->prepare("UPDATE investors SET callback_status = 'done' WHERE id = :id")
-            ->execute([':id' => $investorId]);
         Response::json(['message' => 'কল-ব্যাক সম্পন্ন হিসেবে চিহ্নিত হয়েছে।']);
     }
 
@@ -86,11 +106,6 @@ if ($method === 'POST') {
         $callbackAt,
         true
     );
-
-    if ($callbackAt !== null) {
-        $pdo->prepare("UPDATE investors SET callback_at = :cb_at, callback_status = 'scheduled' WHERE id = :id")
-            ->execute([':cb_at' => $callbackAt, ':id' => $investorId]);
-    }
 
     InvestorService::writeAuditLog($pdo, $adminId, 'crm_add_note', $investorId, [
         'note_id'      => $noteId,

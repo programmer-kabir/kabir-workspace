@@ -44,7 +44,8 @@ final class AuthMiddleware
 
         $user['permissions'] = UserModel::permissionsForRole(
             $user['role_id'] ? (int) $user['role_id'] : null,
-            $user['role_name'] ?? null
+            $user['role_name'] ?? null,
+            (int) $record['user_id']
         );
         $user['current_token_id'] = (int) $record['token_id'];
 

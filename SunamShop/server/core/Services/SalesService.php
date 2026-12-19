@@ -7,6 +7,8 @@ declare(strict_types=1);
  */
 final class SalesService
 {
+    public const INVESTOR_DISCOUNT_PERCENT = 2.0;
+
     public const DELIVERY_STATUSES = [
         'ordered',
         'packed',
@@ -20,6 +22,8 @@ final class SalesService
 
     public const PAYMENT_METHODS = [
         'cash',
+        'bkash',
+        'nagad',
         'card',
         'cheque',
         'bank_transfer',
@@ -33,6 +37,41 @@ final class SalesService
         'custom_pay_6',
         'custom_pay_7',
     ];
+
+    public static function isApprovedInvestorUser(PDO $db, int $userId): bool
+    {
+        if ($userId <= 0) {
+            return false;
+        }
+        $stmt = $db->prepare(
+            "SELECT 1
+             FROM investors i
+             INNER JOIN user_roles ur ON ur.user_id = i.user_id
+             INNER JOIN roles r ON r.id = ur.role_id AND r.name = 'investor'
+             WHERE i.user_id = :uid AND i.status = 'approved'
+             LIMIT 1"
+        );
+        $stmt->execute([':uid' => $userId]);
+        return (bool) $stmt->fetchColumn();
+    }
+
+    public static function isApprovedInvestorContact(PDO $db, int $contactId): bool
+    {
+        if ($contactId <= 0) {
+            return false;
+        }
+        $stmt = $db->prepare(
+            "SELECT 1
+             FROM contacts c
+             INNER JOIN investors i ON i.user_id = c.user_id AND i.status = 'approved'
+             INNER JOIN user_roles ur ON ur.user_id = c.user_id
+             INNER JOIN roles r ON r.id = ur.role_id AND r.name = 'investor'
+             WHERE c.id = :cid
+             LIMIT 1"
+        );
+        $stmt->execute([':cid' => $contactId]);
+        return (bool) $stmt->fetchColumn();
+    }
 
     public static function nextInvoiceNo(PDO $db, int $businessId, int $locationId): string
     {
@@ -348,7 +387,12 @@ final class SalesService
         $taxableBase  = max(0.0, $subTotal - $discTotal);
         $orderTaxAmt  = $taxableBase * ($orderTaxPct / 100);
         $shippingChg  = max(0.0, (float) ($input['shipping_charges'] ?? 0));
-        $finalTotal   = max(0.0, $taxableBase + $orderTaxAmt + $shippingChg);
+        $netBeforeInv = max(0.0, $taxableBase + $orderTaxAmt + $shippingChg);
+
+        $isInvestor      = self::isApprovedInvestorContact($db, $contactId);
+        $invDiscPct      = $isInvestor ? self::INVESTOR_DISCOUNT_PERCENT : 0.0;
+        $invDiscAmt      = $isInvestor ? round($netBeforeInv * ($invDiscPct / 100.0), 2) : 0.0;
+        $finalTotal      = max(0.0, round($netBeforeInv - $invDiscAmt, 2));
 
         $shipStatus   = trim((string) ($input['shipping_status'] ?? ''));
         if ($shipStatus !== '' && !in_array($shipStatus, self::DELIVERY_STATUSES, true)) {
@@ -432,6 +476,7 @@ final class SalesService
                     contact_id = :cid, invoice_no = :inv, ref_no = :ref, transaction_date = :tx_date,
                     total_before_tax = :tbt, tax_id = :tax_id, tax_amount = :tax_amt,
                     discount_type = :dtype, discount_amount = :damt,
+                    investor_discount_percent = :inv_pct, investor_discount_amount = :inv_amt,
                     shipping_charges = :ship, shipping_status = :ship_st,
                     shipping_details = :ship_det, delivered_to = :del_to,
                     final_total = :final, commission_agent = :comm,
@@ -452,6 +497,8 @@ final class SalesService
                 ':tax_amt'  => $orderTaxAmt,
                 ':dtype'    => $discType,
                 ':damt'     => $discInput,
+                ':inv_pct'  => $invDiscPct,
+                ':inv_amt'  => $invDiscAmt,
                 ':ship'     => $shippingChg,
                 ':ship_st'  => $shipStatus !== '' ? $shipStatus : null,
                 ':ship_det' => $shipDetails !== '' ? $shipDetails : null,
@@ -471,6 +518,7 @@ final class SalesService
                     business_id, location_id, type, sub_type, status, payment_status,
                     contact_id, invoice_no, ref_no, transaction_date, total_before_tax,
                     tax_id, tax_amount, discount_type, discount_amount,
+                    investor_discount_percent, investor_discount_amount,
                     shipping_charges, shipping_status, shipping_details, delivered_to,
                     final_total, commission_agent, selling_price_group_id, is_suspended,
                     import_batch, additional_notes, staff_note, is_direct_sale, created_by
@@ -478,6 +526,7 @@ final class SalesService
                     :biz, :lid, "sell", :sub_type, :status, :pstatus,
                     :cid, :inv, :ref, :tx_date, :tbt,
                     :tax_id, :tax_amt, :dtype, :damt,
+                    :inv_pct, :inv_amt,
                     :ship, :ship_st, :ship_det, :del_to,
                     :final, :comm, :spg, :susp,
                     :batch, :notes, :snote, :direct, :uid
@@ -497,6 +546,8 @@ final class SalesService
                 ':tax_amt'  => $orderTaxAmt,
                 ':dtype'    => $discType,
                 ':damt'     => $discInput,
+                ':inv_pct'  => $invDiscPct,
+                ':inv_amt'  => $invDiscAmt,
                 ':ship'     => $shippingChg,
                 ':ship_st'  => $shipStatus !== '' ? $shipStatus : null,
                 ':ship_det' => $shipDetails !== '' ? $shipDetails : null,
@@ -586,6 +637,34 @@ final class SalesService
             ':act'  => $actionLabel,
             ':desc' => "Sale {$invoiceNo} ({$status}) total {$finalTotal}",
         ]);
+
+        if (!$existingTx && $status === 'final') {
+            try {
+                $cInfo = $db->prepare(
+                    'SELECT COALESCE(NULLIF(c.email, ""), u.email) AS email, c.name
+                     FROM contacts c
+                     LEFT JOIN users u ON u.id = c.user_id
+                     WHERE c.id = :cid LIMIT 1'
+                );
+                $cInfo->execute([':cid' => $contactId]);
+                $ci = $cInfo->fetch(PDO::FETCH_ASSOC);
+                if ($ci && !empty($ci['email'])) {
+                    $firstMethod = $recordedPayments[0]['method'] ?? '';
+                    MailService::sendSaleReceipt(
+                        $db,
+                        (string) $ci['email'],
+                        (string) ($ci['name'] ?? 'Customer'),
+                        $invoiceNo,
+                        $finalTotal,
+                        $totalPaid,
+                        $invDiscAmt,
+                        $firstMethod
+                    );
+                }
+            } catch (Throwable) {
+                // Never break sale creation if email fails
+            }
+        }
 
         return [
             'id'             => $txId,

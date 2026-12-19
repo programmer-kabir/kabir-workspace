@@ -11,7 +11,7 @@ import {
   UploadCloud,
   X,
 } from 'lucide-react';
-import { apiRequest, getStoredToken } from '../../lib/api';
+import { API_BASE, apiRequest, getStoredToken } from '../../lib/api';
 
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -49,7 +49,7 @@ export function CsvImportPanel({
 
   const handleDownloadTemplate = async () => {
     const token = getStoredToken();
-    const res = await fetch(`/api/V1/Admin${endpoint}?template=1`, {
+    const res = await fetch(`${API_BASE}${endpoint}?template=1`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     const blob = await res.blob();

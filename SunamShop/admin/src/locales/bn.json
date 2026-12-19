@@ -47,6 +47,7 @@
     "purchase_returns": "ক্রয় ফেরতের তালিকা",
     "sales": "বিক্রয়",
     "all_sales": "সকল বিক্রয়",
+    "online_orders": "অনলাইন অর্ডার",
     "add_sale": "বিক্রয় যোগ করুন",
     "list_pos": "List POS",
     "pos_mode": "বিক্রি করুন-POS Mode",
@@ -92,6 +93,8 @@
     "payment_history": "Software bill History",
     "settings": "সেটিংস",
     "business_settings": "ব্যবসার সেটিংস",
+    "ai_settings": "AI ও API Key",
+    "email_settings": "ইমেইল (SMTP)",
     "business_locations": "ব্যবসার শাখা",
     "invoice_settings": "চালানের সেটিংস",
     "barcode_settings": "Barcode Settings",
@@ -102,7 +105,8 @@
     "tax_rates": "করের হারসমূহ",
     "subscription": "Package Subscription",
     "stock_repair": "Stock Repair",
-    "investors": "ইনভেস্টর (১০০ শেয়ার)"
+    "investors": "ইনভেস্টর (১০০ শেয়ার)",
+    "user_guides": "ইউজার গাইড"
   },
   "auth": {
     "login_title": "অ্যাডমিন প্যানেল লগইন",

@@ -47,6 +47,7 @@
     "purchase_returns": "List Purchase Return",
     "sales": "Sales",
     "all_sales": "All Sales",
+    "online_orders": "Online Orders",
     "add_sale": "Add Sale",
     "list_pos": "List POS",
     "pos_mode": "POS Mode",
@@ -92,6 +93,8 @@
     "payment_history": "Software Bill History",
     "settings": "Settings",
     "business_settings": "Business Settings",
+    "ai_settings": "AI & API Key",
+    "email_settings": "Email (SMTP)",
     "business_locations": "Business Locations",
     "invoice_settings": "Invoice Settings",
     "barcode_settings": "Barcode Settings",
@@ -102,7 +105,8 @@
     "tax_rates": "Tax Rates",
     "subscription": "Package Subscription",
     "stock_repair": "Stock Repair",
-    "investors": "Investors (100 Shares)"
+    "investors": "Investors (100 Shares)",
+    "user_guides": "User Guides"
   },
   "auth": {
     "login_title": "Admin Panel Login",

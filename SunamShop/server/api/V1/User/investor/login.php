@@ -18,11 +18,12 @@ try {
     }
 
     $stmt = $pdo->prepare(
-        "SELECT id, password_hash, status, failed_login_attempts,
-                (locked_until IS NOT NULL AND locked_until > NOW()) AS is_locked
-         FROM investors
-         WHERE phone = :phone
-         ORDER BY FIELD(status, 'approved', 'pending', 'rejected', 'expired'), id DESC
+        "SELECT i.id, i.user_id, u.password AS password_hash, i.status, u.failed_login_attempts,
+                (u.locked_until IS NOT NULL AND u.locked_until > NOW()) AS is_locked
+         FROM investors i
+         INNER JOIN users u ON u.id = i.user_id
+         WHERE u.phone = :phone
+         ORDER BY FIELD(i.status, 'approved', 'pending', 'rejected', 'expired'), i.id DESC
          LIMIT 1"
     );
     $stmt->execute([':phone' => $phone]);
@@ -44,23 +45,23 @@ try {
         $attempts = ((int) $investor['failed_login_attempts']) + 1;
         if ($attempts >= 5) {
             $lockStmt = $pdo->prepare(
-                'UPDATE investors
+                'UPDATE users
                  SET failed_login_attempts = :attempts,
                      locked_until = DATE_ADD(NOW(), INTERVAL 15 MINUTE),
                      updated_at = NOW()
                  WHERE id = :id'
             );
-            $lockStmt->execute([':attempts' => $attempts, ':id' => (int) $investor['id']]);
+            $lockStmt->execute([':attempts' => $attempts, ':id' => (int) $investor['user_id']]);
             InvestorService::jsonError('৫ বার ভুল পাসওয়ার্ড দেওয়ায় অ্যাকাউন্ট ১৫ মিনিটের জন্য লক করা হয়েছে।', 423);
         }
 
-        $pdo->prepare('UPDATE investors SET failed_login_attempts = :attempts, updated_at = NOW() WHERE id = :id')
-            ->execute([':attempts' => $attempts, ':id' => (int) $investor['id']]);
+        $pdo->prepare('UPDATE users SET failed_login_attempts = :attempts, updated_at = NOW() WHERE id = :id')
+            ->execute([':attempts' => $attempts, ':id' => (int) $investor['user_id']]);
         InvestorService::jsonError('মোবাইল নম্বর অথবা পাসওয়ার্ড সঠিক নয়।', 401);
     }
 
-    $pdo->prepare('UPDATE investors SET failed_login_attempts = 0, locked_until = NULL WHERE id = :id')
-        ->execute([':id' => (int) $investor['id']]);
+    $pdo->prepare('UPDATE users SET failed_login_attempts = 0, locked_until = NULL WHERE id = :id')
+        ->execute([':id' => (int) $investor['user_id']]);
 
     InvestorService::initInvestorSession();
     session_regenerate_id(true);

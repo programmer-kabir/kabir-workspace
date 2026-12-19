@@ -1,4 +1,5 @@
-const API_BASE = '/api/V1/Admin';
+export const API_ORIGIN = String(import.meta.env.VITE_API_ORIGIN ?? '').replace(/\/+$/, '');
+export const API_BASE = `${API_ORIGIN}/api/V1/Admin`;
 const TOKEN_KEY = 'sunamshop_admin_token';
 
 export function getStoredToken(): string | null {
