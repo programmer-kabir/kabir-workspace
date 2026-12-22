@@ -1,0 +1,222 @@
+<?php
+
+declare(strict_types=1);
+
+$authUser   = AuthMiddleware::requireAuth('admin');
+$method     = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+$pdo        = Database::connection();
+$businessId = (int) $authUser['business_id'];
+
+if ($method === 'GET') {
+    PermissionMiddleware::requireAnyPermission($authUser, ['sell.view', 'pos.view']);
+
+    $sql = 'SELECT sr.*,
+                   parent.invoice_no AS parent_invoice_no,
+                   bl.name AS location_name,
+                   c.name AS customer_name,
+                   COALESCE((SELECT SUM(tp.amount) FROM transaction_payments tp WHERE tp.transaction_id = sr.id), 0) AS paid_amount
+            FROM transactions sr
+            LEFT JOIN transactions parent ON parent.id = sr.return_parent_id
+            LEFT JOIN business_locations bl ON bl.id = sr.location_id
+            LEFT JOIN contacts c ON c.id = sr.contact_id
+            WHERE sr.business_id = :biz AND sr.type = "sell_return"';
+
+    $params = [':biz' => $businessId];
+    if (!empty($_GET['location_id'])) {
+        $sql .= ' AND sr.location_id = :lid';
+        $params[':lid'] = (int) $_GET['location_id'];
+    }
+    if (!empty($_GET['contact_id'])) {
+        $sql .= ' AND sr.contact_id = :cid';
+        $params[':cid'] = (int) $_GET['contact_id'];
+    }
+    if (!empty($_GET['created_by'])) {
+        $sql .= ' AND sr.created_by = :uid';
+        $params[':uid'] = (int) $_GET['created_by'];
+    }
+    if (!empty($_GET['start_date'])) {
+        $sql .= ' AND DATE(sr.transaction_date) >= :sd';
+        $params[':sd'] = trim((string) $_GET['start_date']);
+    }
+    if (!empty($_GET['end_date'])) {
+        $sql .= ' AND DATE(sr.transaction_date) <= :ed';
+        $params[':ed'] = trim((string) $_GET['end_date']);
+    }
+
+    $sql .= ' ORDER BY sr.transaction_date DESC, sr.id DESC LIMIT 250';
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    $rows = $stmt->fetchAll();
+    foreach ($rows as &$r) {
+        $r['payment_due'] = max(0.0, (float) $r['final_total'] - (float) $r['paid_amount']);
+    }
+    unset($r);
+
+    Response::json(['sell_returns' => $rows]);
+}
+
+if ($method === 'POST') {
+    PermissionMiddleware::requireAnyPermission($authUser, ['sell.create', 'pos.create', 'sell.update']);
+
+    $input      = Response::requestJson();
+    $parentId   = !empty($input['return_parent_id']) ? (int) $input['return_parent_id'] : null;
+    $locationId = (int) ($input['location_id'] ?? 0);
+    $contactId  = (int) ($input['contact_id'] ?? 0);
+    $itemsRaw   = (array) ($input['items'] ?? []);
+
+    if ($locationId <= 0 || $contactId <= 0 || empty($itemsRaw)) {
+        Response::error('Branch, customer, and at least one return item are required.', 422);
+    }
+
+    $res = Database::transaction(function (PDO $db) use ($businessId, $authUser, $parentId, $locationId, $contactId, $itemsRaw, $input): array {
+        $txDate = trim((string) ($input['transaction_date'] ?? date('Y-m-d H:i:s')));
+        if (strlen($txDate) === 10) {
+            $txDate .= ' ' . date('H:i:s');
+        }
+        $invNo = trim((string) ($input['invoice_no'] ?? ''));
+        if ($invNo === '') {
+            $invNo = StockService::nextReference($db, $businessId, 'sell_return', 'CN');
+        }
+
+        $discType  = ($input['discount_type'] ?? 'fixed') === 'percentage' ? 'percentage' : 'fixed';
+        $discInput = max(0.0, (float) ($input['discount_amount'] ?? 0));
+        $taxAmt    = max(0.0, (float) ($input['tax_amount'] ?? 0));
+
+        $subTotal = 0.0;
+        $parsed   = [];
+        foreach ($itemsRaw as $item) {
+            $pid  = (int) ($item['product_id'] ?? 0);
+            $vid  = (int) ($item['variation_id'] ?? 0);
+            $qty  = (float) ($item['quantity'] ?? 0);
+            $up   = (float) ($item['unit_price'] ?? 0);
+            if ($pid <= 0 || $vid <= 0 || $qty <= 0) {
+                continue;
+            }
+            $subTotal += $qty * $up;
+            $parsed[] = [
+                'product_id'   => $pid,
+                'variation_id' => $vid,
+                'quantity'     => $qty,
+                'unit_price'   => $up,
+                'sell_line_id' => !empty($item['sell_line_id']) ? (int) $item['sell_line_id'] : null,
+            ];
+        }
+        if (empty($parsed)) {
+            Response::error('Valid return items with quantity > 0 are required.', 422);
+        }
+
+        $discTotal  = $discType === 'percentage' ? ($subTotal * min(100.0, $discInput) / 100) : $discInput;
+        $finalTotal = max(0.0, $subTotal - $discTotal + $taxAmt);
+
+        $paidAmount = max(0.0, (float) ($input['paid_amount'] ?? 0));
+        $appliedPay = min($paidAmount, $finalTotal);
+        $payStatus  = $appliedPay >= ($finalTotal - 0.009) ? 'paid' : ($appliedPay > 0 ? 'partial' : 'due');
+
+        $db->prepare(
+            'INSERT INTO transactions (
+                business_id, location_id, type, status, payment_status, contact_id,
+                invoice_no, ref_no, return_parent_id, transaction_date,
+                total_before_tax, tax_amount, discount_type, discount_amount,
+                final_total, additional_notes, created_by
+             ) VALUES (
+                :biz, :lid, "sell_return", "final", :pstatus, :cid,
+                :inv, :ref, :rpid, :tx_date,
+                :tbt, :tax, :dtype, :damt,
+                :final, :notes, :uid
+             )'
+        )->execute([
+            ':biz'     => $businessId,
+            ':lid'     => $locationId,
+            ':pstatus' => $payStatus,
+            ':cid'     => $contactId,
+            ':inv'     => $invNo,
+            ':ref'     => $invNo,
+            ':rpid'    => $parentId,
+            ':tx_date' => $txDate,
+            ':tbt'     => $subTotal,
+            ':tax'     => $taxAmt,
+            ':dtype'   => $discType,
+            ':damt'    => $discInput,
+            ':final'   => $finalTotal,
+            ':notes'   => trim((string) ($input['additional_notes'] ?? '')),
+            ':uid'     => $authUser['id'],
+        ]);
+        $retId = (int) $db->lastInsertId();
+
+        $insLine = $db->prepare(
+            'INSERT INTO transaction_sell_lines (transaction_id, product_id, variation_id, quantity, unit_price_before_discount, unit_price, unit_price_inc_tax)
+             VALUES (:tx, :pid, :vid, :qty, :up1, :up2, :up3)'
+        );
+        $enChk = $db->prepare('SELECT enable_stock FROM products WHERE id = :pid AND business_id = :biz LIMIT 1');
+
+        foreach ($parsed as $l) {
+            $insLine->execute([
+                ':tx'  => $retId,
+                ':pid' => $l['product_id'],
+                ':vid' => $l['variation_id'],
+                ':qty' => $l['quantity'],
+                ':up1' => $l['unit_price'],
+                ':up2' => $l['unit_price'],
+                ':up3' => $l['unit_price'],
+            ]);
+
+            if ($parentId) {
+                if ($l['sell_line_id']) {
+                    $db->prepare(
+                        'UPDATE transaction_sell_lines SET quantity_returned = LEAST(quantity, quantity_returned + :qty)
+                         WHERE id = :slid AND transaction_id = :ptx'
+                    )->execute([':qty' => $l['quantity'], ':slid' => $l['sell_line_id'], ':ptx' => $parentId]);
+                } else {
+                    $db->prepare(
+                        'UPDATE transaction_sell_lines SET quantity_returned = LEAST(quantity, quantity_returned + :qty)
+                         WHERE transaction_id = :ptx AND variation_id = :vid LIMIT 1'
+                    )->execute([':qty' => $l['quantity'], ':ptx' => $parentId, ':vid' => $l['variation_id']]);
+                }
+            }
+
+            $enChk->execute([':pid' => $l['product_id'], ':biz' => $businessId]);
+            if ((int) ($enChk->fetchColumn() ?: 0) === 1) {
+                StockService::adjustLocationStock($db, $l['product_id'], $l['variation_id'], $locationId, $l['quantity'], false);
+                StockService::releaseFifoLines($db, $businessId, $locationId, $l['variation_id'], $l['quantity'], 'quantity_sold');
+            }
+        }
+
+        if ($appliedPay > 0) {
+            $payMethod = trim((string) ($input['payment_method'] ?? 'cash'));
+            $payRef    = StockService::nextReference($db, $businessId, 'sell_payment', 'SP');
+            $db->prepare(
+                'INSERT INTO transaction_payments (business_id, transaction_id, contact_id, amount, method, payment_ref_no, paid_on, note, is_return, created_by)
+                 VALUES (:biz, :tx, :cid, :amt, :method, :ref, :paid_on, :note, 1, :uid)'
+            )->execute([
+                ':biz'     => $businessId,
+                ':tx'      => $retId,
+                ':cid'     => $contactId,
+                ':amt'     => $appliedPay,
+                ':method'  => $payMethod,
+                ':ref'     => $payRef,
+                ':paid_on' => $txDate,
+                ':note'    => trim((string) ($input['payment_note'] ?? 'Sell Return Refund')),
+                ':uid'     => $authUser['id'],
+            ]);
+
+            SalesService::recordRegisterMovement($db, $businessId, (int) $authUser['id'], $retId, $appliedPay, $payMethod, 'refund');
+        }
+
+        $db->prepare(
+            'INSERT INTO activity_logs (business_id, user_id, subject_type, subject_id, action, description)
+             VALUES (:biz, :uid, :subj, :sid, "sell_return_created", :desc)'
+        )->execute([
+            ':biz'  => $businessId,
+            ':uid'  => $authUser['id'],
+            ':subj' => 'App\\Transaction',
+            ':sid'  => $retId,
+            ':desc' => "Sell Return {$invNo} total {$finalTotal}",
+        ]);
+
+        return ['id' => $retId, 'invoice_no' => $invNo, 'final_total' => $finalTotal, 'payment_status' => $payStatus];
+    });
+
+    Response::json($res, 201);
+}
+
+Response::error('Method not allowed.', 405);

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200">
+  <rect width="200" height="200" rx="32" fill="#DCFCE7"/>
+  <circle cx="100" cy="88" r="52" fill="#ffffff" fill-opacity="0.75"/>
+  <text x="100" y="106" font-size="56" text-anchor="middle" dominant-baseline="middle">🍵</text>
+  <rect x="46" y="152" width="108" height="26" rx="13" fill="#16A34A" fill-opacity="0.14"/>
+  <text x="100" y="169" font-family="Arial, sans-serif" font-size="13" font-weight="bold" fill="#16A34A" text-anchor="middle">SS-1019</text>
+</svg>

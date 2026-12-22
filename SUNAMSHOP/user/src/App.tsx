@@ -1,0 +1,522 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  Bell,
+  CreditCard,
+  Globe,
+  Landmark,
+  LayoutDashboard,
+  LogOut,
+  ShoppingBag,
+  ShoppingCart,
+  User as UserIcon,
+} from 'lucide-react';
+import { UserAvatar } from './components/UserAvatar';
+import { getDevApiTarget, isDevMode, setDevApiTarget, userApi } from './lib/api';
+import { AuthProvider, useAuth } from './lib/auth';
+import { LangProvider, useLang } from './lib/i18n';
+import { DuesTab } from './pages/DuesTab';
+import { InvestorTab } from './pages/InvestorTab';
+import { LoginPage } from './pages/LoginPage';
+import { OrderTab } from './pages/OrderTab';
+import { OverviewTab } from './pages/OverviewTab';
+import { ProfileTab } from './pages/ProfileTab';
+import { PurchasesTab } from './pages/PurchasesTab';
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: 1,
+      refetchOnWindowFocus: false,
+    },
+  },
+});
+
+function PortalShell() {
+  const {
+    user,
+    roles,
+    contactId,
+    investorId,
+    isApprovedInvestor,
+    businessName,
+    loading,
+    logout,
+  } = useAuth();
+  const { lang, toggleLang, t } = useLang();
+  const qc = useQueryClient();
+  const [notifOpen, setNotifOpen] = useState(false);
+  const notifRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const onDown = (e: MouseEvent) => {
+      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
+        setNotifOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, []);
+
+  const notifQuery = useQuery({
+    queryKey: ['user-notifications'],
+    queryFn: () =>
+      userApi<{
+        notifications: Array<{
+          id: number;
+          type: string;
+          title_bn: string;
+          title_en: string;
+          message_bn: string;
+          message_en: string;
+          link: string | null;
+          is_read: number;
+          created_at: string;
+        }>;
+        unread_count: number;
+      }>('/portal/notifications.php'),
+    refetchInterval: 30_000,
+  });
+
+  const markNotifRead = async (id?: number) => {
+    try {
+      await userApi('/portal/notifications.php', {
+        method: 'POST',
+        body: JSON.stringify(id ? { action: 'mark_read', id } : { action: 'mark_all_read' }),
+      });
+      await qc.invalidateQueries({ queryKey: ['user-notifications'] });
+    } catch {
+      // ignore
+    }
+  };
+
+  const TAB_TO_PATH: Record<string, string> = {
+    overview: '/',
+    order: '/order',
+    purchases: '/purchases',
+    dues: '/dues',
+    investor: '/investor',
+    profile: '/profile',
+  };
+  const PATH_TO_TAB: Record<string, string> = {
+    '/': 'overview',
+    '/overview': 'overview',
+    '/order': 'order',
+    '/purchases': 'purchases',
+    '/dues': 'dues',
+    '/investor': 'investor',
+    '/profile': 'profile',
+  };
+
+  const [activeTab, setActiveTabState] = useState(() => {
+    const cleanPath = window.location.pathname.replace(/\/+$/, '') || '/';
+    if (cleanPath.startsWith('/product/')) return 'order';
+    return PATH_TO_TAB[cleanPath] || 'overview';
+  });
+
+  const setActiveTab = (tabId: string) => {
+    setActiveTabState(tabId);
+    const targetPath = TAB_TO_PATH[tabId] || '/';
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState(null, '', targetPath);
+    }
+  };
+
+  useEffect(() => {
+    const onPopState = () => {
+      const cleanPath = window.location.pathname.replace(/\/+$/, '') || '/';
+      if (cleanPath.startsWith('/product/')) {
+        setActiveTabState('order');
+        return;
+      }
+      setActiveTabState(PATH_TO_TAB[cleanPath] || 'overview');
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const showCustomer = roles.includes('customer') || contactId !== null;
+  const showInvestor = roles.includes('investor') || investorId !== null;
+
+  // Full desktop sidebar tabs
+  const desktopTabs = useMemo(() => {
+    const list = [
+      { id: 'overview', label: t('overview'), icon: LayoutDashboard },
+      { id: 'order', label: t('order'), icon: ShoppingCart },
+    ];
+    if (showCustomer) {
+      list.push({ id: 'purchases', label: t('purchases'), icon: ShoppingBag });
+      list.push({ id: 'dues', label: t('dues'), icon: CreditCard });
+    }
+    if (showInvestor) {
+      list.push({ id: 'investor', label: t('investor'), icon: Landmark });
+    }
+    list.push({ id: 'profile', label: t('profile'), icon: UserIcon });
+    return list;
+  }, [showCustomer, showInvestor, t]);
+
+  // Clean 5-tab mobile bottom nav (never cramped on 360px APK screens)
+  const mobileTabs = useMemo(() => {
+    const list = [
+      { id: 'overview', label: t('overview'), icon: LayoutDashboard },
+      { id: 'order', label: t('order'), icon: ShoppingCart },
+    ];
+    if (showCustomer) {
+      list.push({ id: 'purchases', label: t('ordersNav'), icon: ShoppingBag });
+    }
+    if (showInvestor) {
+      list.push({ id: 'investor', label: t('investor'), icon: Landmark });
+    }
+    list.push({ id: 'profile', label: t('profile'), icon: UserIcon });
+    return list;
+  }, [showCustomer, showInvestor, t]);
+
+  if (loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50">
+        <div className="flex items-center gap-3 text-sm font-medium text-slate-500">
+          <div className="h-5 w-5 animate-spin rounded-full border-2 border-slate-300 border-t-slate-900" />
+          Loading SunamShop Portal...
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <LoginPage />;
+  }
+
+  const currentTabObj = desktopTabs.find((tb) => tb.id === activeTab) ?? desktopTabs[0];
+  const currentTab = currentTabObj.id;
+  const initials = (user.first_name || 'U').slice(0, 2).toUpperCase();
+  const isOrdersGroup = currentTab === 'purchases' || currentTab === 'dues';
+
+  const RoleBadges = ({ compact = false }: { compact?: boolean }) => (
+    <div className="flex flex-nowrap items-center gap-1 whitespace-nowrap">
+      {showCustomer && (
+        <span
+          className={`rounded-full bg-indigo-50 font-semibold text-indigo-700 ring-1 ring-indigo-200/80 whitespace-nowrap ${
+            compact ? 'px-1.5 py-0.5 text-[9.5px]' : 'px-2.5 py-0.5 text-[11px]'
+          }`}
+        >
+          {t('customerBadge')}
+        </span>
+      )}
+      {showInvestor && (
+        <span
+          className={`rounded-full font-semibold ring-1 whitespace-nowrap ${
+            isApprovedInvestor
+              ? 'bg-emerald-50 text-emerald-700 ring-emerald-200/80'
+              : 'bg-amber-50 text-amber-700 ring-amber-200/80'
+          } ${compact ? 'px-1.5 py-0.5 text-[9.5px]' : 'px-2.5 py-0.5 text-[11px]'}`}
+        >
+          {isApprovedInvestor ? t('investorBadge') : t('investorRoleBadge')}
+        </span>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="flex min-h-screen bg-[#F6F8FB] text-slate-900">
+      {/* Light Gray Sticky Desktop Sidebar */}
+      <aside className="hidden w-64 shrink-0 flex-col border-r border-slate-200/80 bg-slate-100/90 text-slate-700 lg:sticky lg:top-0 lg:flex lg:h-screen">
+        <div className="flex items-center gap-3 border-b border-slate-200/80 px-5 py-5">
+          <img src="/favicon.png" alt="SunamShop" className="h-9 w-auto shrink-0 object-contain" />
+          <div className="min-w-0">
+            <div className="truncate text-sm font-bold tracking-tight text-slate-900">
+              {businessName}
+            </div>
+            <div className="text-[11px] font-medium text-slate-500">Customer & Investor Hub</div>
+          </div>
+        </div>
+
+        <div className="px-4 pt-5 pb-2 text-[10px] font-bold uppercase tracking-widest text-slate-400">
+          Navigation
+        </div>
+        <nav className="flex-1 space-y-1 overflow-y-auto px-3">
+          {desktopTabs.map((tab) => {
+            const Icon = tab.icon;
+            const active = currentTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`group flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-[13px] font-semibold transition-all ${
+                  active
+                    ? 'bg-white text-indigo-700 shadow-xs ring-1 ring-slate-200/80'
+                    : 'text-slate-600 hover:bg-white/60 hover:text-slate-900'
+                }`}
+              >
+                <Icon
+                  className={`h-4 w-4 shrink-0 transition-colors ${
+                    active ? 'text-indigo-600' : 'text-slate-400 group-hover:text-slate-600'
+                  }`}
+                />
+                <span>{tab.label}</span>
+                {active && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-indigo-600" />}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="border-t border-slate-200/80 p-3.5">
+          <div className="mb-2.5 flex items-center gap-3 rounded-xl bg-white p-2.5 shadow-2xs ring-1 ring-slate-200/80">
+            <UserAvatar
+              photoName={user.profile_photo}
+              initials={initials}
+              name={user.first_name}
+              className="h-9 w-9 rounded-lg"
+            />
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-xs font-bold text-slate-900">
+                {user.first_name} {user.last_name ?? ''}
+              </div>
+              <div className="mt-1">
+                <RoleBadges compact />
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={logout}
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-2xs ring-1 ring-slate-200/80 transition hover:bg-rose-50 hover:text-rose-700 hover:ring-rose-200"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            {t('logout')}
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Workspace */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Unified Top Header (Desktop + Mobile with visible role badges) */}
+        <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
+          <div className="flex items-center justify-between gap-2 px-4 py-3 sm:px-6 lg:px-8">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <UserAvatar
+                photoName={user.profile_photo}
+                initials={initials}
+                name={user.first_name}
+                className="h-9 w-9 rounded-xl lg:hidden"
+                fallbackClassName="bg-slate-950 text-white"
+              />
+              <div className="min-w-0">
+                <h1 className="truncate text-base font-bold tracking-tight text-slate-900 sm:text-lg">
+                  {currentTabObj.label}
+                </h1>
+                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 lg:hidden">
+                  <RoleBadges compact />
+                </div>
+                <p className="hidden text-xs text-slate-500 lg:block">
+                  {user.first_name} · {user.phone || user.username}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-2">
+              {isDevMode && (
+                <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-100 p-0.5 text-[10px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setDevApiTarget('local')}
+                    className={`rounded-lg px-2 py-1 transition ${
+                      getDevApiTarget() === 'local'
+                        ? 'bg-white text-slate-900 shadow-2xs'
+                        : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    Local
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDevApiTarget('live')}
+                    className={`rounded-lg px-2 py-1 transition ${
+                      getDevApiTarget() === 'live'
+                        ? 'bg-emerald-600 text-white shadow-2xs'
+                        : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    Live
+                  </button>
+                </div>
+              )}
+              <div className="hidden lg:flex">
+                <RoleBadges />
+              </div>
+              <button
+                type="button"
+                onClick={toggleLang}
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50"
+              >
+                <Globe className="h-3.5 w-3.5 text-indigo-600" />
+                {lang === 'bn' ? 'EN' : 'বাং'}
+              </button>
+              <div className="relative" ref={notifRef}>
+                <button
+                  type="button"
+                  onClick={() => setNotifOpen((p) => !p)}
+                  title={lang === 'bn' ? 'নোটিফিকেশন' : 'Notifications'}
+                  aria-label={lang === 'bn' ? 'নোটিফিকেশন' : 'Notifications'}
+                  className="relative inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-1.5 text-slate-600 shadow-2xs transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700"
+                >
+                  <Bell className="h-4 w-4" />
+                  {(notifQuery.data?.unread_count ?? 0) > 0 && (
+                    <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white ring-2 ring-white">
+                      {notifQuery.data?.unread_count}
+                    </span>
+                  )}
+                </button>
+                {notifOpen && (
+                  <div className="absolute right-0 top-full z-50 mt-2 w-80 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
+                    <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5">
+                      <span className="text-xs font-extrabold text-slate-800">
+                        {lang === 'bn' ? 'নোটিফিকেশন' : 'Notifications'}
+                      </span>
+                      {(notifQuery.data?.unread_count ?? 0) > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => void markNotifRead()}
+                          className="text-[11px] font-bold text-indigo-600 hover:underline"
+                        >
+                          {lang === 'bn' ? 'সব পঠিত করুন' : 'Mark all read'}
+                        </button>
+                      )}
+                    </div>
+                    <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
+                      {(notifQuery.data?.notifications ?? []).length === 0 ? (
+                        <div className="p-6 text-center text-xs text-slate-400">
+                          {lang === 'bn' ? 'কোনো নোটিফিকেশন নেই' : 'No notifications'}
+                        </div>
+                      ) : (
+                        (notifQuery.data?.notifications ?? []).map((n) => (
+                          <button
+                            key={n.id}
+                            type="button"
+                            onClick={() => {
+                              if (!n.is_read) void markNotifRead(n.id);
+                              setNotifOpen(false);
+                              if (n.link && PATH_TO_TAB[n.link]) {
+                                setActiveTab(PATH_TO_TAB[n.link]);
+                              }
+                            }}
+                            className={`w-full px-4 py-3 text-left transition hover:bg-slate-50 ${
+                              n.is_read === 0 ? 'bg-indigo-50/40' : ''
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <span className="text-xs font-bold text-slate-900">
+                                {lang === 'bn' ? n.title_bn : n.title_en}
+                              </span>
+                              {n.is_read === 0 && (
+                                <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-indigo-600" />
+                              )}
+                            </div>
+                            <p className="mt-0.5 text-[11px] text-slate-500">
+                              {lang === 'bn' ? n.message_bn : n.message_en}
+                            </p>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={logout}
+                className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 lg:hidden"
+                title={t('logout')}
+                aria-label={t('logout')}
+              >
+                <LogOut className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Mobile Segmented Switcher inside Orders (Invoices vs Dues & Payments) */}
+          {isOrdersGroup && showCustomer && (
+            <div className="px-4 pb-2.5 lg:hidden">
+              <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('purchases')}
+                  className={`rounded-lg py-1.5 text-xs font-semibold transition ${
+                    currentTab === 'purchases'
+                      ? 'bg-white text-indigo-700 shadow-2xs'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  {t('invoices')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('dues')}
+                  className={`rounded-lg py-1.5 text-xs font-semibold transition ${
+                    currentTab === 'dues'
+                      ? 'bg-white text-indigo-700 shadow-2xs'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  {t('dues')}
+                </button>
+              </div>
+            </div>
+          )}
+        </header>
+
+        <main className="w-full flex-1 p-3.5 pb-24 sm:p-6 sm:pb-24 lg:p-8 lg:pb-8">
+          {currentTab === 'overview' && <OverviewTab onSelectTab={setActiveTab} />}
+          {currentTab === 'order' && <OrderTab onOrderSuccess={() => setActiveTab('purchases')} />}
+          {currentTab === 'purchases' && <PurchasesTab onReorder={() => setActiveTab('order')} />}
+          {currentTab === 'dues' && <DuesTab />}
+          {currentTab === 'investor' && <InvestorTab />}
+          {currentTab === 'profile' && <ProfileTab />}
+        </main>
+
+        {/* Mobile Native APK Bottom Navigation Bar (5 clean tabs max) */}
+        <nav className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-around border-t border-slate-200/90 bg-white/95 px-1 py-1.5 backdrop-blur-md lg:hidden">
+          {mobileTabs.map((tab) => {
+            const Icon = tab.icon;
+            const active =
+              currentTab === tab.id || (tab.id === 'purchases' && currentTab === 'dues');
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[10px] font-semibold transition ${
+                  active ? 'text-indigo-600' : 'text-slate-500'
+                }`}
+              >
+                <div
+                  className={`flex h-7 w-11 items-center justify-center rounded-full transition ${
+                    active ? 'bg-indigo-50 text-indigo-600' : ''
+                  }`}
+                >
+                  <Icon className="h-4 w-4" />
+                </div>
+                <span className="truncate max-w-[64px]">{tab.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+    </div>
+  );
+}
+
+export function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <LangProvider>
+        <AuthProvider>
+          <PortalShell />
+        </AuthProvider>
+      </LangProvider>
+    </QueryClientProvider>
+  );
+}
+
+export default App;

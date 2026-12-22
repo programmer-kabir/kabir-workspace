@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/vite-env.d.ts","./src/components/useravatar.tsx","./src/lib/api.ts","./src/lib/auth.tsx","./src/lib/i18n.tsx","./src/pages/duestab.tsx","./src/pages/investortab.tsx","./src/pages/loginpage.tsx","./src/pages/ordertab.tsx","./src/pages/overviewtab.tsx","./src/pages/profiletab.tsx","./src/pages/purchasestab.tsx"],"version":"5.9.3"}

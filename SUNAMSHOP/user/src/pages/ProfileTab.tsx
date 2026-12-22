@@ -1,0 +1,401 @@
+import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
+import { Camera, KeyRound, Save, X } from 'lucide-react';
+import { UserAvatar } from '../components/UserAvatar';
+import { userApi } from '../lib/api';
+import { useAuth } from '../lib/auth';
+import { useLang } from '../lib/i18n';
+
+export function ProfileTab() {
+  const { user, roles, refresh } = useAuth();
+  const { lang } = useLang();
+  const bn = lang === 'bn';
+
+  const [firstName, setFirstName] = useState(user?.first_name ?? '');
+  const [lastName, setLastName] = useState(user?.last_name ?? '');
+  const [phone, setPhone] = useState(user?.phone ?? '');
+  const [email, setEmail] = useState(user?.email ?? '');
+  const [language, setLanguage] = useState<'bn' | 'en'>(user?.language ?? 'bn');
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+  const [profileMsg, setProfileMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [pwdMsg, setPwdMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [savingPwd, setSavingPwd] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (photoPreview) URL.revokeObjectURL(photoPreview);
+    };
+  }, [photoPreview]);
+
+  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] ?? null;
+    if (!file) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setProfileMsg({
+        type: 'err',
+        text: bn ? 'শুধু JPG, PNG বা WEBP ছবি আপলোড করুন।' : 'Only JPG, PNG, or WEBP images are allowed.',
+      });
+      return;
+    }
+    if (file.size > 3 * 1024 * 1024) {
+      setProfileMsg({
+        type: 'err',
+        text: bn ? 'ছবির সাইজ সর্বোচ্চ 3 MB হতে পারবে।' : 'Photo must be 3 MB or smaller.',
+      });
+      return;
+    }
+    setProfileMsg(null);
+    if (photoPreview) URL.revokeObjectURL(photoPreview);
+    setPhotoFile(file);
+    setPhotoPreview(URL.createObjectURL(file));
+  };
+
+  const clearSelectedPhoto = () => {
+    if (photoPreview) URL.revokeObjectURL(photoPreview);
+    setPhotoFile(null);
+    setPhotoPreview(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const handleProfileSave = async (e: FormEvent) => {
+    e.preventDefault();
+    setSavingProfile(true);
+    setProfileMsg(null);
+    try {
+      if (photoFile) {
+        const fd = new FormData();
+        fd.append('first_name', firstName);
+        fd.append('last_name', lastName);
+        fd.append('phone', phone);
+        fd.append('email', email);
+        fd.append('language', language);
+        fd.append('profile_photo', photoFile);
+        await userApi('/portal/profile.php', {
+          method: 'POST',
+          body: fd,
+        });
+      } else {
+        await userApi('/portal/profile.php', {
+          method: 'POST',
+          body: JSON.stringify({
+            first_name: firstName,
+            last_name: lastName,
+            phone,
+            email,
+            language,
+          }),
+        });
+      }
+      clearSelectedPhoto();
+      await refresh();
+      setProfileMsg({
+        type: 'ok',
+        text: bn ? 'প্রোফাইল ও ছবি সফলভাবে আপডেট হয়েছে।' : 'Profile updated successfully.',
+      });
+    } catch (err) {
+      setProfileMsg({
+        type: 'err',
+        text: err instanceof Error ? err.message : bn ? 'আপডেট করা যায়নি।' : 'Failed to update profile.',
+      });
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const handlePasswordChange = async (e: FormEvent) => {
+    e.preventDefault();
+    setSavingPwd(true);
+    setPwdMsg(null);
+    try {
+      await userApi('/portal/change-password.php', {
+        method: 'POST',
+        body: JSON.stringify({
+          current_password: currentPassword,
+          new_password: newPassword,
+        }),
+      });
+      setCurrentPassword('');
+      setNewPassword('');
+      setPwdMsg({
+        type: 'ok',
+        text: bn ? 'পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে।' : 'Password changed successfully.',
+      });
+    } catch (err) {
+      setPwdMsg({
+        type: 'err',
+        text: err instanceof Error ? err.message : bn ? 'পাসওয়ার্ড পরিবর্তন করা যায়নি।' : 'Failed to change password.',
+      });
+    } finally {
+      setSavingPwd(false);
+    }
+  };
+
+  const initials = (user?.first_name || 'U').slice(0, 2).toUpperCase();
+
+  return (
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <form
+        onSubmit={handleProfileSave}
+        className="space-y-4 rounded-3xl bg-white p-5 shadow-xs ring-1 ring-slate-200/80 sm:p-6"
+      >
+        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <h3 className="font-bold text-slate-900">
+            {bn ? 'প্রোফাইল তথ্য' : 'Profile Information'}
+          </h3>
+          <div className="flex flex-wrap gap-1.5">
+            {roles.map((r) => (
+              <span
+                key={r}
+                className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold capitalize text-indigo-700"
+              >
+                {r}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {/* Profile Photo Uploader */}
+        <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-slate-100 bg-slate-50/80 p-3.5">
+          <div className="relative">
+            {photoPreview ? (
+              <img
+                src={photoPreview}
+                alt={firstName || 'Preview'}
+                className="h-20 w-20 rounded-2xl bg-white object-cover object-top ring-2 ring-indigo-500/30"
+              />
+            ) : (
+              <UserAvatar
+                photoName={user?.profile_photo}
+                initials={initials}
+                name={user?.first_name || 'User'}
+                className="h-20 w-20 rounded-2xl text-xl"
+                fallbackClassName="bg-indigo-100 text-indigo-700 ring-1 ring-indigo-200"
+              />
+            )}
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              title={bn ? 'ছবি নির্বাচন করুন' : 'Choose photo'}
+              className="absolute -bottom-1.5 -right-1.5 flex h-7 w-7 items-center justify-center rounded-full bg-indigo-600 text-white shadow-sm ring-2 ring-white transition hover:bg-indigo-700"
+            >
+              <Camera className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <div className="text-xs font-bold text-slate-800">
+              {bn ? 'প্রোফাইল ছবি' : 'Profile Photo'}
+            </div>
+            <div className="text-[11px] text-slate-500">
+              {bn
+                ? 'JPG, PNG বা WEBP (সর্বোচ্চ 3 MB)। ছবি বেছে নিয়ে নিচে সেভ করুন।'
+                : 'JPG, PNG or WEBP (max 3 MB). Select a photo and click Save.'}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={handleFileChange}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-50"
+              >
+                <Camera className="h-3.5 w-3.5" />
+                {photoFile
+                  ? bn
+                    ? 'অন্য ছবি নিন'
+                    : 'Choose Another'
+                  : user?.profile_photo
+                    ? bn
+                      ? 'ছবি বদলান'
+                      : 'Change Photo'
+                    : bn
+                      ? 'ছবি আপলোড করুন'
+                      : 'Upload Photo'}
+              </button>
+              {photoFile && (
+                <button
+                  type="button"
+                  onClick={clearSelectedPhoto}
+                  className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  {bn ? 'বাতিল' : 'Clear'}
+                </button>
+              )}
+            </div>
+            {photoFile && (
+              <div className="truncate text-[10px] font-medium text-emerald-700">
+                {bn ? 'নতুন ছবি নির্বাচিত: ' : 'Selected: '}
+                {photoFile.name}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">
+              {bn ? 'নামের প্রথম অংশ *' : 'First Name *'}
+            </label>
+            <input
+              type="text"
+              required
+              value={firstName}
+              onChange={(e) => setFirstName(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">
+              {bn ? 'নামের শেষ অংশ' : 'Last Name'}
+            </label>
+            <input
+              type="text"
+              value={lastName}
+              onChange={(e) => setLastName(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">
+              {bn ? 'মোবাইল নম্বর' : 'Phone'}
+            </label>
+            <input
+              type="text"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">
+              {bn ? 'ইমেইল' : 'Email'}
+            </label>
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-slate-600">
+            {bn ? 'ভাষা' : 'Language'}
+          </label>
+          <select
+            value={language}
+            onChange={(e) => setLanguage(e.target.value === 'en' ? 'en' : 'bn')}
+            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15"
+          >
+            <option value="bn">বাংলা (Bangla)</option>
+            <option value="en">English</option>
+          </select>
+        </div>
+
+        {profileMsg && (
+          <div
+            className={`rounded-xl px-3.5 py-2.5 text-xs font-semibold ${
+              profileMsg.type === 'ok'
+                ? 'border border-emerald-200 bg-emerald-50 text-emerald-700'
+                : 'border border-rose-200 bg-rose-50 text-rose-700'
+            }`}
+          >
+            {profileMsg.text}
+          </div>
+        )}
+
+        <button
+          type="submit"
+          disabled={savingProfile}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-indigo-700 disabled:opacity-60"
+        >
+          <Save className="h-4 w-4" />
+          {savingProfile
+            ? bn
+              ? 'সেভ হচ্ছে...'
+              : 'Saving...'
+            : bn
+              ? 'প্রোফাইল সেভ করুন'
+              : 'Save Profile'}
+        </button>
+      </form>
+
+      <form
+        onSubmit={handlePasswordChange}
+        className="space-y-4 rounded-3xl bg-white p-5 shadow-xs ring-1 ring-slate-200/80 sm:p-6"
+      >
+        <div className="border-b border-slate-100 pb-3">
+          <h3 className="font-bold text-slate-900">
+            {bn ? 'পাসওয়ার্ড পরিবর্তন' : 'Change Password'}
+          </h3>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-slate-600">
+            {bn ? 'বর্তমান পাসওয়ার্ড *' : 'Current Password *'}
+          </label>
+          <input
+            type="password"
+            required
+            value={currentPassword}
+            onChange={(e) => setCurrentPassword(e.target.value)}
+            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15"
+          />
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-slate-600">
+            {bn ? 'নতুন পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর) *' : 'New Password (min 6 chars) *'}
+          </label>
+          <input
+            type="password"
+            required
+            minLength={6}
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15"
+          />
+        </div>
+
+        {pwdMsg && (
+          <div
+            className={`rounded-xl px-3.5 py-2.5 text-xs font-semibold ${
+              pwdMsg.type === 'ok'
+                ? 'border border-emerald-200 bg-emerald-50 text-emerald-700'
+                : 'border border-rose-200 bg-rose-50 text-rose-700'
+            }`}
+          >
+            {pwdMsg.text}
+          </div>
+        )}
+
+        <button
+          type="submit"
+          disabled={savingPwd}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-slate-900 disabled:opacity-60"
+        >
+          <KeyRound className="h-4 w-4" />
+          {savingPwd
+            ? bn
+              ? 'আপডেট হচ্ছে...'
+              : 'Updating...'
+            : bn
+              ? 'পাসওয়ার্ড আপডেট করুন'
+              : 'Update Password'}
+        </button>
+      </form>
+    </div>
+  );
+}
