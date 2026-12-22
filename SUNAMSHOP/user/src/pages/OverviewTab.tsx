@@ -119,6 +119,50 @@ export function OverviewTab({ onSelectTab }: { onSelectTab: (tab: string) => voi
 
   return (
     <div className="space-y-5">
+      {/* Quick Actions Bar */}
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+        <button
+          type="button"
+          onClick={() => onSelectTab('order')}
+          className="flex items-center justify-between rounded-2xl border border-indigo-200/80 bg-indigo-600 px-4 py-3 text-left text-white shadow-xs hover:bg-indigo-700 cursor-pointer transition"
+        >
+          <div>
+            <div className="text-xs font-bold">{lang === 'bn' ? 'নতুন অর্ডার করুন' : 'Place New Order'}</div>
+            <div className="text-[11px] text-indigo-100">{lang === 'bn' ? 'পণ্য দেখে অর্ডার দিন' : 'Browse catalog & order'}</div>
+          </div>
+          <ArrowRight className="h-4 w-4 shrink-0" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onSelectTab('dues')}
+          className="flex items-center justify-between rounded-2xl border border-slate-200/90 bg-white px-4 py-3 text-left shadow-2xs hover:border-slate-300 cursor-pointer transition"
+        >
+          <div>
+            <div className="text-xs font-bold text-slate-900">{lang === 'bn' ? 'বকেয়া ও পেমেন্ট' : 'Dues & Payments'}</div>
+            <div className="text-[11px] text-slate-500">
+              {dueAmount > 0
+                ? `${lang === 'bn' ? 'বাকি:' : 'Due:'} ${formatMoney(dueAmount)}`
+                : lang === 'bn'
+                  ? 'কোনো বকেয়া নেই'
+                  : 'All clear'}
+            </div>
+          </div>
+          <ArrowRight className="h-4 w-4 shrink-0 text-slate-400" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onSelectTab('purchases')}
+          className="flex items-center justify-between rounded-2xl border border-slate-200/90 bg-white px-4 py-3 text-left shadow-2xs hover:border-slate-300 cursor-pointer transition"
+        >
+          <div>
+            <div className="text-xs font-bold text-slate-900">{lang === 'bn' ? 'আমার অর্ডারসমূহ' : 'My Purchases'}</div>
+            <div className="text-[11px] text-slate-500">{lang === 'bn' ? 'ইনভয়েস ও রি-অর্ডার' : 'Invoices & re-order'}</div>
+          </div>
+          <ArrowRight className="h-4 w-4 shrink-0 text-slate-400" />
+        </button>
+      </div>
       {/* Executive Welcome Hero + Quick Action Bar */}
       <section className="relative overflow-hidden rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6">
         <div className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-indigo-500/8 blur-3xl" />
@@ -653,6 +697,23 @@ export function OverviewTab({ onSelectTab }: { onSelectTab: (tab: string) => voi
         ) : (
           <div className="py-8 text-center text-xs text-slate-400">{t('noInvoices')}</div>
         )}
+      </section>
+
+      {/* Shop Helpline & Hours */}
+      <section className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-0.5">
+          <div className="text-xs font-bold text-slate-900">
+            {lang === 'bn' ? 'সুনামশপ হেল্পলাইন ও যোগাযোগ' : 'SunamShop Helpline & Support'}
+          </div>
+          <p className="text-[11px] text-slate-500">
+            {lang === 'bn'
+              ? 'অর্ডার, ডেলিভারি বা পেমেন্ট সংক্রান্ত যেকোনো সহায়তার জন্য সকাল ৯টা – রাত ১০টা পর্যন্ত যোগাযোগ করুন।'
+              : 'For order, delivery, or payment support, reach us daily from 9:00 AM to 10:00 PM.'}
+          </p>
+        </div>
+        <div className="text-xs font-bold text-indigo-700 shrink-0">
+          {lang === 'bn' ? 'দোকান খোলা: প্রতিদিন সকাল ৯টা – রাত ১০টা' : 'Open Daily: 9:00 AM – 10:00 PM'}
+        </div>
       </section>
     </div>
   );

@@ -1,0 +1,44 @@
+<?php
+
+declare(strict_types=1);
+
+if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'DELETE') {
+    Response::error('Method not allowed.', 405);
+}
+
+$authUser   = AuthMiddleware::requireAuth('admin');
+PermissionMiddleware::requirePermission($authUser, 'product.delete');
+
+$pdo        = Database::connection();
+$businessId = (int) $authUser['business_id'];
+
+try {
+    $count = Database::transaction(function (PDO $db) use ($businessId): int {
+        // Delete payments for product-related transactions (sales, purchases, returns, adjustments)
+        $db->prepare(
+            "DELETE tp FROM transaction_payments tp
+             INNER JOIN transactions t ON t.id = tp.transaction_id
+             WHERE t.business_id = :biz
+               AND t.type IN ('sell', 'purchase', 'sell_return', 'purchase_return', 'stock_adjustment')"
+        )->execute([':biz' => $businessId]);
+
+        // Delete product-related transactions (cascades sell/purchase lines if FK exists)
+        $db->prepare(
+            "DELETE FROM transactions
+             WHERE business_id = :biz
+               AND type IN ('sell', 'purchase', 'sell_return', 'purchase_return', 'stock_adjustment')"
+        )->execute([':biz' => $businessId]);
+
+        // Delete all products for this business
+        $stmt = $db->prepare('DELETE FROM products WHERE business_id = :biz');
+        $stmt->execute([':biz' => $businessId]);
+        return $stmt->rowCount();
+    });
+
+    Response::json([
+        'message'       => "Deleted {$count} product(s) and related orders/payments successfully.",
+        'deleted_count' => $count,
+    ]);
+} catch (Throwable $e) {
+    Response::error('Failed to delete all products: ' . $e->getMessage(), 500);
+}

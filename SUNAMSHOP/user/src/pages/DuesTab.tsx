@@ -2,8 +2,10 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   CreditCard,
   Landmark,
   RotateCcw,
@@ -54,6 +56,7 @@ export function DuesTab() {
   const { t, lang } = useLang();
   const bn = lang === 'bn';
   const [payFilter, setPayFilter] = useState<'all' | 'shop' | 'share'>('all');
+  const [copied, setCopied] = useState(false);
 
   const { data, isLoading } = useQuery({
     queryKey: ['portal-dues'],
@@ -106,6 +109,33 @@ export function DuesTab() {
   return (
     <div className="space-y-4">
       {/* Executive Balance Hero + 4-Stat Ledger */}
+      {s && netDue > 0 && (
+        <div className="flex flex-col gap-3 rounded-2xl border border-amber-200/80 bg-amber-50/70 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-0.5">
+            <div className="text-xs font-bold text-amber-900">
+              {bn ? 'বকেয়া পরিশোধের সহজ মাধ্যম (bKash / Nagad)' : 'Quick Due Payment (bKash / Nagad)'}
+            </div>
+            <p className="text-[11px] text-amber-800/80">
+              {bn
+                ? 'বিকাশ বা নগদে টাকা পাঠিয়ে দোকানে বা অর্ডার নোটে ট্রানজেকশন আইডি জানিয়ে দিন।'
+                : 'Send your due amount via bKash/Nagad and share the Transaction ID with the shop.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              void navigator.clipboard?.writeText('01700000000');
+              setCopied(true);
+              setTimeout(() => setCopied(false), 2000);
+            }}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs font-bold text-amber-900 shadow-2xs hover:bg-amber-100/50 cursor-pointer transition"
+          >
+            {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+            <span>{copied ? (bn ? 'কপি হয়েছে!' : 'Copied!') : '01700-000000'}</span>
+          </button>
+        </div>
+      )}
+
       {s && (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
           {/* Primary Net Due Status Card */}

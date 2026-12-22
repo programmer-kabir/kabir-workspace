@@ -305,7 +305,22 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
   };
   const [categoryId, setCategoryId] = useState('');
   const [subCategoryId, setSubCategoryId] = useState('');
-  const [cart, setCart] = useState<CartItem[]>([]);
+  const [cart, setCart] = useState<CartItem[]>(() => {
+    try {
+      const raw = localStorage.getItem('sunamshop_user_cart');
+      return raw ? (JSON.parse(raw) as CartItem[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('sunamshop_user_cart', JSON.stringify(cart));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [cart]);
   const [address, setAddress] = useState('');
   const [note, setNote] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PayMethod>('cash');
@@ -961,6 +976,8 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
                           <img
                             src={p.image.startsWith('http') ? p.image : `${API_ORIGIN}${p.image.startsWith('/') ? '' : '/'}${p.image}`}
                             alt={p.name}
+                            loading="lazy"
+                            decoding="async"
                             className="h-full w-full object-contain transition-transform duration-200 group-hover:scale-105"
                           />
                         ) : (

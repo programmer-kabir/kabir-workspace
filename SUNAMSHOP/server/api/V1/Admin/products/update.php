@@ -42,6 +42,10 @@ if ($taxId) {
 }
 $taxType = ($input['tax_type'] ?? $existing['tax_type']) === 'inclusive' ? 'inclusive' : 'exclusive';
 
+if ($imagePath !== null && $imagePath !== '') {
+    $imagePath = ImageService::processProductImage($imagePath, $id, (string) ($input['name_en'] ?? $name));
+}
+
 Database::transaction(function (PDO $db) use ($id, $input, $existing, $name, $unitId, $sku, $taxId, $taxType, $taxRate, $imagePath): void {
     $db->prepare(
         'UPDATE products SET

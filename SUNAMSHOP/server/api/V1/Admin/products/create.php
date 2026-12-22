@@ -112,6 +112,16 @@ $productId = Database::transaction(function (PDO $db) use (
 
     $pid = (int) $db->lastInsertId();
 
+    if ($imagePath !== null && $imagePath !== '') {
+        $optimized = ImageService::processProductImage($imagePath, $pid, (string) ($input['name_en'] ?? $name));
+        if ($optimized !== $imagePath) {
+            $db->prepare('UPDATE products SET image = :img WHERE id = :id')->execute([
+                ':img' => $optimized,
+                ':id'  => $pid,
+            ]);
+        }
+    }
+
     $insVar = $db->prepare(
         'INSERT INTO variations (
             product_id, name, sub_sku, default_purchase_price, dpp_inc_tax,

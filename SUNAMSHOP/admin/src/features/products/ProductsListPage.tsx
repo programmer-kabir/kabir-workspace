@@ -133,6 +133,29 @@ export function ProductsListPage() {
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['admin-products'] }),
   });
 
+  const [deleteAllConfirmOpen, setDeleteAllConfirmOpen] = useState(false);
+
+  const deleteAllMut = useMutation({
+    mutationFn: () =>
+      apiRequest<{ message: string; deleted_count: number }>('/products/delete-all', {
+        method: 'DELETE',
+      }),
+    onSuccess: (res) => {
+      setDeleteAllConfirmOpen(false);
+      setSelectedIds([]);
+      setMsg(
+        isBn
+          ? `সব প্রোডাক্ট (${res.deleted_count}টি) ডিলিট হয়েছে।`
+          : `Deleted all ${res.deleted_count} product(s).`
+      );
+      void queryClient.invalidateQueries({ queryKey: ['admin-products'] });
+    },
+    onError: (err: Error) => {
+      setDeleteAllConfirmOpen(false);
+      setMsg(err.message || (isBn ? 'ডিলিট করা যায়নি।' : 'Failed to delete all products.'));
+    },
+  });
+
   const runBulk = async (action: string) => {
     if (selectedIds.length === 0) return;
     if (
@@ -553,6 +576,75 @@ export function ProductsListPage() {
               <span>{isBn ? 'স্টক রিপোর্ট' : 'Stock Report'}</span>
             </button>
           </div>
+
+          <Can permission="product.delete">
+            <button
+              type="button"
+              disabled={deleteAllMut.isPending || products.length === 0}
+              onClick={() => setDeleteAllConfirmOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-rose-500/10 text-rose-600 border border-rose-500/20 hover:bg-rose-500/20 disabled:opacity-40 cursor-pointer transition-colors"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>
+                {deleteAllMut.isPending
+                  ? isBn
+                    ? 'ডিলিট হচ্ছে...'
+                    : 'Deleting...'
+                  : isBn
+                  ? 'সব প্রোডাক্ট ডিলিট'
+                  : 'Delete All Products'}
+              </span>
+            </button>
+          </Can>
+
+          {deleteAllConfirmOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+              <div className="w-full max-w-md rounded-2xl border border-slate-500/20 bg-white dark:bg-slate-900 p-5 shadow-2xl space-y-4">
+                <div className="flex items-start gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-500/10 text-rose-600">
+                    <Trash2 className="h-5 w-5" />
+                  </div>
+                  <div className="space-y-1">
+                    <h3 className="text-base font-bold">
+                      {isBn ? 'সব প্রোডাক্ট ডিলিট করবেন?' : 'Delete All Products?'}
+                    </h3>
+                    <p className="text-xs opacity-75 leading-relaxed">
+                      {isBn
+                        ? 'আপনি কি নিশ্চিতভাবে সব প্রোডাক্ট এবং এগুলোর সাথে যুক্ত অর্ডার ও পেমেন্ট ডিলিট করতে চান? এটি আর ফিরিয়ে আনা যাবে না!'
+                        : 'Are you sure you want to delete ALL products along with their related orders and payments? This action cannot be undone.'}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={deleteAllMut.isPending}
+                    onClick={() => setDeleteAllConfirmOpen(false)}
+                    className="px-3.5 py-2 rounded-xl text-xs font-semibold border border-slate-500/20 hover:bg-slate-500/10 cursor-pointer transition-colors"
+                  >
+                    {isBn ? 'বাতিল' : 'Cancel'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deleteAllMut.isPending}
+                    onClick={() => deleteAllMut.mutate()}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-rose-600 text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>
+                      {deleteAllMut.isPending
+                        ? isBn
+                          ? 'ডিলিট হচ্ছে...'
+                          : 'Deleting...'
+                        : isBn
+                        ? 'হ্যাঁ, সব ডিলিট করুন'
+                        : 'Yes, Delete All'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
 
           {tab === 'stock_report' && (
             <div className="flex flex-wrap items-center gap-2 text-xs">

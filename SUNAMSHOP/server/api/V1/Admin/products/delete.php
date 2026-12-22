@@ -20,4 +20,6 @@ if ($stmt->rowCount() === 0) {
     Response::error('Product not found.', 404);
 }
 
+ImageService::deleteProductFolder($id);
+
 Response::json(['message' => 'Product deleted successfully.']);
