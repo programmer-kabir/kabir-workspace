@@ -60,6 +60,7 @@ $grossProfit = ($closingStock + $totSell + $totPurRet - $totSellDisc)
              - ($openingStock + $totPurchase + $totSellRet - $totPurDisc);
 $netProfit   = $grossProfit + $totShip + $totRec - $totAdj - $totExp;
 
+$cNameExpr = UserModel::nameExpr('cu');
 // Profit tabs helper
 $lineJoin = "FROM transaction_sell_lines tsl
              INNER JOIN transactions t ON t.id = tsl.transaction_id
@@ -69,6 +70,7 @@ $lineJoin = "FROM transaction_sell_lines tsl
              LEFT JOIN brands br ON br.id = p.brand_id
              LEFT JOIN business_locations bl ON bl.id = t.location_id
              LEFT JOIN contacts c ON c.id = t.contact_id
+             LEFT JOIN users cu ON cu.id = c.user_id
              WHERE t.business_id = :biz AND t.type = 'sell' AND t.status = 'final' {$locSql} {$dateSql}";
 
 $qtyExpr    = "COALESCE(SUM(tsl.quantity - tsl.quantity_returned), 0) AS qty_sold";
@@ -88,15 +90,15 @@ $byCategory = $runTab("COALESCE(cat.name, 'Uncategorized') AS label, {$metricsSq
 $byBrand    = $runTab("COALESCE(br.name, 'No Brand') AS label, {$metricsSql}", 'br.name', 'gross_profit DESC');
 $byLocation = $runTab("bl.name AS label, {$metricsSql}", 'bl.id, bl.name', 'gross_profit DESC');
 $byDate     = $runTab("DATE(t.transaction_date) AS label, {$metricsSql}", 'DATE(t.transaction_date)', 'label DESC');
-$byCustomer = $runTab("c.id AS customer_id, COALESCE(c.name, 'Walk-In Customer') AS label, {$metricsSql}", 'c.id, c.name', 'gross_profit DESC');
+$byCustomer = $runTab("c.id AS customer_id, COALESCE(NULLIF({$cNameExpr}, ''), 'Walk-In Customer') AS label, {$metricsSql}", "c.id, {$cNameExpr}", 'gross_profit DESC');
 $byDay      = $runTab("DAYNAME(t.transaction_date) AS label, DAYOFWEEK(t.transaction_date) AS dow, {$metricsSql}", 'DAYOFWEEK(t.transaction_date), DAYNAME(t.transaction_date)', 'dow ASC');
 
 $invStmt = $pdo->prepare(
     "SELECT t.id, t.invoice_no, t.transaction_date, t.final_total,
-            c.id AS customer_id, COALESCE(c.name, 'Walk-In Customer') AS customer_name,
+            c.id AS customer_id, COALESCE(NULLIF({$cNameExpr}, ''), 'Walk-In Customer') AS customer_name,
             {$metricsSql}
      {$lineJoin}
-     GROUP BY t.id, t.invoice_no, t.transaction_date, t.final_total, c.id, c.name
+     GROUP BY t.id, t.invoice_no, t.transaction_date, t.final_total, c.id, {$cNameExpr}
      ORDER BY t.transaction_date DESC
      LIMIT 200"
 );

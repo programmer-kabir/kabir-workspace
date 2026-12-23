@@ -27,11 +27,13 @@ if ($locationId > 0) {
 }
 $where .= ReportService::appendDateFilter('tp.paid_on', $range['start'], $range['end'], $params, 'dt');
 
+$cNameExpr = UserModel::nameExpr('cu');
 $sql = "SELECT tp.id, tp.payment_ref_no, tp.paid_on, tp.amount, tp.method, tp.note,
-               tp.contact_id AS supplier_id, c.name AS supplier_name, t.ref_no AS purchase_ref_no, t.id AS transaction_id
+               tp.contact_id AS supplier_id, {$cNameExpr} AS supplier_name, t.ref_no AS purchase_ref_no, t.id AS transaction_id
         FROM transaction_payments tp
         INNER JOIN transactions t ON t.id = tp.transaction_id
         LEFT JOIN contacts c ON c.id = tp.contact_id
+        LEFT JOIN users cu ON cu.id = c.user_id
         WHERE tp.business_id = :biz AND t.type IN ('purchase', 'purchase_return') {$where}
         ORDER BY tp.paid_on DESC, tp.id DESC
         LIMIT 300";

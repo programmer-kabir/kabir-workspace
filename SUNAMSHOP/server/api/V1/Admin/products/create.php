@@ -112,9 +112,16 @@ $productId = Database::transaction(function (PDO $db) use (
 
     $pid = (int) $db->lastInsertId();
 
+    if (($imagePath === null || $imagePath === '') && !empty($input['image_url'])) {
+        $downloaded = ImageService::downloadFromUrl((string) $input['image_url'], $businessId);
+        if ($downloaded !== null) {
+            $imagePath = $downloaded;
+        }
+    }
+
     if ($imagePath !== null && $imagePath !== '') {
         $optimized = ImageService::processProductImage($imagePath, $pid, (string) ($input['name_en'] ?? $name));
-        if ($optimized !== $imagePath) {
+        if ($optimized !== '' ) {
             $db->prepare('UPDATE products SET image = :img WHERE id = :id')->execute([
                 ':img' => $optimized,
                 ':id'  => $pid,

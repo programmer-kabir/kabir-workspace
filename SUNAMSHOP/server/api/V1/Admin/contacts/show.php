@@ -11,12 +11,17 @@ $pdo        = Database::connection();
 $businessId = (int) $authUser['business_id'];
 $id         = (int) ($_GET['id'] ?? 0);
 
+$nameExpr  = UserModel::nameExpr('u');
+$photoExpr = UserModel::publicPhotoExpr('u');
 $stmt = $pdo->prepare(
-    'SELECT c.*, cg.name AS customer_group_name
+    "SELECT c.*, u.prefix, u.first_name, u.middle_name, u.last_name,
+            {$nameExpr} AS name, u.email, u.phone AS mobile, {$photoExpr} AS image, u.is_active,
+            cg.name AS customer_group_name
      FROM contacts c
+     INNER JOIN users u ON u.id = c.user_id
      LEFT JOIN customer_groups cg ON cg.id = c.customer_group_id
      WHERE c.id = :id AND c.business_id = :biz
-     LIMIT 1'
+     LIMIT 1"
 );
 $stmt->execute([':id' => $id, ':biz' => $businessId]);
 $contact = $stmt->fetch();

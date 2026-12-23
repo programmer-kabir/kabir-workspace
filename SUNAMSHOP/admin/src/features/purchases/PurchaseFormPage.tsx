@@ -12,9 +12,11 @@ import {
   Plus,
   ShoppingBag,
   Trash2,
+  Upload,
   UserPlus,
+  X,
 } from 'lucide-react';
-import { apiRequest } from '../../lib/api';
+import { API_ORIGIN, apiRequest } from '../../lib/api';
 import { formatBDT } from '../../lib/formatters';
 import { ProductSearchBox, type SearchProductItem } from '../../components/ui/ProductSearchBox';
 import { Modal } from '../../components/ui/Modal';
@@ -26,6 +28,7 @@ interface PurchaseLine {
   name: string;
   sku: string;
   quantity: number;
+  current_stock?: number;
   purchase_price: number;
   discount_percent: number;
   sell_price: number;
@@ -57,7 +60,13 @@ export function PurchaseFormPage() {
       apiRequest<{
         meta: {
           locations: { id: number; location_id: string; name: string }[];
-          suppliers: { id: number; name: string; supplier_business_name: string | null; advance_balance: string }[];
+          suppliers: {
+            id: number;
+            name: string;
+            supplier_business_name: string | null;
+            advance_balance: string;
+            return_credit?: string | number;
+          }[];
         };
       }>('/purchases/list'),
   });
@@ -88,6 +97,33 @@ export function PurchaseFormPage() {
   const [newProdName, setNewProdName] = useState('');
   const [newProdPp, setNewProdPp] = useState('0');
   const [newProdSp, setNewProdSp] = useState('0');
+  const [bulkCatId, setBulkCatId] = useState('all');
+  const [onlyZeroStock, setOnlyZeroStock] = useState(false);
+  const [docFiles, setDocFiles] = useState<File[]>([]);
+  const [existingDocs, setExistingDocs] = useState<string[]>([]);
+  const [useReturnCredit, setUseReturnCredit] = useState(false);
+
+  const { data: catalogRes } = useQuery({
+    queryKey: ['admin-products-for-purchase'],
+    queryFn: () =>
+      apiRequest<{
+        products: Array<{
+          id: number;
+          name: string;
+          name_en?: string;
+          sku: string;
+          category_id: number | null;
+          primary_variation_id: number;
+          default_purchase_price: string | number;
+          default_sell_price?: string | number;
+          sell_price_inc_tax?: string | number;
+          current_stock?: string | number;
+        }>;
+        meta: {
+          categories: Array<{ id: number; name: string; parent_id: number }>;
+        };
+      }>('/products/list'),
+  });
 
   const { data: editRes } = useQuery({
     queryKey: ['admin-purchase-detail', id],
@@ -108,6 +144,19 @@ export function PurchaseFormPage() {
     setRefNo(String(p.ref_no ?? ''));
     setTxDate(String(p.transaction_date ?? '').slice(0, 10) || new Date().toISOString().slice(0, 10));
     setNote(String(p.additional_notes ?? ''));
+    const rawDoc = p.document;
+    if (typeof rawDoc === 'string' && rawDoc.trim() !== '') {
+      try {
+        const parsed = JSON.parse(rawDoc);
+        setExistingDocs(Array.isArray(parsed) ? parsed.map(String) : [rawDoc]);
+      } catch {
+        setExistingDocs([rawDoc]);
+      }
+    } else if (Array.isArray(rawDoc)) {
+      setExistingDocs(rawDoc.map(String));
+    } else {
+      setExistingDocs([]);
+    }
     const dtype = p.discount_type === 'percentage' ? 'percentage' : 'fixed';
     setDiscType(dtype);
     const sub = Number(p.total_before_tax || 0);
@@ -167,37 +216,53 @@ export function PurchaseFormPage() {
   }, 0);
   const discAmt = discType === 'percentage' ? (subTotal * Number(discValue || 0)) / 100 : Number(discValue || 0);
   const totalBill = Math.max(0, subTotal - discAmt + Number(addCharges || 0));
-  const dueAmount = Math.max(0, totalBill - Number(paidAmount || 0));
+  const selectedSup = (metaRes?.meta?.suppliers ?? []).find((s) => String(s.id) === supplierId);
+  const activeReturnCredit = Number(selectedSup?.return_credit ?? 0);
+  const appliedCredit = !isEdit && useReturnCredit ? Math.min(activeReturnCredit, totalBill) : 0;
+  const dueAmount = Math.max(0, totalBill - appliedCredit - Number(paidAmount || 0));
   const totalQty = lines.reduce((sum, l) => sum + Number(l.quantity || 0), 0);
 
   const submitPurchase = async (mode: 'paid' | 'due') => {
     setError(null);
     setSaving(true);
     try {
-      await apiRequest(isEdit ? `/purchases/update?id=${id}` : '/purchases/create', {
-        method: isEdit ? 'PUT' : 'POST',
-        body: JSON.stringify({
-          location_id: Number(locationId),
-          contact_id: Number(supplierId),
-          status,
-          ref_no: refNo,
-          transaction_date: txDate,
-          items: lines,
-          additional_notes: note,
-          discount_type: discType,
-          discount_amount: Number(discValue || 0),
-          additional_expense_amount: Number(addCharges || 0),
-          ...(isEdit
-            ? {}
-            : {
-                paid_amount: mode === 'due' ? 0 : Number(paidAmount || totalBill),
-                paid_on: paidOn,
-                payment_method: payMethod,
-                payment_note: payNote,
-                save_mode: mode,
-              }),
-        }),
-      });
+      const payloadObj = {
+        location_id: Number(locationId),
+        contact_id: Number(supplierId),
+        status,
+        ref_no: refNo,
+        transaction_date: txDate,
+        items: lines,
+        additional_notes: note,
+        discount_type: discType,
+        discount_amount: Number(discValue || 0),
+        additional_expense_amount: Number(addCharges || 0),
+        ...(isEdit
+          ? { existing_documents: existingDocs }
+          : {
+              paid_amount: mode === 'due' ? 0 : Number(paidAmount || 0),
+              use_credit_amount: appliedCredit,
+              paid_on: paidOn,
+              payment_method: payMethod,
+              payment_note: payNote,
+              save_mode: mode,
+            }),
+      };
+
+      if (docFiles.length > 0) {
+        const fd = new FormData();
+        fd.append('payload', JSON.stringify(payloadObj));
+        docFiles.forEach((f) => fd.append('documents[]', f));
+        await apiRequest(isEdit ? `/purchases/update?id=${id}` : '/purchases/create', {
+          method: 'POST',
+          body: fd,
+        });
+      } else {
+        await apiRequest(isEdit ? `/purchases/update?id=${id}` : '/purchases/create', {
+          method: isEdit ? 'PUT' : 'POST',
+          body: JSON.stringify(payloadObj),
+        });
+      }
       await qc.invalidateQueries({ queryKey: ['admin-purchases'] });
       await qc.invalidateQueries({ queryKey: ['admin-purchases-list'] });
       navigate('/purchases');
@@ -392,6 +457,183 @@ export function PurchaseFormPage() {
             <PackagePlus className="w-4 h-4" />
             <span>{isBn ? 'নতুন পণ্য' : 'New Product'}</span>
           </button>
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <select
+              value={bulkCatId}
+              onChange={(e) => setBulkCatId(e.target.value)}
+              className="px-2.5 py-2 rounded-xl border border-slate-500/20 bg-slate-500/5 text-xs font-semibold"
+            >
+              <option value="all">{isBn ? 'সব ক্যাটাগরি (সব পণ্য)' : 'All Categories'}</option>
+              {(catalogRes?.meta?.categories ?? [])
+                .filter((c) => c.parent_id === 0)
+                .map((c) => (
+                  <option key={c.id} value={String(c.id)}>
+                    {c.name}
+                  </option>
+                ))}
+            </select>
+            <label className="inline-flex items-center gap-1 px-2 py-2 rounded-xl border border-slate-500/20 bg-slate-500/5 text-[11px] font-semibold cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={onlyZeroStock}
+                onChange={(e) => setOnlyZeroStock(e.target.checked)}
+                className="rounded"
+              />
+              <span>{isBn ? 'শুধু ০ স্টক' : '0 Stock Only'}</span>
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                const prods = catalogRes?.products ?? [];
+                const filtered = prods.filter((p) => {
+                  const catMatch =
+                    bulkCatId === 'all' || String(p.category_id ?? '') === bulkCatId;
+                  const stockMatch = !onlyZeroStock || Number(p.current_stock || 0) <= 0;
+                  return catMatch && stockMatch;
+                });
+                if (filtered.length === 0) return;
+                setLines((prev) => {
+                  const existingVids = new Set(prev.map((l) => l.variation_id));
+                  const additions: PurchaseLine[] = [];
+                  filtered.forEach((p) => {
+                    const vid = Number(p.primary_variation_id || 0);
+                    if (!vid || existingVids.has(vid)) return;
+                    existingVids.add(vid);
+                    additions.push({
+                      product_id: p.id,
+                      variation_id: vid,
+                      name: p.name,
+                      sku: p.sku || '',
+                      quantity: 1,
+                      current_stock: Math.round(Number(p.current_stock || 0)),
+                      purchase_price: Number(p.default_purchase_price || 0),
+                      discount_percent: 0,
+                      sell_price: Number(p.sell_price_inc_tax ?? p.default_sell_price ?? 0),
+                    });
+                  });
+                  return [...prev, ...additions];
+                });
+              }}
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 text-xs font-bold cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{isBn ? 'লোড' : 'Load'}</span>
+            </button>
+            {lines.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setLines((prev) =>
+                      prev.map((l) => ({
+                        ...l,
+                        quantity:
+                          l.current_stock && l.current_stock > 0 ? l.current_stock : l.quantity,
+                      }))
+                    )
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 text-xs font-bold cursor-pointer"
+                  title={
+                    isBn
+                      ? 'প্রতিটি পণ্যের বর্তমান স্টকের সমান পরিমাণ বসান'
+                      : 'Set Quantity equal to current stock'
+                  }
+                >
+                  <span>{isBn ? 'স্টক = পরিমাণ' : 'Qty = Stock'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLines([])}
+                  className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 hover:bg-rose-100 text-xs font-bold cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>{isBn ? 'খালি করুন' : 'Clear'}</span>
+                </button>
+              </>
+            )}
+          </div>
+          <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 text-xs font-bold shrink-0 cursor-pointer">
+            <Upload className="w-3.5 h-3.5" />
+            <span>{isBn ? 'CSV লোড' : 'Load CSV'}</span>
+            <input
+              type="file"
+              accept=".csv,text/csv"
+              className="hidden"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                const text = await file.text();
+                const parseLine = (line: string): string[] => {
+                  const cells: string[] = [];
+                  let cur = '';
+                  let inQ = false;
+                  for (let i = 0; i < line.length; i++) {
+                    const ch = line[i];
+                    if (ch === '"') {
+                      if (inQ && line[i + 1] === '"') {
+                        cur += '"';
+                        i++;
+                      } else {
+                        inQ = !inQ;
+                      }
+                    } else if (ch === ',' && !inQ) {
+                      cells.push(cur.trim());
+                      cur = '';
+                    } else {
+                      cur += ch;
+                    }
+                  }
+                  cells.push(cur.trim());
+                  return cells;
+                };
+                const rows = text
+                  .replace(/^\uFEFF/, '')
+                  .split(/\r?\n/)
+                  .map(parseLine)
+                  .filter((r) => r.some(Boolean));
+                if (rows.length < 2) return;
+                const hdr = rows[0].map((h) => h.toLowerCase());
+                const col = (k: string) => hdr.indexOf(k);
+                const prods = catalogRes?.products ?? [];
+                setLines((prev) => {
+                  const existingVids = new Set(prev.map((l) => l.variation_id));
+                  const additions: PurchaseLine[] = [];
+                  for (let i = 1; i < rows.length; i++) {
+                    const r = rows[i];
+                    const skuVal = col('sku') >= 0 ? r[col('sku')] ?? '' : '';
+                    const nameVal = col('name') >= 0 ? r[col('name')] ?? '' : '';
+                    const nameEnVal = col('name_en') >= 0 ? r[col('name_en')] ?? '' : '';
+                    const match = prods.find(
+                      (p) =>
+                        (skuVal && p.sku?.toLowerCase() === skuVal.toLowerCase()) ||
+                        (nameVal && p.name?.toLowerCase() === nameVal.toLowerCase()) ||
+                        (nameEnVal && p.name_en?.toLowerCase() === nameEnVal.toLowerCase())
+                    );
+                    if (!match || !match.primary_variation_id || existingVids.has(match.primary_variation_id)) continue;
+                    existingVids.add(match.primary_variation_id);
+                    const qtyRaw =
+                      (col('quantity') >= 0 ? r[col('quantity')] : '') ||
+                      (col('opening_stock') >= 0 ? r[col('opening_stock')] : '');
+                    const ppRaw = col('purchase_price') >= 0 ? r[col('purchase_price')] : '';
+                    const spRaw = col('sell_price') >= 0 ? r[col('sell_price')] : '';
+                    additions.push({
+                      product_id: match.id,
+                      variation_id: match.primary_variation_id,
+                      name: match.name,
+                      sku: match.sku || '',
+                      quantity: Math.max(1, Number(qtyRaw) || 1),
+                      current_stock: Math.round(Number(match.current_stock || 0)),
+                      purchase_price: ppRaw ? Number(ppRaw) : Number(match.default_purchase_price || 0),
+                      discount_percent: 0,
+                      sell_price: spRaw ? Number(spRaw) : Number(match.sell_price_inc_tax ?? match.default_sell_price ?? 0),
+                    });
+                  }
+                  return [...prev, ...additions];
+                });
+                e.target.value = '';
+              }}
+            />
+          </label>
         </div>
 
         <div className="overflow-x-auto text-xs rounded-xl border border-slate-500/15 ss-thin-scroll">
@@ -429,7 +671,23 @@ export function PurchaseFormPage() {
                       <td className="py-2.5 px-3 opacity-60 ss-num">{idx + 1}</td>
                       <td className="py-2.5 px-3.5">
                         <div className="font-semibold">{l.name}</div>
-                        <div className="text-[11px] opacity-55 ss-num">{l.sku}</div>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] opacity-85 ss-num mt-0.5">
+                          <span className="opacity-65">{l.sku}</span>
+                          {l.current_stock !== undefined && (
+                            <>
+                              <span className="rounded bg-slate-200/80 px-1.5 py-0.2 font-semibold text-slate-700">
+                                {isBn ? `আগের স্টক: ${l.current_stock}` : `In Stock: ${l.current_stock}`}
+                              </span>
+                              {status === 'received' && (
+                                <span className="rounded bg-emerald-100 px-1.5 py-0.2 font-bold text-emerald-800">
+                                  {isBn
+                                    ? `মোট হবে: ${l.current_stock + Number(l.quantity || 0)}`
+                                    : `After: ${l.current_stock + Number(l.quantity || 0)}`}
+                                </span>
+                              )}
+                            </>
+                          )}
+                        </div>
                       </td>
                       <td className="py-2.5 px-3.5">
                         <input
@@ -576,6 +834,91 @@ export function PurchaseFormPage() {
                 className="w-full px-3 py-2 border border-slate-500/20 bg-slate-500/5 rounded-xl ss-num"
               />
             </div>
+
+            <div className="sm:col-span-2 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                <label className="font-semibold opacity-75">
+                  {isBn
+                    ? 'সাপ্লায়ার মেমো / ডকুমেন্ট (একাধিক ছবি বা PDF)'
+                    : 'Attach Supplier Memos / Documents (Images or PDF)'}
+                </label>
+                <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 text-[11px] font-bold cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{isBn ? 'মেমো যোগ করুন' : 'Add Memos'}</span>
+                  <input
+                    type="file"
+                    accept="image/*,.pdf"
+                    multiple
+                    className="hidden"
+                    onChange={(e) => {
+                      const files = Array.from(e.target.files ?? []);
+                      if (files.length > 0) {
+                        setDocFiles((prev) => [...prev, ...files]);
+                      }
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              </div>
+              {(existingDocs.length > 0 || docFiles.length > 0) && (
+                <div className="flex flex-wrap gap-2 mt-1.5">
+                  {existingDocs.map((path, idx) => {
+                    const isPdf = path.toLowerCase().endsWith('.pdf');
+                    const url = path.startsWith('http')
+                      ? path
+                      : `${API_ORIGIN}/${path.replace(/^\/+/, '')}`;
+                    return (
+                      <div
+                        key={`ex-${idx}`}
+                        className="relative group flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-2 py-1 text-[11px]"
+                      >
+                        {isPdf ? (
+                          <a href={url} target="_blank" rel="noreferrer" className="font-semibold text-indigo-600 underline">
+                            PDF #{idx + 1}
+                          </a>
+                        ) : (
+                          <a href={url} target="_blank" rel="noreferrer">
+                            <img src={url} alt={`Memo ${idx + 1}`} className="h-10 w-10 rounded object-cover" />
+                          </a>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setExistingDocs((prev) => prev.filter((_, i) => i !== idx))}
+                          className="rounded-full bg-rose-600 text-white p-0.5 hover:bg-rose-700 cursor-pointer"
+                          title="Remove"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                  {docFiles.map((file, idx) => {
+                    const isPdf = file.name.toLowerCase().endsWith('.pdf');
+                    const preview = isPdf ? '' : URL.createObjectURL(file);
+                    return (
+                      <div
+                        key={`new-${idx}`}
+                        className="relative flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50/50 px-2 py-1 text-[11px]"
+                      >
+                        {isPdf ? (
+                          <span className="font-semibold text-indigo-700 truncate max-w-[110px]">{file.name}</span>
+                        ) : (
+                          <img src={preview} alt={file.name} className="h-10 w-10 rounded object-cover" />
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setDocFiles((prev) => prev.filter((_, i) => i !== idx))}
+                          className="rounded-full bg-rose-600 text-white p-0.5 hover:bg-rose-700 cursor-pointer"
+                          title="Remove"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="lg:col-span-3 rounded-xl bg-slate-500/6 border border-slate-500/15 p-3.5 space-y-1.5 ss-num">
@@ -592,6 +935,10 @@ export function PurchaseFormPage() {
             <div className="flex justify-between opacity-75">
               <span>{isBn ? 'ডিসকাউন্ট:' : 'Discount:'}</span>
               <span className="font-semibold text-amber-600">- {formatBDT(discAmt)}</span>
+            </div>
+            <div className="flex justify-between opacity-75">
+              <span>{isBn ? 'অতিরিক্ত খরচ:' : 'Additional Charges:'}</span>
+              <span className="font-semibold text-emerald-600">+ {formatBDT(Number(addCharges || 0))}</span>
             </div>
             <div className="flex justify-between text-sm font-bold pt-1.5 border-t border-slate-500/15">
               <span>{isBn ? 'সর্বমোট বিল:' : 'Grand Total:'}</span>
@@ -621,11 +968,27 @@ export function PurchaseFormPage() {
               </div>
             </div>
 
-            <div className="px-3 py-1.5 rounded-xl bg-slate-500/8 border border-slate-500/15 font-semibold ss-num">
-              {isBn ? 'অ্যাডভান্স ব্যালেন্স:' : 'Advance Balance:'}{' '}
-              <span className="text-emerald-600">
-                {formatBDT(Number(activeSup?.advance_balance ?? 0))}
-              </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {activeReturnCredit > 0 && (
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 font-bold text-indigo-800 cursor-pointer ss-num">
+                  <input
+                    type="checkbox"
+                    checked={useReturnCredit}
+                    onChange={(e) => setUseReturnCredit(e.target.checked)}
+                    className="rounded"
+                  />
+                  <span>
+                    {isBn ? 'রিটার্ন ক্রেডিট ব্যবহার:' : 'Use Return Credit:'}{' '}
+                    {formatBDT(activeReturnCredit)}
+                  </span>
+                </label>
+              )}
+              <div className="px-3 py-1.5 rounded-xl bg-slate-500/8 border border-slate-500/15 font-semibold ss-num">
+                {isBn ? 'অ্যাডভান্স ব্যালেন্স:' : 'Advance Balance:'}{' '}
+                <span className="text-emerald-600">
+                  {formatBDT(Number(activeSup?.advance_balance ?? 0))}
+                </span>
+              </div>
             </div>
           </div>
 

@@ -12,6 +12,12 @@ PermissionMiddleware::requirePermission($authUser, 'purchase.create');
 $pdo        = Database::connection();
 $businessId = (int) $authUser['business_id'];
 $input      = Response::requestJson();
+if (!empty($_POST['payload']) && is_string($_POST['payload'])) {
+    $decoded = json_decode($_POST['payload'], true);
+    if (is_array($decoded)) {
+        $input = $decoded;
+    }
+}
 
 $locationId = (int) ($input['location_id'] ?? 0);
 $contactId  = (int) ($input['contact_id'] ?? 0);
@@ -71,22 +77,24 @@ $discountTotal = $discType === 'percentage' ? ($subTotal * $discInput / 100) : $
 $finalTotal    = max(0, $subTotal - $discountTotal + $addCharges);
 
 $paidAmount = max(0.0, (float) ($input['paid_amount'] ?? 0));
-if (($input['save_mode'] ?? '') === 'paid' && $paidAmount <= 0) {
+$useCredit  = max(0.0, (float) ($input['use_credit_amount'] ?? 0));
+if (($input['save_mode'] ?? '') === 'paid' && $paidAmount <= 0 && $useCredit <= 0) {
     $paidAmount = $finalTotal;
 } elseif (($input['save_mode'] ?? '') === 'due') {
     $paidAmount = 0.0;
 }
 
+$totalSettled = $paidAmount + $useCredit;
 $paymentStatus = 'due';
-if ($paidAmount >= $finalTotal && $finalTotal > 0) {
+if ($totalSettled >= $finalTotal - 0.01 && $finalTotal > 0) {
     $paymentStatus = 'paid';
-} elseif ($paidAmount > 0) {
+} elseif ($totalSettled > 0) {
     $paymentStatus = 'partial';
 }
 
 $result = Database::transaction(function (PDO $db) use (
     $businessId, $locationId, $contactId, $authUser, $status, $paymentStatus,
-    $refNo, $txDate, $subTotal, $discType, $discountTotal, $addCharges,
+    $refNo, $txDate, $subTotal, $discType, $discountTotal, $addCharges, $useCredit,
     $finalTotal, $paidAmount, $input, $parsedItems
 ): array {
     $finalRef = $refNo !== '' ? $refNo : StockService::nextReference($db, $businessId, 'purchase', 'PO');
@@ -160,6 +168,61 @@ $result = Database::transaction(function (PDO $db) use (
         }
     }
 
+    if ($useCredit > 0) {
+        $retLeft = $useCredit;
+        $retStmt = $db->prepare(
+            'SELECT t.id, t.final_total, COALESCE((SELECT SUM(tp.amount) FROM transaction_payments tp WHERE tp.transaction_id = t.id), 0) AS paid_amt
+             FROM transactions t
+             WHERE t.business_id = :biz AND t.contact_id = :cid AND t.type = "purchase_return"
+             ORDER BY t.id ASC FOR UPDATE'
+        );
+        $retStmt->execute([':biz' => $businessId, ':cid' => $contactId]);
+        $appliedCredit = 0.0;
+        foreach ($retStmt->fetchAll() as $rRow) {
+            if ($retLeft <= 0.009) break;
+            $rem = max(0.0, (float) $rRow['final_total'] - (float) $rRow['paid_amt']);
+            if ($rem <= 0.009) continue;
+            $take = min($retLeft, $rem);
+            $rPayRef = StockService::nextReference($db, $businessId, 'purchase_payment', 'PR-ADJ');
+            $db->prepare(
+                'INSERT INTO transaction_payments (business_id, transaction_id, contact_id, amount, method, payment_ref_no, paid_on, note, created_by)
+                 VALUES (:biz, :tx, :cid, :amt, "return_credit", :ref, :paid_on, :note, :uid)'
+            )->execute([
+                ':biz' => $businessId,
+                ':tx' => (int) $rRow['id'],
+                ':cid' => $contactId,
+                ':amt' => $take,
+                ':ref' => $rPayRef,
+                ':paid_on' => $txDate,
+                ':note' => "Adjusted against {$finalRef}",
+                ':uid' => $authUser['id'],
+            ]);
+            $newRStatus = ((float) $rRow['paid_amt'] + $take) >= ((float) $rRow['final_total'] - 0.01) ? 'paid' : 'partial';
+            $db->prepare('UPDATE transactions SET payment_status = :ps WHERE id = :id')->execute([
+                ':ps' => $newRStatus,
+                ':id' => (int) $rRow['id'],
+            ]);
+            $appliedCredit += $take;
+            $retLeft -= $take;
+        }
+        if ($appliedCredit > 0) {
+            $cPayRef = StockService::nextReference($db, $businessId, 'purchase_payment', 'PP-CR');
+            $db->prepare(
+                'INSERT INTO transaction_payments (business_id, transaction_id, contact_id, amount, method, payment_ref_no, paid_on, note, created_by)
+                 VALUES (:biz, :tx, :cid, :amt, "return_credit", :ref, :paid_on, :note, :uid)'
+            )->execute([
+                ':biz' => $businessId,
+                ':tx' => $txId,
+                ':cid' => $contactId,
+                ':amt' => $appliedCredit,
+                ':ref' => $cPayRef,
+                ':paid_on' => $txDate,
+                ':note' => 'Adjusted from Purchase Return Credit',
+                ':uid' => $authUser['id'],
+            ]);
+        }
+    }
+
     if ($paidAmount > 0) {
         $payMethod = trim((string) ($input['payment_method'] ?? 'cash'));
         if (strtolower($payMethod) === 'advance') {
@@ -200,5 +263,16 @@ $result = Database::transaction(function (PDO $db) use (
 
     return ['id' => $txId, 'ref_no' => $finalRef, 'final_total' => $finalTotal, 'payment_status' => $paymentStatus];
 });
+
+if (!empty($_FILES['documents'])) {
+    $docs = ImageService::processPurchaseDocuments($_FILES['documents'], (int) $result['id']);
+    if (!empty($docs)) {
+        $pdo->prepare('UPDATE transactions SET document = :doc WHERE id = :id')->execute([
+            ':doc' => json_encode($docs, JSON_UNESCAPED_SLASHES),
+            ':id'  => (int) $result['id'],
+        ]);
+        $result['documents'] = $docs;
+    }
+}
 
 Response::json($result, 201);

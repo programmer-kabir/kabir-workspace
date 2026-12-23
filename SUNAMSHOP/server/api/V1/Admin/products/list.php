@@ -76,7 +76,7 @@ if ($search !== '') {
     $params[':s2'] = $like;
 }
 
-$sql .= ' ORDER BY p.id DESC';
+$sql .= ' ORDER BY p.id ASC';
 $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
 

@@ -61,11 +61,14 @@ if ($endTime !== '') {
 }
 $where .= ReportService::appendDateFilter('t.transaction_date', $range['start'], $range['end'], $params, 'dt');
 
+$cNameExpr   = UserModel::nameExpr('cu');
+$supNameExpr = UserModel::nameExpr('supu');
 $baseFrom = "FROM transaction_sell_lines tsl
              INNER JOIN transactions t ON t.id = tsl.transaction_id
              INNER JOIN products p ON p.id = tsl.product_id
              INNER JOIN variations v ON v.id = tsl.variation_id
              LEFT JOIN contacts c ON c.id = t.contact_id
+             LEFT JOIN users cu ON cu.id = c.user_id
              LEFT JOIN categories cat ON cat.id = p.category_id
              LEFT JOIN brands br ON br.id = p.brand_id
              LEFT JOIN business_locations bl ON bl.id = t.location_id
@@ -74,7 +77,7 @@ $baseFrom = "FROM transaction_sell_lines tsl
 // 1. Detailed
 $detStmt = $pdo->prepare(
     "SELECT tsl.id, p.name AS product_name, p.sku, v.sub_sku,
-            c.id AS customer_id, c.name AS customer_name, c.contact_id AS customer_code,
+            c.id AS customer_id, {$cNameExpr} AS customer_name, c.contact_id AS customer_code,
             t.invoice_no, t.transaction_date,
             tsl.quantity, tsl.unit_price_before_discount, tsl.line_discount_amount,
             tsl.item_tax, tsl.unit_price_inc_tax,
@@ -89,14 +92,15 @@ $detailed = $detStmt->fetchAll();
 // 2. Detailed With Purchase
 $dwpStmt = $pdo->prepare(
     "SELECT tsl.id, p.name AS product_name, p.sku,
-            c.id AS customer_id, c.name AS customer_name, t.invoice_no, t.transaction_date,
-            tp.ref_no AS purchase_ref_no, sup.id AS supplier_id, sup.name AS supplier_name,
+            c.id AS customer_id, {$cNameExpr} AS customer_name, t.invoice_no, t.transaction_date,
+            tp.ref_no AS purchase_ref_no, sup.id AS supplier_id, {$supNameExpr} AS supplier_name,
             tsl.quantity, (tsl.quantity * tsl.unit_price_inc_tax) AS total_amount
      FROM transaction_sell_lines tsl
      INNER JOIN transactions t ON t.id = tsl.transaction_id
      INNER JOIN products p ON p.id = tsl.product_id
      INNER JOIN variations v ON v.id = tsl.variation_id
      LEFT JOIN contacts c ON c.id = t.contact_id
+     LEFT JOIN users cu ON cu.id = c.user_id
      LEFT JOIN categories cat ON cat.id = p.category_id
      LEFT JOIN brands br ON br.id = p.brand_id
      LEFT JOIN business_locations bl ON bl.id = t.location_id
@@ -108,6 +112,7 @@ $dwpStmt = $pdo->prepare(
      )
      LEFT JOIN transactions tp ON tp.id = pl.transaction_id
      LEFT JOIN contacts sup ON sup.id = tp.contact_id
+     LEFT JOIN users supu ON supu.id = sup.user_id
      WHERE t.business_id = :biz AND t.type = 'sell' AND t.status = 'final' {$where}
      ORDER BY t.transaction_date DESC
      LIMIT 300"

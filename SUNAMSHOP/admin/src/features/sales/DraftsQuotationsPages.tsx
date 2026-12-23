@@ -26,6 +26,8 @@ import {
   useDataTableState,
 } from '../../components/ui/DataTableToolbar';
 import { SelectField } from '../../components/ui/SelectField';
+import { Modal } from '../../components/ui/Modal';
+import { LuxuryToast, useLuxuryToast } from '../../components/ui/LuxuryToast';
 import {
   ReceiptPrintModal,
   type PrintableSaleDetail,
@@ -59,6 +61,8 @@ function DraftOrQuotationBoard({ mode }: { mode: 'draft' | 'quotation' }) {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [printDocs, setPrintDocs] = useState<PrintableSaleDetail[] | null>(null);
   const [printingId, setPrintingId] = useState<number | null>(null);
+  const [deleteId, setDeleteId] = useState<number | null>(null);
+  const { toast, clear, success: showToastSuccess, error: showToastError } = useLuxuryToast();
 
   const { pageSize, setPageSize, page, setPage, hiddenCols, toggleColumn, isColVisible, paginateRows } =
     useDataTableState(25);
@@ -115,6 +119,9 @@ function DraftOrQuotationBoard({ mode }: { mode: 'draft' | 'quotation' }) {
       await qc.invalidateQueries({ queryKey: ['admin-sales-list'] });
       await qc.invalidateQueries({ queryKey: ['admin-dashboard-metrics'] });
       await qc.invalidateQueries({ queryKey: ['admin-dashboard-quotations'] });
+      showToastSuccess(isBn ? 'বিক্রয়ে রূপান্তর সম্পন্ন হয়েছে!' : 'Converted to final sale!');
+    } catch (err) {
+      showToastError(err instanceof Error ? err.message : 'রূপান্তর করা যায়নি।');
     } finally {
       setBusyId(null);
     }
@@ -128,28 +135,28 @@ function DraftOrQuotationBoard({ mode }: { mode: 'draft' | 'quotation' }) {
         body: JSON.stringify({ ids: [id] }),
       });
       setPrintDocs(res.invoices);
+    } catch (err) {
+      showToastError(err instanceof Error ? err.message : 'প্রিন্ট ডেটা লোড করা যায়নি।');
     } finally {
       setPrintingId(null);
     }
   };
 
-  const handleDelete = async (id: number) => {
-    if (
-      !window.confirm(
-        isBn
-          ? isDraft
-            ? 'এই ড্রাফট অর্ডারটি ডিলিট করতে চান?'
-            : 'এই কোটেশনটি ডিলিট করতে চান?'
-          : isDraft
-            ? 'Delete this draft order?'
-            : 'Delete this quotation?'
-      )
-    ) {
-      return;
+  const confirmDelete = async () => {
+    if (!deleteId) return;
+    setBusyId(deleteId);
+    try {
+      await apiRequest(`/sales/delete?id=${deleteId}`, { method: 'DELETE' });
+      setDeleteId(null);
+      await qc.invalidateQueries({ queryKey: ['admin-sales-dq'] });
+      await qc.invalidateQueries({ queryKey: ['admin-dashboard-quotations'] });
+      showToastSuccess(isBn ? 'সফলভাবে ডিলিট হয়েছে!' : 'Deleted successfully!');
+    } catch (err) {
+      setDeleteId(null);
+      showToastError(err instanceof Error ? err.message : 'ডিলিট করা যায়নি।');
+    } finally {
+      setBusyId(null);
     }
-    await apiRequest(`/sales/delete?id=${id}`, { method: 'DELETE' });
-    await qc.invalidateQueries({ queryKey: ['admin-sales-dq'] });
-    await qc.invalidateQueries({ queryKey: ['admin-dashboard-quotations'] });
   };
 
   const paginatedRows = paginateRows(rows);
@@ -534,7 +541,7 @@ function DraftOrQuotationBoard({ mode }: { mode: 'draft' | 'quotation' }) {
 
                             <button
                               type="button"
-                              onClick={() => void handleDelete(r.id)}
+                              onClick={() => setDeleteId(r.id)}
                               className="p-1.5 rounded-lg bg-rose-500/10 text-rose-600 hover:bg-rose-500/20 transition-colors cursor-pointer"
                               title={isBn ? 'ডিলিট' : 'Delete'}
                             >
@@ -673,6 +680,44 @@ function DraftOrQuotationBoard({ mode }: { mode: 'draft' | 'quotation' }) {
         initialMode="classic"
         onClose={() => setPrintDocs(null)}
       />
+
+      <Modal
+        open={deleteId !== null}
+        onClose={() => setDeleteId(null)}
+        title={isBn ? 'ডিলিট নিশ্চিত করুন' : 'Confirm Delete'}
+        maxWidth="max-w-md"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-slate-600">
+            {isBn
+              ? isDraft
+                ? 'এই ড্রাফট অর্ডারটি ডিলিট করতে চান?'
+                : 'এই কোটেশনটি ডিলিট করতে চান?'
+              : isDraft
+                ? 'Delete this draft order?'
+                : 'Delete this quotation?'}
+          </p>
+          <div className="flex justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={() => setDeleteId(null)}
+              className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+            >
+              {isBn ? 'বাতিল' : 'Cancel'}
+            </button>
+            <button
+              type="button"
+              disabled={busyId !== null}
+              onClick={() => void confirmDelete()}
+              className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
+            >
+              {isBn ? 'হ্যাঁ, ডিলিট করুন' : 'Yes, Delete'}
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      <LuxuryToast toast={toast} onClose={clear} />
     </div>
   );
 }

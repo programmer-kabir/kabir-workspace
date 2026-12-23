@@ -24,7 +24,8 @@ if ($locationId > 0) {
 }
 $txWhere .= ReportService::appendDateFilter('t.transaction_date', $range['start'], $range['end'], $params, 'dt');
 
-$sql = "SELECT c.id, c.contact_id, c.name, c.supplier_business_name, c.type, c.mobile, c.opening_balance,
+$cNameExpr = UserModel::nameExpr('cu');
+$sql = "SELECT c.id, c.contact_id, {$cNameExpr} AS name, c.supplier_business_name, c.type, cu.phone AS mobile, c.opening_balance,
                COALESCE(SUM(CASE WHEN t.type='purchase' AND t.status='received' THEN t.final_total ELSE 0 END), 0) AS total_purchase,
                COALESCE(SUM(CASE WHEN t.type='purchase_return' THEN t.final_total ELSE 0 END), 0) AS total_purchase_return,
                COALESCE(SUM(CASE WHEN t.type='sell' AND t.status='final' THEN t.final_total ELSE 0 END), 0) AS total_sell,
@@ -32,6 +33,7 @@ $sql = "SELECT c.id, c.contact_id, c.name, c.supplier_business_name, c.type, c.m
                COALESCE(SUM(CASE WHEN t.type='sell' AND t.status='final' THEN COALESCE((SELECT SUM(tp.amount) FROM transaction_payments tp WHERE tp.transaction_id = t.id), 0) ELSE 0 END), 0) AS sell_paid,
                COALESCE(SUM(CASE WHEN t.type='purchase' AND t.status='received' THEN COALESCE((SELECT SUM(tp2.amount) FROM transaction_payments tp2 WHERE tp2.transaction_id = t.id), 0) ELSE 0 END), 0) AS purchase_paid
         FROM contacts c
+        INNER JOIN users cu ON cu.id = c.user_id
         LEFT JOIN transactions t ON t.contact_id = c.id AND {$txWhere}
         WHERE c.business_id = :biz";
 
@@ -43,8 +45,8 @@ if ($groupId > 0) {
     $sql .= ' AND c.customer_group_id = :cgid';
     $params[':cgid'] = $groupId;
 }
-$sql .= ' GROUP BY c.id, c.contact_id, c.name, c.supplier_business_name, c.type, c.mobile, c.opening_balance
-          ORDER BY c.id ASC LIMIT 300';
+$sql .= " GROUP BY c.id, c.contact_id, {$cNameExpr}, c.supplier_business_name, c.type, cu.phone, c.opening_balance
+          ORDER BY c.id ASC LIMIT 300";
 
 $stmt = $pdo->prepare($sql);
 $stmt->execute($params);

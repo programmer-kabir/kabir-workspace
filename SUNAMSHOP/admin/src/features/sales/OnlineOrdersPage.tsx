@@ -112,6 +112,8 @@ export function OnlineOrdersPage() {
   // Print receipt modal
   const [printDocs, setPrintDocs] = useState<PrintableSaleDetail[]>([]);
   const [printOpen, setPrintOpen] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<OnlineOrderRow | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ['admin-online-orders', statusFilter, search],
@@ -137,12 +139,18 @@ export function OnlineOrdersPage() {
       }),
     onSuccess: (res) => {
       setMsg({ type: 'ok', text: res.message });
+      setModalError(null);
       setApproveOrder(null);
       setCollectOrder(null);
-      qc.invalidateQueries({ queryKey: ['admin-online-orders'] });
+      setRejectTarget(null);
+      void qc.invalidateQueries({ queryKey: ['admin-online-orders'] });
+      void qc.invalidateQueries({ queryKey: ['admin-sales-list'] });
+      void qc.invalidateQueries({ queryKey: ['admin-shipments'] });
     },
     onError: (err) => {
-      setMsg({ type: 'err', text: err instanceof Error ? err.message : 'Action failed.' });
+      const errText = err instanceof Error ? err.message : 'Action failed.';
+      setMsg({ type: 'err', text: errText });
+      setModalError(errText);
     },
   });
 
@@ -158,6 +166,7 @@ export function OnlineOrdersPage() {
     setPayMethod(pref && CHECKOUT_METHODS.some(([k]) => k === pref) ? pref : 'cash');
     setPayRef(order.preferred_payment_ref ?? '');
     setPayNote('');
+    setModalError(null);
     setMsg(null);
   };
 
@@ -168,6 +177,7 @@ export function OnlineOrdersPage() {
     setCollectMethod(pref && CHECKOUT_METHODS.some(([k]) => k === pref) ? pref : 'cash');
     setCollectRef(order.preferred_payment_ref ?? '');
     setCollectNote('');
+    setModalError(null);
     setMsg(null);
   };
 
@@ -395,7 +405,10 @@ export function OnlineOrdersPage() {
                       <button
                         type="button"
                         disabled={actionMutation.isPending}
-                        onClick={() => actionMutation.mutate({ id: order.id, action: 'reject' })}
+                        onClick={() => {
+                          setModalError(null);
+                          setRejectTarget(order);
+                        }}
                         className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
                       >
                         <X className="h-3.5 w-3.5" />
@@ -484,6 +497,11 @@ export function OnlineOrdersPage() {
       >
         {approveOrder && (
           <div className="space-y-4 text-xs">
+            {modalError && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+                {modalError}
+              </div>
+            )}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block font-semibold text-slate-700">Order Discount</label>
@@ -711,6 +729,11 @@ export function OnlineOrdersPage() {
       >
         {collectOrder && (
           <div className="space-y-3 text-xs">
+            {modalError && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+                {modalError}
+              </div>
+            )}
             <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 flex justify-between font-semibold text-amber-900">
               <span>Current Due</span>
               <span>{fmt(collectOrder.due_amount)}</span>
@@ -784,6 +807,39 @@ export function OnlineOrdersPage() {
                 className="rounded-xl bg-amber-500 px-4 py-2 font-semibold text-white hover:bg-amber-600 disabled:opacity-50"
               >
                 {actionMutation.isPending ? 'Saving...' : 'Save Payment'}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Reject Confirmation Modal */}
+      <Modal
+        open={rejectTarget !== null}
+        onClose={() => setRejectTarget(null)}
+        title="Confirm Reject Order"
+        maxWidth="max-w-md"
+      >
+        {rejectTarget && (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-600">
+              Are you sure you want to reject order #{rejectTarget.invoice_no}?
+            </p>
+            <div className="flex justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setRejectTarget(null)}
+                className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={actionMutation.isPending}
+                onClick={() => actionMutation.mutate({ id: rejectTarget.id, action: 'reject' })}
+                className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
+              >
+                Yes, Reject
               </button>
             </div>
           </div>

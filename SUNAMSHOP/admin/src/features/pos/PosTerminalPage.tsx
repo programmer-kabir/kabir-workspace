@@ -21,6 +21,7 @@ import { PAYMENT_METHODS, parseWeighingBarcode } from '../../lib/sales-constants
 import type { SearchProductItem } from '../../components/ui/ProductSearchBox';
 import { Modal } from '../../components/ui/Modal';
 import { SelectField } from '../../components/ui/SelectField';
+import { LuxuryToast, useLuxuryToast } from '../../components/ui/LuxuryToast';
 import { ReceiptPrintModal, type PrintableSaleDetail } from '../../components/print/ReceiptPrintModal';
 import { CloseRegisterModal, type OpenRegisterInfo } from './CashRegisterPage';
 
@@ -90,6 +91,7 @@ export function PosTerminalPage() {
   const [printDocs, setPrintDocs] = useState<PrintableSaleDetail[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const { toast, clear, success: showToastSuccess } = useLuxuryToast();
 
   // Cash Register Gate
   const { data: regRes, isLoading: regLoading } = useQuery({
@@ -245,14 +247,18 @@ export function PosTerminalPage() {
       return;
     }
 
-    const res = await apiRequest<{ items: SearchProductItem[] }>(
-      `/products/search?sellable_only=1&limit=5&location_id=${locationId}&price_group_id=${priceGroupId}&q=${encodeURIComponent(lookupSku)}`
-    );
-    if (res.items.length > 0) {
-      addToCart(res.items[0], qty);
-      setBarcodeQuery('');
-    } else {
-      setError(`SKU / Barcode "${lookupSku}" খুঁজে পাওয়া যায়নি।`);
+    try {
+      const res = await apiRequest<{ items: SearchProductItem[] }>(
+        `/products/search?sellable_only=1&limit=5&location_id=${locationId}&price_group_id=${priceGroupId}&q=${encodeURIComponent(lookupSku)}`
+      );
+      if (res.items.length > 0) {
+        addToCart(res.items[0], qty);
+        setBarcodeQuery('');
+      } else {
+        setError(`SKU / Barcode "${lookupSku}" খুঁজে পাওয়া যায়নি।`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Barcode search failed.');
     }
   };
 
@@ -344,6 +350,7 @@ export function PosTerminalPage() {
     saveMode?: 'paid' | 'due';
     isSuspended?: boolean;
     printAfter?: boolean;
+    overridePayments?: { amount: string; method: string; note: string }[];
   }) => {
     if (cart.length === 0) {
       setError('কার্টে কমপক্ষে একটি পণ্য যোগ করুন।');
@@ -352,9 +359,10 @@ export function PosTerminalPage() {
     setSaving(true);
     setError(null);
     try {
+      const activePayments = opts.overridePayments ?? payments;
       const paymentPayload =
         opts.status === 'final' && opts.saveMode !== 'due' && !opts.isSuspended
-          ? payments
+          ? activePayments
               .filter((p) => Number(p.amount) > 0)
               .map((p) => ({ amount: Number(p.amount), method: p.method, note: p.note }))
           : [];
@@ -372,9 +380,9 @@ export function PosTerminalPage() {
           status: opts.status,
           is_suspended: opts.isSuspended ? 1 : 0,
           discount_type: discType,
-          discount_amount: Number(discValue || 0),
+          discount_amount: Math.max(0, Number(discValue || 0)),
           tax_id: taxId ? Number(taxId) : null,
-          shipping_charges: Number(shippingCharges || 0),
+          shipping_charges: Math.max(0, Number(shippingCharges || 0)),
           additional_notes: saleNote,
           save_mode: opts.saveMode ?? 'paid',
           items: cart.map((l) => ({
@@ -393,15 +401,32 @@ export function PosTerminalPage() {
 
       setPayModal(false);
       setCart([]);
+      setDiscType('fixed');
       setDiscValue('0');
+      setTaxId('');
       setShippingCharges('0');
       setSaleNote('');
+      setPayments([{ amount: '0', method: 'cash', note: '' }]);
       await qc.invalidateQueries({ queryKey: ['admin-register-status'] });
       await qc.invalidateQueries({ queryKey: ['admin-pos-products'] });
 
+      showToastSuccess(
+        opts.isSuspended
+          ? 'বিল সাসপেন্ড করা হয়েছে!'
+          : opts.status === 'quotation'
+            ? 'কোটেশন সেভ হয়েছে!'
+            : opts.status === 'draft'
+              ? 'ড্রাফট সেভ হয়েছে!'
+              : `ইনভয়েস ${res.invoice_no} সফলভাবে সেভ হয়েছে!`
+      );
+
       if (opts.printAfter) {
-        const receipt = await apiRequest<PrintableSaleDetail>(`/pos/receipt?id=${res.id}`);
-        setPrintDocs([receipt]);
+        try {
+          const receipt = await apiRequest<PrintableSaleDetail>(`/pos/receipt?id=${res.id}`);
+          setPrintDocs([receipt]);
+        } catch {
+          setError(`ইনভয়েস ${res.invoice_no} সেভ হয়েছে, কিন্তু রিসিট লোড করা যায়নি।`);
+        }
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'POS সেল সেভ করতে ব্যর্থ হয়েছে');
@@ -413,21 +438,26 @@ export function PosTerminalPage() {
   const handleQuickCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newCustName.trim()) return;
-    const created = await apiRequest<{ id: number }>('/contacts/create', {
-      method: 'POST',
-      body: JSON.stringify({
-        type: 'customer',
-        first_name: newCustName.trim(),
-        mobile: newCustMobile.trim(),
-        email: newCustEmail.trim(),
-      }),
-    });
-    await qc.invalidateQueries({ queryKey: ['admin-pos-customers'] });
-    setContactId(created.id);
-    setNewCustName('');
-    setNewCustMobile('');
-    setNewCustEmail('');
-    setCustModal(false);
+    try {
+      const created = await apiRequest<{ id: number }>('/contacts/create', {
+        method: 'POST',
+        body: JSON.stringify({
+          type: 'customer',
+          first_name: newCustName.trim(),
+          mobile: newCustMobile.trim(),
+          email: newCustEmail.trim(),
+        }),
+      });
+      await qc.invalidateQueries({ queryKey: ['admin-pos-customers'] });
+      setContactId(created.id);
+      setNewCustName('');
+      setNewCustMobile('');
+      setNewCustEmail('');
+      setCustModal(false);
+      showToastSuccess('নতুন কাস্টমার যোগ হয়েছে!');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'কাস্টমার যোগ করা যায়নি।');
+    }
   };
 
   const totalQty = useMemo(() => cart.reduce((s, l) => s + l.quantity, 0), [cart]);
@@ -829,8 +859,14 @@ export function PosTerminalPage() {
                 type="button"
                 disabled={saving || cart.length === 0}
                 onClick={() => {
-                  setPayments([{ amount: grandTotal.toFixed(2), method: 'cash', note: '' }]);
-                  void submitSale({ status: 'final', saveMode: 'paid', printAfter: true });
+                  const cashRows = [{ amount: grandTotal.toFixed(2), method: 'cash', note: '' }];
+                  setPayments(cashRows);
+                  void submitSale({
+                    status: 'final',
+                    saveMode: 'paid',
+                    printAfter: true,
+                    overridePayments: cashRows,
+                  });
                 }}
                 className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-semibold shadow-xs transition-colors cursor-pointer"
               >
@@ -1210,6 +1246,7 @@ export function PosTerminalPage() {
           autoPrint={Boolean(printDocs[0]?.receipt_settings?.auto_print)}
         />
       )}
+      <LuxuryToast toast={toast} onClose={clear} />
     </div>
   );
 }

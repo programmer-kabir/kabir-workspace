@@ -71,8 +71,11 @@ Database::transaction(function (PDO $db) use ($rows, $businessId, $authUser, $de
          WHERE p.business_id = :biz AND (v.sub_sku = :s1 OR p.sku = :s2)
          LIMIT 1'
     );
+    $nameExpr = UserModel::nameExpr('u');
     $custLookup = $db->prepare(
-        'SELECT id FROM contacts WHERE business_id = :biz AND (mobile = :m OR name = :n) LIMIT 1'
+        "SELECT c.id FROM contacts c
+         INNER JOIN users u ON u.id = c.user_id
+         WHERE c.business_id = :biz AND (u.phone = :m OR {$nameExpr} = :n) LIMIT 1"
     );
 
     foreach ($grouped as $invKey => $groupRows) {

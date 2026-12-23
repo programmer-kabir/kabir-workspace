@@ -16,6 +16,7 @@ if ($transactionId <= 0) {
 
 $pdo = Database::connection();
 
+$cNameExpr = UserModel::nameExpr('cu');
 // Enforce ownership via contacts.user_id = :uid
 $stmt = $pdo->prepare(
     "SELECT t.id, t.invoice_no, t.transaction_date, t.status AS order_status, t.sub_type,
@@ -23,10 +24,11 @@ $stmt = $pdo->prepare(
             t.discount_type, t.discount_amount, t.tax_amount, t.shipping_charges,
             t.investor_discount_percent, t.investor_discount_amount,
             t.final_total, t.payment_status, t.additional_notes,
-            c.name AS customer_name, c.mobile AS customer_mobile,
+            {$cNameExpr} AS customer_name, cu.phone AS customer_mobile,
             bl.name AS location_name
      FROM transactions t
      INNER JOIN contacts c ON c.id = t.contact_id
+     INNER JOIN users cu ON cu.id = c.user_id
      LEFT JOIN business_locations bl ON bl.id = t.location_id
      WHERE t.id = :tid AND c.user_id = :uid AND t.type = 'sell'
      LIMIT 1"

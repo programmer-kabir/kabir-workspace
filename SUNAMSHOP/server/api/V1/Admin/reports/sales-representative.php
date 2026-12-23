@@ -30,12 +30,14 @@ if ($userId > 0) {
     $sWhere .= ' AND t.created_by = :uid';
     $sParams[':uid'] = $userId;
 }
+$cNameExpr = UserModel::nameExpr('cu');
 $salesStmt = $pdo->prepare(
     "SELECT t.id, t.transaction_date, t.invoice_no, t.payment_status, t.final_total,
-            c.id AS customer_id, c.name AS customer_name, bl.name AS location_name, u.first_name AS added_by_name,
+            c.id AS customer_id, {$cNameExpr} AS customer_name, bl.name AS location_name, u.first_name AS added_by_name,
             COALESCE((SELECT SUM(tp.amount) FROM transaction_payments tp WHERE tp.transaction_id = t.id), 0) AS paid_amount
      FROM transactions t
      LEFT JOIN contacts c ON c.id = t.contact_id
+     LEFT JOIN users cu ON cu.id = c.user_id
      LEFT JOIN business_locations bl ON bl.id = t.location_id
      LEFT JOIN users u ON u.id = t.created_by
      WHERE t.business_id = :biz AND t.type = 'sell' AND t.status = 'final' {$sWhere}
@@ -60,11 +62,12 @@ if ($userId > 0) {
 }
 $commStmt = $pdo->prepare(
     "SELECT t.id, t.transaction_date, t.invoice_no, t.payment_status, t.final_total,
-            c.id AS customer_id, c.name AS customer_name, bl.name AS location_name,
+            c.id AS customer_id, {$cNameExpr} AS customer_name, bl.name AS location_name,
             ca.first_name AS agent_name, COALESCE(ca.cmmsn_percent, 0) AS cmmsn_percent,
             COALESCE((SELECT SUM(tp.amount) FROM transaction_payments tp WHERE tp.transaction_id = t.id), 0) AS paid_amount
      FROM transactions t
      LEFT JOIN contacts c ON c.id = t.contact_id
+     LEFT JOIN users cu ON cu.id = c.user_id
      LEFT JOIN business_locations bl ON bl.id = t.location_id
      LEFT JOIN users ca ON ca.id = t.commission_agent
      WHERE t.business_id = :biz AND t.type = 'sell' AND t.status = 'final' {$cWhere}

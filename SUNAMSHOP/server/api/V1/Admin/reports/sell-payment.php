@@ -37,12 +37,14 @@ if ($method !== '') {
 }
 $where .= ReportService::appendDateFilter('tp.paid_on', $range['start'], $range['end'], $params, 'dt');
 
+$cNameExpr = UserModel::nameExpr('cu');
 $sql = "SELECT tp.id, tp.payment_ref_no, tp.paid_on, tp.amount, tp.method, tp.note,
-               tp.contact_id AS customer_id, c.name AS customer_name, cg.name AS customer_group_name,
+               tp.contact_id AS customer_id, {$cNameExpr} AS customer_name, cg.name AS customer_group_name,
                t.invoice_no AS sell_invoice_no, t.id AS transaction_id
         FROM transaction_payments tp
         INNER JOIN transactions t ON t.id = tp.transaction_id
         LEFT JOIN contacts c ON c.id = tp.contact_id
+        LEFT JOIN users cu ON cu.id = c.user_id
         LEFT JOIN customer_groups cg ON cg.id = c.customer_group_id
         WHERE tp.business_id = :biz AND t.type IN ('sell', 'sell_return') {$where}
         ORDER BY tp.paid_on DESC, tp.id DESC

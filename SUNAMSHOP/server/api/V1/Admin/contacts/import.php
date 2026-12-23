@@ -35,16 +35,20 @@ Database::transaction(function (PDO $db) use ($rows, $businessId, $authUser, &$i
     $seq = (int) $cntStmt->fetchColumn();
 
     $dupStmt = $db->prepare('SELECT id FROM contacts WHERE business_id = :biz AND contact_id = :cid LIMIT 1');
+    $uFindStmt = $db->prepare('SELECT id FROM users WHERE business_id = :biz AND ((:p <> "" AND phone = :p2) OR (:e <> "" AND email = :e2)) LIMIT 1');
+    $uChkStmt  = $db->prepare('SELECT id FROM users WHERE username = :u LIMIT 1');
+    $uInsStmt  = $db->prepare(
+        'INSERT INTO users (business_id, prefix, first_name, middle_name, last_name, username, phone, email, password, language, allow_login, is_active)
+         VALUES (:biz, :pr, :fn, :mn, :ln, :un, :ph, :em, :pw, "bn", :al, 1)'
+    );
     $ins = $db->prepare(
         'INSERT INTO contacts (
-            business_id, type, contact_id, supplier_business_name, prefix,
-            first_name, middle_name, last_name, name, email, mobile, tax_number,
+            business_id, user_id, type, contact_id, supplier_business_name, tax_number,
             pay_term_number, pay_term_type, credit_limit, opening_balance,
             address_line_1, address_line_2, city, state, country, zip_code,
             custom_fields_json, created_by
          ) VALUES (
-            :biz, :type, :cid, :biz_name, :prefix,
-            :fn, :mn, :ln, :name, :email, :mobile, :tax,
+            :biz, :uid, :type, :cid, :biz_name, :tax,
             :pt_num, :pt_type, :credit, :opening,
             :addr1, :addr2, :city, :state, :country, :zip,
             :custom, :created_by
@@ -72,25 +76,43 @@ Database::transaction(function (PDO $db) use ($rows, $businessId, $authUser, &$i
             continue;
         }
 
-        $name = trim(implode(' ', array_filter([
-            $r['prefix'] ?? '',
-            $fn,
-            $r['middle_name'] ?? '',
-            $r['last_name'] ?? '',
-        ]))) ?: $bizName;
+        $mob = trim((string) ($r['mobile'] ?? ''));
+        $em  = trim((string) ($r['email'] ?? ''));
+        $uid = null;
+        if ($mob !== '' || $em !== '') {
+            $uFindStmt->execute([':biz' => $businessId, ':p' => $mob, ':p2' => $mob, ':e' => $em, ':e2' => $em]);
+            $uid = (int) ($uFindStmt->fetchColumn() ?: 0) ?: null;
+        }
+        if ($uid === null) {
+            $uname = $mob !== '' ? $mob : ('contact_' . $businessId . '_' . $cid);
+            $uChkStmt->execute([':u' => $uname]);
+            if ($uChkStmt->fetch()) {
+                $uname = 'contact_' . $businessId . '_' . $cid . '_' . bin2hex(random_bytes(2));
+            }
+            $uInsStmt->execute([
+                ':biz' => $businessId,
+                ':pr'  => trim((string) ($r['prefix'] ?? '')) ?: null,
+                ':fn'  => $fn !== '' ? $fn : $bizName,
+                ':mn'  => trim((string) ($r['middle_name'] ?? '')) ?: null,
+                ':ln'  => trim((string) ($r['last_name'] ?? '')) ?: null,
+                ':un'  => $uname,
+                ':ph'  => $mob !== '' ? $mob : null,
+                ':em'  => $em !== '' ? $em : null,
+                ':pw'  => password_hash($mob !== '' ? $mob : bin2hex(random_bytes(8)), PASSWORD_BCRYPT),
+                ':al'  => in_array($type, ['customer', 'both'], true) && $mob !== '' ? 1 : 0,
+            ]);
+            $uid = (int) $db->lastInsertId();
+        }
+        if (in_array($type, ['customer', 'both'], true)) {
+            UserModel::ensureCustomerRole($db, $uid, $businessId);
+        }
 
         $ins->execute([
             ':biz'        => $businessId,
+            ':uid'        => $uid,
             ':type'       => $type,
             ':cid'        => $cid,
             ':biz_name'   => $bizName,
-            ':prefix'     => $r['prefix'] ?? '',
-            ':fn'         => $fn !== '' ? $fn : $name,
-            ':mn'         => $r['middle_name'] ?? '',
-            ':ln'         => $r['last_name'] ?? '',
-            ':name'       => $name,
-            ':email'      => $r['email'] ?? '',
-            ':mobile'     => $r['mobile'] ?? '',
             ':tax'        => $r['tax_number'] ?? '',
             ':pt_num'     => ($r['pay_term'] ?? '') !== '' ? (int) $r['pay_term'] : null,
             ':pt_type'    => in_array($r['pay_term_period'] ?? '', ['days', 'months'], true) ? $r['pay_term_period'] : null,

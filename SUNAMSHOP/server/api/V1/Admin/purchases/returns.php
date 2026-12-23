@@ -10,18 +10,20 @@ $businessId = (int) $authUser['business_id'];
 if ($method === 'GET') {
     PermissionMiddleware::requirePermission($authUser, 'purchase.view');
 
+    $cNameExpr = UserModel::nameExpr('cu');
     $stmt = $pdo->prepare(
-        'SELECT t.*,
+        "SELECT t.*,
                 bl.name AS location_name,
-                c.name AS supplier_name,
+                {$cNameExpr} AS supplier_name,
                 pt.ref_no AS parent_purchase_ref,
                 COALESCE((SELECT SUM(tp.amount) FROM transaction_payments tp WHERE tp.transaction_id = t.id), 0) AS paid_amount
          FROM transactions t
          LEFT JOIN business_locations bl ON bl.id = t.location_id
          LEFT JOIN contacts c ON c.id = t.contact_id
+         LEFT JOIN users cu ON cu.id = c.user_id
          LEFT JOIN transactions pt ON pt.id = t.return_parent_id
-         WHERE t.business_id = :biz AND t.type = "purchase_return"
-         ORDER BY t.transaction_date DESC, t.id DESC'
+         WHERE t.business_id = :biz AND t.type = \"purchase_return\"
+         ORDER BY t.transaction_date DESC, t.id DESC"
     );
     $stmt->execute([':biz' => $businessId]);
 
@@ -32,7 +34,13 @@ if ($method === 'GET') {
 
     $locStmt = $pdo->prepare('SELECT id, location_id, name FROM business_locations WHERE business_id = :biz AND is_active = 1 ORDER BY id ASC');
     $locStmt->execute([':biz' => $businessId]);
-    $supStmt = $pdo->prepare('SELECT id, name, supplier_business_name FROM contacts WHERE business_id = :biz AND (type = "supplier" OR type = "both") ORDER BY name ASC');
+    $supStmt = $pdo->prepare(
+        "SELECT c.id, {$cNameExpr} AS name, c.supplier_business_name
+         FROM contacts c
+         INNER JOIN users cu ON cu.id = c.user_id
+         WHERE c.business_id = :biz AND (c.type = \"supplier\" OR c.type = \"both\")
+         ORDER BY {$cNameExpr} ASC"
+    );
     $supStmt->execute([':biz' => $businessId]);
 
     Response::json([

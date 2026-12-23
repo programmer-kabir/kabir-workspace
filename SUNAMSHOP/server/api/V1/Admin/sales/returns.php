@@ -10,16 +10,18 @@ $businessId = (int) $authUser['business_id'];
 if ($method === 'GET') {
     PermissionMiddleware::requireAnyPermission($authUser, ['sell.view', 'pos.view']);
 
-    $sql = 'SELECT sr.*,
+    $nameExpr = UserModel::nameExpr('cu');
+    $sql = "SELECT sr.*,
                    parent.invoice_no AS parent_invoice_no,
                    bl.name AS location_name,
-                   c.name AS customer_name,
+                   {$nameExpr} AS customer_name,
                    COALESCE((SELECT SUM(tp.amount) FROM transaction_payments tp WHERE tp.transaction_id = sr.id), 0) AS paid_amount
             FROM transactions sr
             LEFT JOIN transactions parent ON parent.id = sr.return_parent_id
             LEFT JOIN business_locations bl ON bl.id = sr.location_id
             LEFT JOIN contacts c ON c.id = sr.contact_id
-            WHERE sr.business_id = :biz AND sr.type = "sell_return"';
+            LEFT JOIN users cu ON cu.id = c.user_id
+            WHERE sr.business_id = :biz AND sr.type = \"sell_return\"";
 
     $params = [':biz' => $businessId];
     if (!empty($_GET['location_id'])) {
@@ -67,8 +69,24 @@ if ($method === 'POST') {
     if ($locationId <= 0 || $contactId <= 0 || empty($itemsRaw)) {
         Response::error('Branch, customer, and at least one return item are required.', 422);
     }
+    BusinessRules::enforceLocationAccess($authUser, $locationId);
 
     $res = Database::transaction(function (PDO $db) use ($businessId, $authUser, $parentId, $locationId, $contactId, $itemsRaw, $input): array {
+        $cChk = $db->prepare('SELECT id FROM contacts WHERE id = :cid AND business_id = :biz LIMIT 1');
+        $cChk->execute([':cid' => $contactId, ':biz' => $businessId]);
+        if (!$cChk->fetch()) {
+            Response::error('Customer not found.', 404);
+        }
+
+        if ($parentId) {
+            $pChk = $db->prepare(
+                'SELECT id FROM transactions WHERE id = :pid AND business_id = :biz AND type = "sell" AND status = "final" LIMIT 1 FOR UPDATE'
+            );
+            $pChk->execute([':pid' => $parentId, ':biz' => $businessId]);
+            if (!$pChk->fetch()) {
+                Response::error('Parent sale not found or not finalized.', 404);
+            }
+        }
         $txDate = trim((string) ($input['transaction_date'] ?? date('Y-m-d H:i:s')));
         if (strlen($txDate) === 10) {
             $txDate .= ' ' . date('H:i:s');
@@ -161,17 +179,26 @@ if ($method === 'POST') {
             ]);
 
             if ($parentId) {
-                if ($l['sell_line_id']) {
-                    $db->prepare(
-                        'UPDATE transaction_sell_lines SET quantity_returned = LEAST(quantity, quantity_returned + :qty)
-                         WHERE id = :slid AND transaction_id = :ptx'
-                    )->execute([':qty' => $l['quantity'], ':slid' => $l['sell_line_id'], ':ptx' => $parentId]);
-                } else {
-                    $db->prepare(
-                        'UPDATE transaction_sell_lines SET quantity_returned = LEAST(quantity, quantity_returned + :qty)
-                         WHERE transaction_id = :ptx AND variation_id = :vid LIMIT 1'
-                    )->execute([':qty' => $l['quantity'], ':ptx' => $parentId, ':vid' => $l['variation_id']]);
+                $chkStmt = $l['sell_line_id']
+                    ? $db->prepare('SELECT id, quantity, quantity_returned FROM transaction_sell_lines WHERE id = :slid AND transaction_id = :ptx LIMIT 1 FOR UPDATE')
+                    : $db->prepare('SELECT id, quantity, quantity_returned FROM transaction_sell_lines WHERE transaction_id = :ptx AND variation_id = :vid LIMIT 1 FOR UPDATE');
+                $chkStmt->execute(
+                    $l['sell_line_id']
+                        ? [':slid' => $l['sell_line_id'], ':ptx' => $parentId]
+                        : [':ptx' => $parentId, ':vid' => $l['variation_id']]
+                );
+                $pLine = $chkStmt->fetch();
+                if (!$pLine) {
+                    Response::error('Return item does not belong to parent sale.', 422);
                 }
+                $returnable = max(0.0, (float) $pLine['quantity'] - (float) $pLine['quantity_returned']);
+                if ($l['quantity'] > $returnable + 0.0001) {
+                    Response::error("Return quantity ({$l['quantity']}) exceeds returnable quantity ({$returnable}).", 422);
+                }
+                $db->prepare(
+                    'UPDATE transaction_sell_lines SET quantity_returned = LEAST(quantity, quantity_returned + :qty)
+                     WHERE id = :slid'
+                )->execute([':qty' => $l['quantity'], ':slid' => (int) $pLine['id']]);
             }
 
             $enChk->execute([':pid' => $l['product_id'], ':biz' => $businessId]);

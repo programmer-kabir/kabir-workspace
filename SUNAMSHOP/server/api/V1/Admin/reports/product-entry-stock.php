@@ -41,8 +41,9 @@ if ($search !== '') {
 }
 $where .= ReportService::appendDateFilter('t.transaction_date', $range['start'], $range['end'], $params, 'dt');
 
+$cNameExpr = UserModel::nameExpr('cu');
 $sql = "SELECT pl.id, p.name AS product_name, p.sku, v.sub_sku,
-               c.id AS supplier_id, c.name AS supplier_name, t.ref_no, t.transaction_date, t.type,
+               c.id AS supplier_id, {$cNameExpr} AS supplier_name, t.ref_no, t.transaction_date, t.type,
                pl.quantity, pl.quantity_adjusted, pl.purchase_price_inc_tax,
                (pl.quantity * pl.purchase_price_inc_tax) AS subtotal,
                pl.lot_number, pl.exp_date, bl.name AS location_name
@@ -51,6 +52,7 @@ $sql = "SELECT pl.id, p.name AS product_name, p.sku, v.sub_sku,
         INNER JOIN products p ON p.id = pl.product_id
         INNER JOIN variations v ON v.id = pl.variation_id
         LEFT JOIN contacts c ON c.id = t.contact_id
+        LEFT JOIN users cu ON cu.id = c.user_id
         LEFT JOIN business_locations bl ON bl.id = t.location_id
         WHERE t.business_id = :biz AND t.type IN ('purchase', 'opening_stock') AND t.status = 'received' {$where}
         ORDER BY t.transaction_date DESC, pl.id DESC

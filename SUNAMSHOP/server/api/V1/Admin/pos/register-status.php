@@ -13,13 +13,15 @@ $pdo        = Database::connection();
 $businessId = (int) $authUser['business_id'];
 $register   = SalesService::getOpenRegister($pdo, $businessId, (int) $authUser['id']);
 
+$nameExpr = UserModel::nameExpr('cu');
 $suspStmt = $pdo->prepare(
-    'SELECT t.id, t.invoice_no, t.ref_no, t.transaction_date, t.final_total, c.name AS customer_name
+    "SELECT t.id, t.invoice_no, t.ref_no, t.transaction_date, t.final_total, {$nameExpr} AS customer_name
      FROM transactions t
      LEFT JOIN contacts c ON c.id = t.contact_id
-     WHERE t.business_id = :biz AND t.type = "sell" AND t.is_suspended = 1
+     LEFT JOIN users cu ON cu.id = c.user_id
+     WHERE t.business_id = :biz AND t.type = \"sell\" AND t.is_suspended = 1
      ORDER BY t.id DESC
-     LIMIT 30'
+     LIMIT 30"
 );
 $suspStmt->execute([':biz' => $businessId]);
 

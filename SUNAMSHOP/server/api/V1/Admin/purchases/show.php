@@ -13,13 +13,15 @@ $pdo        = Database::connection();
 $businessId = (int) $authUser['business_id'];
 $id         = (int) ($_GET['id'] ?? 0);
 
+$cNameExpr = UserModel::nameExpr('cu');
 $stmt = $pdo->prepare(
-    'SELECT t.*, bl.name AS location_name, c.name AS supplier_name, c.supplier_business_name, c.mobile AS supplier_mobile
+    "SELECT t.*, bl.name AS location_name, {$cNameExpr} AS supplier_name, c.supplier_business_name, cu.phone AS supplier_mobile
      FROM transactions t
      LEFT JOIN business_locations bl ON bl.id = t.location_id
      LEFT JOIN contacts c ON c.id = t.contact_id
-     WHERE t.id = :id AND t.business_id = :biz AND t.type = "purchase"
-     LIMIT 1'
+     LEFT JOIN users cu ON cu.id = c.user_id
+     WHERE t.id = :id AND t.business_id = :biz AND t.type = \"purchase\"
+     LIMIT 1"
 );
 $stmt->execute([':id' => $id, ':biz' => $businessId]);
 $purchase = $stmt->fetch();

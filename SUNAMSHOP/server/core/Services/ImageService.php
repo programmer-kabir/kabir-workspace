@@ -6,7 +6,14 @@ class ImageService
 {
     private static function publicRoot(): string
     {
-        return dirname(__DIR__, 2) . '/public';
+        $base = dirname(__DIR__, 2);
+        if (is_dir($base . '/public_html')) {
+            return $base . '/public_html';
+        }
+        if (!empty($_SERVER['DOCUMENT_ROOT']) && is_dir((string) $_SERVER['DOCUMENT_ROOT'])) {
+            return rtrim((string) $_SERVER['DOCUMENT_ROOT'], '/\\');
+        }
+        return $base . '/public';
     }
 
     private static function slugify(string $text): string
@@ -64,13 +71,51 @@ class ImageService
 
         imagedestroy($srcImg);
 
-        // Remove original unoptimized upload if it's outside the target folder
+        // Keep original file renamed by product title inside target folder
         $newRel = "uploads/products/{$productId}/{$mainName}";
         if (realpath($srcPath) !== realpath($targetDir . '/' . $mainName)) {
-            @unlink($srcPath);
+            $ext = strtolower(pathinfo($srcPath, PATHINFO_EXTENSION) ?: 'jpg');
+            $origPath = $targetDir . "/original-{$productId}-{$slug}.{$ext}";
+            if (realpath($srcPath) !== realpath($origPath)) {
+                @rename($srcPath, $origPath);
+            }
         }
 
         return $newRel;
+    }
+
+    /**
+     * Downloads an image from an http/https URL into uploads/products/ for processing.
+     */
+    public static function downloadFromUrl(string $url, int $businessId): ?string
+    {
+        $url = trim($url);
+        if (!preg_match('#^https?://#i', $url)) {
+            return null;
+        }
+        $ctx = stream_context_create([
+            'http' => ['timeout' => 12, 'follow_location' => 1, 'user_agent' => 'SunamShop/1.0'],
+            'ssl'  => ['verify_peer' => false, 'verify_peer_name' => false],
+        ]);
+        $bytes = @file_get_contents($url, false, $ctx);
+        if ($bytes === false || strlen($bytes) < 64) {
+            return null;
+        }
+        $root = self::publicRoot();
+        $dir  = $root . '/uploads/products';
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0775, true);
+        }
+        $path = parse_url($url, PHP_URL_PATH) ?: '';
+        $ext  = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+        if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true)) {
+            $ext = 'jpg';
+        }
+        $rel = "uploads/products/url_{$businessId}_" . time() . '_' . bin2hex(random_bytes(4)) . ".{$ext}";
+        if (@file_put_contents($root . '/' . $rel, $bytes) === false) {
+            return null;
+        }
+        return $rel;
     }
 
     private static function saveResizedWebp(\GdImage $src, string $destPath, int $maxDim, int $quality): void
@@ -115,5 +160,125 @@ class ImageService
             }
         }
         @rmdir($dir);
+    }
+
+    /**
+     * Converts an uploaded contact/supplier image into a resized WebP (max 400px)
+     * inside uploads/contacts/ named by contact name.
+     */
+    public static function processContactImage(
+        string $tmpPath,
+        int $businessId,
+        string $contactName,
+        string $origName = 'photo.jpg'
+    ): ?string {
+        if ($tmpPath === '' || !is_uploaded_file($tmpPath)) {
+            return null;
+        }
+        $root = self::publicRoot();
+        $dir  = $root . '/uploads/contacts';
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0775, true);
+        }
+
+        $slug = self::slugify($contactName !== '' ? $contactName : 'contact');
+        $ts   = time() . '_' . bin2hex(random_bytes(2));
+
+        $info = @getimagesize($tmpPath);
+        if ($info && !empty($info[2]) && function_exists('imagewebp')) {
+            $srcImg = match ($info[2]) {
+                IMAGETYPE_JPEG => @imagecreatefromjpeg($tmpPath),
+                IMAGETYPE_PNG  => @imagecreatefrompng($tmpPath),
+                IMAGETYPE_WEBP => @imagecreatefromwebp($tmpPath),
+                IMAGETYPE_GIF  => @imagecreatefromgif($tmpPath),
+                default        => null,
+            };
+            if ($srcImg) {
+                $fname = "contact-{$businessId}-{$slug}-{$ts}.webp";
+                self::saveResizedWebp($srcImg, $dir . '/' . $fname, 400, 80);
+                imagedestroy($srcImg);
+                if (is_file($dir . '/' . $fname)) {
+                    return 'uploads/contacts/' . $fname;
+                }
+            }
+        }
+
+        $ext = strtolower(pathinfo($origName, PATHINFO_EXTENSION) ?: 'jpg');
+        if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+            $ext = 'jpg';
+        }
+        $fname = "contact-{$businessId}-{$slug}-{$ts}.{$ext}";
+        if (@move_uploaded_file($tmpPath, $dir . '/' . $fname)) {
+            return 'uploads/contacts/' . $fname;
+        }
+        return null;
+    }
+
+    /**
+     * Stores one or more uploaded purchase memo files (images converted to WebP max 1200px, PDFs kept as-is)
+     * inside uploads/purchases/{txId}/. Returns relative paths.
+     */
+    public static function processPurchaseDocuments(array $filesField, int $txId): array
+    {
+        if ($txId <= 0 || empty($filesField['tmp_name'])) {
+            return [];
+        }
+        $root = self::publicRoot();
+        $dir  = $root . '/uploads/purchases/' . $txId;
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0775, true);
+        }
+
+        $tmpNames = is_array($filesField['tmp_name']) ? $filesField['tmp_name'] : [$filesField['tmp_name']];
+        $names    = is_array($filesField['name'] ?? null) ? $filesField['name'] : [$filesField['name'] ?? 'memo.jpg'];
+        $saved    = [];
+
+        foreach ($tmpNames as $idx => $tmpPath) {
+            if (!is_string($tmpPath) || $tmpPath === '' || !is_uploaded_file($tmpPath)) {
+                continue;
+            }
+            $origName = (string) ($names[$idx] ?? 'memo.jpg');
+            $ext      = strtolower(pathinfo($origName, PATHINFO_EXTENSION) ?: 'jpg');
+            $pageNum  = count($saved) + 1;
+            $ts       = time() . '_' . bin2hex(random_bytes(2));
+
+            if ($ext === 'pdf') {
+                $fname = "memo-{$pageNum}-{$ts}.pdf";
+                if (@move_uploaded_file($tmpPath, $dir . '/' . $fname)) {
+                    $saved[] = "uploads/purchases/{$txId}/{$fname}";
+                }
+                continue;
+            }
+
+            $info = @getimagesize($tmpPath);
+            if ($info && !empty($info[2]) && function_exists('imagewebp')) {
+                $srcImg = match ($info[2]) {
+                    IMAGETYPE_JPEG => @imagecreatefromjpeg($tmpPath),
+                    IMAGETYPE_PNG  => @imagecreatefrompng($tmpPath),
+                    IMAGETYPE_WEBP => @imagecreatefromwebp($tmpPath),
+                    IMAGETYPE_GIF  => @imagecreatefromgif($tmpPath),
+                    default        => null,
+                };
+                if ($srcImg) {
+                    $fname = "memo-{$pageNum}-{$ts}.webp";
+                    self::saveResizedWebp($srcImg, $dir . '/' . $fname, 1200, 82);
+                    imagedestroy($srcImg);
+                    if (is_file($dir . '/' . $fname)) {
+                        $saved[] = "uploads/purchases/{$txId}/{$fname}";
+                        continue;
+                    }
+                }
+            }
+
+            if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+                $ext = 'jpg';
+            }
+            $fname = "memo-{$pageNum}-{$ts}.{$ext}";
+            if (@move_uploaded_file($tmpPath, $dir . '/' . $fname)) {
+                $saved[] = "uploads/purchases/{$txId}/{$fname}";
+            }
+        }
+
+        return $saved;
     }
 }

@@ -24,8 +24,9 @@ if ($method === 'GET') {
         $where[] = "t.status = 'cancelled'";
     }
 
+    $nameExpr = UserModel::nameExpr('cu');
     if ($search !== '') {
-        $where[]       = '(t.invoice_no LIKE :s1 OR c.name LIKE :s2 OR c.mobile LIKE :s3)';
+        $where[]       = "(t.invoice_no LIKE :s1 OR {$nameExpr} LIKE :s2 OR cu.phone LIKE :s3)";
         $like          = '%' . $search . '%';
         $params[':s1'] = $like;
         $params[':s2'] = $like;
@@ -40,7 +41,7 @@ if ($method === 'GET') {
                t.tax_id, t.tax_amount, t.shipping_charges,
                t.investor_discount_percent, t.investor_discount_amount,
                t.final_total, t.shipping_details, t.additional_notes,
-               c.name AS customer_name, c.mobile AS customer_mobile,
+               {$nameExpr} AS customer_name, cu.phone AS customer_mobile,
                EXISTS(
                    SELECT 1 FROM investors inv
                    INNER JOIN user_roles ur ON ur.user_id = inv.user_id
@@ -51,6 +52,7 @@ if ($method === 'GET') {
                COALESCE((SELECT SUM(tp.amount) FROM transaction_payments tp WHERE tp.transaction_id = t.id), 0) AS paid_amount
         FROM transactions t
         LEFT JOIN contacts c ON c.id = t.contact_id
+        LEFT JOIN users cu ON cu.id = c.user_id
         WHERE {$whereSql}
         ORDER BY FIELD(t.status, 'draft', 'final', 'cancelled'), t.transaction_date DESC, t.id DESC
         LIMIT 100
@@ -177,6 +179,7 @@ if ($method === 'POST') {
             $discTotal = $discType === 'percentage'
                 ? $subTotal * (min(100.0, $discInput) / 100.0)
                 : min($subTotal, $discInput);
+            BusinessRules::enforceMaxSalesDiscount($db, $businessId, $subTotal, $discTotal);
 
             $orderTaxId = array_key_exists('tax_id', $input)
                 ? (!empty($input['tax_id']) ? (int) $input['tax_id'] : null)
@@ -239,15 +242,19 @@ if ($method === 'POST') {
             $remaining = max(0.0, $finalTotal - $alreadyPaid);
             $applied   = min($paidInput, $remaining);
             if ($applied > 0) {
+                if (strtolower($payMethod) === 'advance') {
+                    BusinessRules::consumeContactAdvance($db, $businessId, (int) ($order['contact_id'] ?? 0), $applied);
+                }
                 if ($payRef === '') {
                     $payRef = StockService::nextReference($db, $businessId, 'sell_payment', 'SP');
                 }
                 $db->prepare(
-                    "INSERT INTO transaction_payments (business_id, transaction_id, amount, method, payment_ref_no, paid_on, note, created_by)
-                     VALUES (:biz, :tid, :amt, :method, :ref, NOW(), :note, :uid)"
+                    "INSERT INTO transaction_payments (business_id, transaction_id, contact_id, amount, method, payment_ref_no, paid_on, note, created_by)
+                     VALUES (:biz, :tid, :cid, :amt, :method, :ref, NOW(), :note, :uid)"
                 )->execute([
                     ':biz'    => $businessId,
                     ':tid'    => $id,
+                    ':cid'    => (int) ($order['contact_id'] ?? 0),
                     ':amt'    => $applied,
                     ':method' => $payMethod,
                     ':ref'    => $payRef,
@@ -340,16 +347,20 @@ if ($method === 'POST') {
                 throw new RuntimeException('This order is already fully paid.');
             }
             $applied = min($paidInput, $remaining);
+            if (strtolower($payMethod) === 'advance') {
+                BusinessRules::consumeContactAdvance($db, $businessId, (int) ($order['contact_id'] ?? 0), $applied);
+            }
             if ($payRef === '') {
                 $payRef = StockService::nextReference($db, $businessId, 'sell_payment', 'SP');
             }
 
             $db->prepare(
-                "INSERT INTO transaction_payments (business_id, transaction_id, amount, method, payment_ref_no, paid_on, note, created_by)
-                 VALUES (:biz, :tid, :amt, :method, :ref, NOW(), :note, :uid)"
+                "INSERT INTO transaction_payments (business_id, transaction_id, contact_id, amount, method, payment_ref_no, paid_on, note, created_by)
+                 VALUES (:biz, :tid, :cid, :amt, :method, :ref, NOW(), :note, :uid)"
             )->execute([
                 ':biz'    => $businessId,
                 ':tid'    => $id,
+                ':cid'    => (int) ($order['contact_id'] ?? 0),
                 ':amt'    => $applied,
                 ':method' => $payMethod,
                 ':ref'    => $payRef,
@@ -436,11 +447,12 @@ if ($method === 'POST') {
                 '/purchases'
             );
         }
+        $uNameExpr = UserModel::nameExpr('u');
         $cStmt = $pdo->prepare(
-            'SELECT COALESCE(NULLIF(c.email, ""), u.email) AS email, c.name
+            "SELECT u.email AS email, {$uNameExpr} AS name
              FROM contacts c
              LEFT JOIN users u ON u.id = c.user_id
-             WHERE c.id = :cid LIMIT 1'
+             WHERE c.id = :cid LIMIT 1"
         );
         $cStmt->execute([':cid' => (int) $result['contact_id']]);
         $ci = $cStmt->fetch(PDO::FETCH_ASSOC);

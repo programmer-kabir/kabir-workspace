@@ -20,17 +20,19 @@ $paymentStatus = trim((string) ($_GET['payment_status'] ?? ''));
 $startDate     = trim((string) ($_GET['start_date'] ?? ''));
 $endDate       = trim((string) ($_GET['end_date'] ?? ''));
 
-$sql = 'SELECT t.*,
+$cNameExpr = UserModel::nameExpr('cu');
+$sql = "SELECT t.*,
                bl.name AS location_name,
-               c.name AS supplier_name,
+               {$cNameExpr} AS supplier_name,
                c.supplier_business_name,
                u.first_name AS added_by_name,
                COALESCE((SELECT SUM(tp.amount) FROM transaction_payments tp WHERE tp.transaction_id = t.id), 0) AS paid_amount
         FROM transactions t
         LEFT JOIN business_locations bl ON bl.id = t.location_id
         LEFT JOIN contacts c ON c.id = t.contact_id
+        LEFT JOIN users cu ON cu.id = c.user_id
         LEFT JOIN users u ON u.id = t.created_by
-        WHERE t.business_id = :biz AND t.type = "purchase"';
+        WHERE t.business_id = :biz AND t.type = \"purchase\"";
 
 $params = [':biz' => $businessId];
 if ($locationId > 0) {
@@ -58,7 +60,7 @@ if ($endDate !== '') {
     $params[':ed'] = $endDate;
 }
 if ($search !== '') {
-    $sql .= ' AND (t.ref_no LIKE :q1 OR c.name LIKE :q2 OR c.supplier_business_name LIKE :q3)';
+    $sql .= " AND (t.ref_no LIKE :q1 OR {$cNameExpr} LIKE :q2 OR c.supplier_business_name LIKE :q3)";
     $like = '%' . $search . '%';
     $params[':q1'] = $like;
     $params[':q2'] = $like;
@@ -79,7 +81,18 @@ $purchases = array_map(function (array $row): array {
 $locStmt = $pdo->prepare('SELECT id, location_id, name FROM business_locations WHERE business_id = :biz AND is_active = 1 ORDER BY id ASC');
 $locStmt->execute([':biz' => $businessId]);
 
-$supStmt = $pdo->prepare('SELECT id, contact_id, name, supplier_business_name, mobile, advance_balance FROM contacts WHERE business_id = :biz AND (type = "supplier" OR type = "both") AND is_active = 1 ORDER BY name ASC');
+$supStmt = $pdo->prepare(
+    "SELECT c.id, c.contact_id, {$cNameExpr} AS name, c.supplier_business_name, cu.phone AS mobile, c.advance_balance,
+            COALESCE((
+                SELECT SUM(GREATEST(0, t.final_total - COALESCE((SELECT SUM(tp.amount) FROM transaction_payments tp WHERE tp.transaction_id = t.id), 0)))
+                FROM transactions t
+                WHERE t.business_id = c.business_id AND t.contact_id = c.id AND t.type = \"purchase_return\"
+            ), 0) AS return_credit
+     FROM contacts c
+     INNER JOIN users cu ON cu.id = c.user_id
+     WHERE c.business_id = :biz AND (c.type = \"supplier\" OR c.type = \"both\") AND cu.is_active = 1
+     ORDER BY {$cNameExpr} ASC"
+);
 $supStmt->execute([':biz' => $businessId]);
 
 $retStmt = $pdo->prepare('SELECT COALESCE(SUM(final_total), 0) FROM transactions WHERE business_id = :biz AND type = "purchase_return"');

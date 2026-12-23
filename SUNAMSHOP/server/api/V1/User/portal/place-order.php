@@ -25,34 +25,11 @@ if (!is_array($items) || empty($items)) {
 $pdo = Database::connection();
 
 // Ensure user has a linked contact record (auto-create one if needed)
-$cStmt = $pdo->prepare('SELECT id, name FROM contacts WHERE user_id = :uid LIMIT 1');
-$cStmt->execute([':uid' => $userId]);
-$contact = $cStmt->fetch(PDO::FETCH_ASSOC);
-
-if (!$contact) {
-    $fullName = trim(($authUser['first_name'] ?? '') . ' ' . ($authUser['last_name'] ?? '')) ?: $authUser['username'];
-    $cidCode  = 'CU-' . str_pad((string) $userId, 4, '0', STR_PAD_LEFT);
-    $insC     = $pdo->prepare(
-        "INSERT INTO contacts (business_id, user_id, type, contact_id, first_name, name, mobile, email, address_line_1, created_by)
-         VALUES (:biz, :uid, 'customer', :cid, :fn, :name, :mob, :em, :addr, :uid2)"
-    );
-    $insC->execute([
-        ':biz'  => $businessId,
-        ':uid'  => $userId,
-        ':cid'  => $cidCode,
-        ':fn'   => $fullName,
-        ':name' => $fullName,
-        ':mob'  => $authUser['phone'] ?? null,
-        ':em'   => $authUser['email'] ?? null,
-        ':addr' => $address !== '' ? $address : null,
-        ':uid2' => $userId,
-    ]);
-    $contactId   = (int) $pdo->lastInsertId();
-    $contactName = $fullName;
-} else {
-    $contactId   = (int) $contact['id'];
-    $contactName = (string) $contact['name'];
-}
+$contactName = trim(($authUser['prefix'] ?? '') . ' ' . ($authUser['first_name'] ?? '') . ' ' . ($authUser['middle_name'] ?? '') . ' ' . ($authUser['last_name'] ?? '')) ?: $authUser['username'];
+$contactId   = UserModel::ensureCustomerContact($pdo, $userId, [
+    'business_id' => $businessId,
+    'address'     => $address,
+]);
 
 $result = Database::transaction(function (PDO $db) use (
     $businessId,

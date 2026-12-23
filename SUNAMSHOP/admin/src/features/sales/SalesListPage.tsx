@@ -20,6 +20,7 @@ import {
 } from '../../components/ui/DataTableToolbar';
 import { Modal } from '../../components/ui/Modal';
 import { SelectField } from '../../components/ui/SelectField';
+import { LuxuryToast, useLuxuryToast } from '../../components/ui/LuxuryToast';
 import {
   ReceiptPrintModal,
   type PrintableSaleDetail,
@@ -92,6 +93,8 @@ export function SalesListPage() {
   const [payMethod, setPayMethod] = useState('cash');
   const [payNote, setPayNote] = useState('');
   const [saving, setSaving] = useState(false);
+  const [deleteId, setDeleteId] = useState<number | null>(null);
+  const { toast, clear, success: showToastSuccess, error: showToastError } = useLuxuryToast();
   const { pageSize, setPageSize, page, setPage, hiddenCols, toggleColumn, isColVisible, paginateRows } =
     useDataTableState(25);
 
@@ -116,12 +119,16 @@ export function SalesListPage() {
 
   const handleBulkPrint = async (mode: PrintLayoutMode, ids = selectedIds) => {
     if (ids.length === 0) return;
-    const res = await apiRequest<{ invoices: PrintableSaleDetail[] }>('/sales/print-bulk', {
-      method: 'POST',
-      body: JSON.stringify({ ids }),
-    });
-    setPrintMode(mode);
-    setPrintDocs(res.invoices);
+    try {
+      const res = await apiRequest<{ invoices: PrintableSaleDetail[] }>('/sales/print-bulk', {
+        method: 'POST',
+        body: JSON.stringify({ ids }),
+      });
+      setPrintMode(mode);
+      setPrintDocs(res.invoices);
+    } catch (err) {
+      showToastError(err instanceof Error ? err.message : 'প্রিন্ট ডেটা লোড করা যায়নি।');
+    }
   };
 
   const handleAddPayment = async (e: React.FormEvent) => {
@@ -140,15 +147,28 @@ export function SalesListPage() {
       });
       setPayTarget(null);
       await qc.invalidateQueries({ queryKey: ['admin-sales-list'] });
+      showToastSuccess(isBn ? 'পেমেন্ট সফলভাবে যুক্ত হয়েছে!' : 'Payment recorded!');
+    } catch (err) {
+      showToastError(err instanceof Error ? err.message : 'পেমেন্ট সেভ করা যায়নি।');
     } finally {
       setSaving(false);
     }
   };
 
-  const handleDelete = async (id: number) => {
-    if (!window.confirm(isBn ? 'এই বিক্রয়টি ডিলিট করতে চান? স্টক ফেরত যুক্ত হবে।' : 'Delete this sale? Stock will be restored.')) return;
-    await apiRequest(`/sales/delete?id=${id}`, { method: 'DELETE' });
-    await qc.invalidateQueries({ queryKey: ['admin-sales-list'] });
+  const confirmDelete = async () => {
+    if (!deleteId) return;
+    setSaving(true);
+    try {
+      await apiRequest(`/sales/delete?id=${deleteId}`, { method: 'DELETE' });
+      setDeleteId(null);
+      await qc.invalidateQueries({ queryKey: ['admin-sales-list'] });
+      showToastSuccess(isBn ? 'বিক্রয় ডিলিট হয়েছে এবং স্টক ফেরত যুক্ত হয়েছে!' : 'Sale deleted!');
+    } catch (err) {
+      setDeleteId(null);
+      showToastError(err instanceof Error ? err.message : 'ডিলিট করা যায়নি।');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const leadFooterSpan =
@@ -453,7 +473,7 @@ export function SalesListPage() {
                             <Can permission="sell.delete">
                               <button
                                 type="button"
-                                onClick={() => void handleDelete(r.id)}
+                                onClick={() => setDeleteId(r.id)}
                                 className="p-1.5 rounded-lg bg-rose-500/10 text-rose-600 hover:bg-rose-500/20 transition-colors cursor-pointer"
                                 title="Delete"
                               >
@@ -675,6 +695,40 @@ export function SalesListPage() {
           initialMode={printMode}
         />
       )}
+
+      <Modal
+        open={deleteId !== null}
+        onClose={() => setDeleteId(null)}
+        title={isBn ? 'বিক্রয় ডিলিট নিশ্চিত করুন' : 'Confirm Delete Sale'}
+        maxWidth="max-w-md"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-slate-600">
+            {isBn
+              ? 'আপনি কি এই বিক্রয়টি ডিলিট করতে চান? ডিলিট করলে স্টক ফেরত যুক্ত হবে।'
+              : 'Are you sure you want to delete this sale? Stock will be restored.'}
+          </p>
+          <div className="flex justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={() => setDeleteId(null)}
+              className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+            >
+              {isBn ? 'বাতিল' : 'Cancel'}
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void confirmDelete()}
+              className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
+            >
+              {isBn ? 'হ্যাঁ, ডিলিট করুন' : 'Yes, Delete'}
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      <LuxuryToast toast={toast} onClose={clear} />
     </div>
   );
 }

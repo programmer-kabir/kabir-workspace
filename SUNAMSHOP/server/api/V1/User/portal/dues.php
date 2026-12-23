@@ -118,9 +118,21 @@ $invPayStmt = $pdo->prepare(
 $invPayStmt->execute([':uid' => $userId]);
 $investorPayments = $invPayStmt->fetchAll(PDO::FETCH_ASSOC);
 
+$businessId = (int) ($authUser['business_id'] ?? 1);
+$paStmt = $pdo->prepare(
+    "SELECT settings_json FROM business_settings WHERE business_id = :biz AND setting_group = 'payment_accounts' LIMIT 1"
+);
+$paStmt->execute([':biz' => $businessId]);
+$paRaw = $paStmt->fetchColumn();
+$paJson = is_string($paRaw) ? (json_decode($paRaw, true) ?? []) : [];
+
 Response::json([
     'summary'           => $summary,
     'due_invoices'      => $dueInvoices,
     'payments'          => $payments,
     'investor_payments' => $investorPayments,
+    'payment_accounts'  => [
+        'bkash_number' => (string) ($paJson['bkash_number'] ?? ''),
+        'nagad_number' => (string) ($paJson['nagad_number'] ?? ''),
+    ],
 ]);

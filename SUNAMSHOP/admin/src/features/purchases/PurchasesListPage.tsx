@@ -7,14 +7,16 @@ import {
   Clock,
   DollarSign,
   Eye,
+  FileText,
   Filter,
+  Paperclip,
   Pencil,
   Plus,
   RotateCcw,
   ShoppingBag,
   Trash2,
 } from 'lucide-react';
-import { apiRequest } from '../../lib/api';
+import { API_ORIGIN, apiRequest } from '../../lib/api';
 import { formatBDDateTime, formatBDT } from '../../lib/formatters';
 import { Can } from '../../lib/permissions';
 import {
@@ -23,6 +25,7 @@ import {
   useDataTableState,
 } from '../../components/ui/DataTableToolbar';
 import { Modal } from '../../components/ui/Modal';
+import { LuxuryToast, useLuxuryToast } from '../../components/ui/LuxuryToast';
 import { SelectField } from '../../components/ui/SelectField';
 
 interface PurchaseRow {
@@ -33,6 +36,7 @@ interface PurchaseRow {
   supplier_name: string;
   supplier_business_name: string | null;
   status: string;
+  document?: string | string[] | null;
   payment_status: string;
   final_total: string;
   paid_amount: string;
@@ -62,6 +66,23 @@ function paymentStatusClasses(status: string): string {
   }
 }
 
+function parsePurchaseDocs(raw: unknown): string[] {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw.map(String).filter(Boolean);
+  if (typeof raw === 'string') {
+    const t = raw.trim();
+    if (!t) return [];
+    try {
+      const parsed = JSON.parse(t);
+      if (Array.isArray(parsed)) return parsed.map(String).filter(Boolean);
+    } catch {
+      return [t];
+    }
+    return [t];
+  }
+  return [];
+}
+
 export function PurchasesListPage() {
   const { i18n } = useTranslation();
   const isBn = i18n.language === 'bn';
@@ -78,7 +99,14 @@ export function PurchasesListPage() {
     end_date: '',
   });
   const [viewId, setViewId] = useState<number | null>(null);
+  const [memoGallery, setMemoGallery] = useState<{ ref: string; docs: string[] } | null>(null);
+  const [deleteConfirm, setDeleteConfirm] = useState<{ id: number; ref: string } | null>(null);
+  const [payModal, setPayModal] = useState<{ id: number; ref: string; due: number } | null>(null);
+  const [payAmt, setPayAmt] = useState('');
+  const [payMethod, setPayMethod] = useState('cash');
+  const [payNote, setPayNote] = useState('');
   const [errMsg, setErrMsg] = useState<string | null>(null);
+  const { toast, clear, success: showToastSuccess, error: showToastError } = useLuxuryToast();
 
   const { pageSize, setPageSize, page, setPage, hiddenCols, toggleColumn, isColVisible, paginateRows } =
     useDataTableState(25);
@@ -113,8 +141,13 @@ export function PurchasesListPage() {
     onSuccess: () => {
       setErrMsg(null);
       void qc.invalidateQueries({ queryKey: ['admin-purchases'] });
+      showToastSuccess(isBn ? 'ক্রয় অর্ডার ডিলিট হয়েছে!' : 'Purchase deleted successfully!');
     },
-    onError: (e) => setErrMsg(e instanceof Error ? e.message : 'Delete failed.'),
+    onError: (e) => {
+      const msg = e instanceof Error ? e.message : 'Delete failed.';
+      setErrMsg(msg);
+      showToastError(msg);
+    },
   });
 
   const statusMut = useMutation({
@@ -125,6 +158,22 @@ export function PurchasesListPage() {
       }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['admin-purchases'] }),
     onError: (e) => setErrMsg(e instanceof Error ? e.message : 'Status update failed.'),
+  });
+
+  const payMut = useMutation({
+    mutationFn: (body: { transaction_id: number; amount: number; method: string; note: string }) =>
+      apiRequest('/purchases/add-payment', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => {
+      setPayModal(null);
+      setPayAmt('');
+      setPayNote('');
+      void qc.invalidateQueries({ queryKey: ['admin-purchases'] });
+      showToastSuccess(isBn ? 'পেমেন্ট সফলভাবে যুক্ত হয়েছে!' : 'Payment recorded successfully!');
+    },
+    onError: (e) => showToastError(e instanceof Error ? e.message : 'Payment failed.'),
   });
 
   const purchases = data?.purchases ?? [];
@@ -546,6 +595,40 @@ export function PurchasesListPage() {
                               <Eye className="w-3.5 h-3.5" />
                             </button>
 
+                            {(() => {
+                              const docs = parsePurchaseDocs(p.document);
+                              if (docs.length === 0) return null;
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => setMemoGallery({ ref: p.ref_no, docs })}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-500/10 text-indigo-600 hover:bg-indigo-500/20 text-[11px] font-bold transition-colors cursor-pointer"
+                                  title={isBn ? 'মেমো দেখুন' : 'View Memos'}
+                                >
+                                  <Paperclip className="w-3 h-3" />
+                                  <span>{docs.length}</span>
+                                </button>
+                              );
+                            })()}
+
+                            {Number(p.due_amount || 0) > 0.01 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const d = Number(p.due_amount || 0);
+                                  setPayModal({ id: p.id, ref: p.ref_no, due: d });
+                                  setPayAmt(String(d));
+                                  setPayMethod('cash');
+                                  setPayNote('');
+                                }}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/20 text-[11px] font-bold transition-colors cursor-pointer"
+                                title={isBn ? 'বাকি পরিশোধ করুন' : 'Pay Due'}
+                              >
+                                <DollarSign className="w-3 h-3" />
+                                <span>{isBn ? 'পরিশোধ' : 'Pay'}</span>
+                              </button>
+                            )}
+
                             {p.status !== 'received' && (
                               <button
                                 type="button"
@@ -571,17 +654,7 @@ export function PurchasesListPage() {
                             <Can permission="purchase.delete">
                               <button
                                 type="button"
-                                onClick={() => {
-                                  if (
-                                    window.confirm(
-                                      isBn
-                                        ? `ক্রয় অর্ডার ${p.ref_no} ডিলিট করতে চান?`
-                                        : `Delete purchase ${p.ref_no}?`
-                                    )
-                                  ) {
-                                    delMut.mutate(p.id);
-                                  }
-                                }}
+                                onClick={() => setDeleteConfirm({ id: p.id, ref: p.ref_no })}
                                 className="p-1.5 rounded-lg bg-rose-500/10 text-rose-600 hover:bg-rose-500/20 transition-colors cursor-pointer"
                                 title={isBn ? 'ডিলিট' : 'Delete'}
                               >
@@ -850,6 +923,187 @@ export function PurchasesListPage() {
           </div>
         )}
       </Modal>
+
+      <Modal
+        open={memoGallery !== null}
+        onClose={() => setMemoGallery(null)}
+        title={
+          memoGallery
+            ? `${isBn ? 'সাপ্লায়ার মেমো গ্যালারি' : 'Supplier Memo Gallery'} — ${memoGallery.ref}`
+            : ''
+        }
+        maxWidth="max-w-4xl"
+      >
+        {memoGallery && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-h-[70vh] overflow-y-auto p-1">
+              {memoGallery.docs.map((path, idx) => {
+                const url = path.startsWith('http')
+                  ? path
+                  : `${API_ORIGIN}/${path.replace(/^\/+/, '')}`;
+                const isPdf = path.toLowerCase().endsWith('.pdf');
+                return (
+                  <div
+                    key={idx}
+                    className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 flex flex-col gap-2"
+                  >
+                    <div className="flex items-center justify-between text-xs font-bold text-slate-700">
+                      <span>
+                        {isBn ? `মেমো পাতা #${idx + 1}` : `Memo Page #${idx + 1}`}
+                      </span>
+                      <a
+                        href={url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-indigo-600 hover:underline"
+                      >
+                        {isBn ? 'নতুন ট্যাবে খুলুন' : 'Open Full'}
+                      </a>
+                    </div>
+                    {isPdf ? (
+                      <a
+                        href={url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-indigo-300 bg-white py-10 text-indigo-600 hover:bg-indigo-50"
+                      >
+                        <FileText className="w-8 h-8" />
+                        <span className="text-xs font-bold">PDF Document #{idx + 1}</span>
+                      </a>
+                    ) : (
+                      <a href={url} target="_blank" rel="noreferrer">
+                        <img
+                          src={url}
+                          alt={`Memo ${idx + 1}`}
+                          className="w-full max-h-80 object-contain rounded-lg bg-white border border-slate-200"
+                        />
+                      </a>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={deleteConfirm !== null}
+        onClose={() => setDeleteConfirm(null)}
+        title={isBn ? 'ক্রয় অর্ডার ডিলিট নিশ্চিত করুন' : 'Confirm Delete Purchase'}
+        maxWidth="max-w-md"
+      >
+        {deleteConfirm && (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-600">
+              {isBn
+                ? `আপনি কি ক্রয় অর্ডার "${deleteConfirm.ref}" ডিলিট করতে চান? ডিলিট করলে এর স্টক সমন্বয় হয়ে যাবে।`
+                : `Are you sure you want to delete purchase "${deleteConfirm.ref}"?`}
+            </p>
+            <div className="flex justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setDeleteConfirm(null)}
+                className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                {isBn ? 'বাতিল' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                disabled={delMut.isPending}
+                onClick={() => {
+                  delMut.mutate(deleteConfirm.id);
+                  setDeleteConfirm(null);
+                }}
+                className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
+              >
+                {isBn ? 'হ্যাঁ, ডিলিট করুন' : 'Yes, Delete'}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={payModal !== null}
+        onClose={() => setPayModal(null)}
+        title={payModal ? `${isBn ? 'বাকি পরিশোধ' : 'Pay Due'} — ${payModal.ref}` : ''}
+        maxWidth="max-w-md"
+      >
+        {payModal && (
+          <div className="space-y-3 text-xs">
+            <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-rose-800 font-bold">
+              {isBn ? 'মোট বাকি:' : 'Remaining Due:'} {formatBDT(payModal.due)}
+            </div>
+            <div>
+              <label className="block font-semibold opacity-75 mb-1">
+                {isBn ? 'পরিশোধের পরিমাণ *' : 'Amount *'}
+              </label>
+              <input
+                type="number"
+                step="any"
+                min={0.01}
+                max={payModal.due}
+                value={payAmt}
+                onChange={(e) => setPayAmt(e.target.value)}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl ss-num font-bold"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold opacity-75 mb-1">
+                {isBn ? 'পেমেন্ট মাধ্যম' : 'Method'}
+              </label>
+              <select
+                value={payMethod}
+                onChange={(e) => setPayMethod(e.target.value)}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl font-semibold"
+              >
+                <option value="cash">Cash (নগদ)</option>
+                <option value="bkash">bKash</option>
+                <option value="nagad">Nagad</option>
+                <option value="bank_transfer">Bank Transfer</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold opacity-75 mb-1">
+                {isBn ? 'নোট (ঐচ্ছিক)' : 'Note'}
+              </label>
+              <input
+                type="text"
+                value={payNote}
+                onChange={(e) => setPayNote(e.target.value)}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setPayModal(null)}
+                className="rounded-xl border border-slate-300 px-4 py-2 font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                {isBn ? 'বাতিল' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                disabled={payMut.isPending || !(Number(payAmt) > 0)}
+                onClick={() =>
+                  payMut.mutate({
+                    transaction_id: payModal.id,
+                    amount: Number(payAmt),
+                    method: payMethod,
+                    note: payNote,
+                  })
+                }
+                className="rounded-xl bg-emerald-600 px-4 py-2 font-bold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+              >
+                {isBn ? 'পেমেন্ট সেভ করুন' : 'Save Payment'}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <LuxuryToast toast={toast} onClose={clear} />
     </div>
   );
 }

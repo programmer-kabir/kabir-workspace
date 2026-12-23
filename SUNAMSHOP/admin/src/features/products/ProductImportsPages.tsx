@@ -29,6 +29,7 @@ interface ImportProductDraft {
   not_for_selling: boolean;
   imageFile: File | null;
   previewUrl: string | null;
+  image_url: string;
 }
 
 function parseCsvRows(text: string): string[][] {
@@ -180,16 +181,44 @@ export function ImportProductsPage() {
         enable_stock: true,
         not_for_selling: false,
         imageFile: null,
-        previewUrl: null,
+        previewUrl: /^https?:\/\//i.test((r[idx('image')] ?? r[idx('image_url')] ?? '').trim())
+          ? (r[idx('image')] ?? r[idx('image_url')] ?? '').trim()
+          : null,
+        image_url: (r[idx('image')] ?? r[idx('image_url')] ?? '').trim(),
       };
     }).filter((d) => d.name !== '');
 
     setDrafts(parsed);
     setSelectedIds([]);
+    if (parsed.length > 0) {
+      success(`CSV থেকে ${parsed.length}টি পণ্য লোড হয়েছে!`);
+    }
   };
 
   const updateDraft = (id: string, patch: Partial<ImportProductDraft>) => {
     setDrafts((prev) => prev.map((d) => (d.id === id ? { ...d, ...patch } : d)));
+  };
+
+  const getMissingFields = (d: ImportProductDraft): string[] => {
+    const missing: string[] = [];
+    if (!d.name.trim()) missing.push('name');
+    if (!(Number(d.sell_price) > 0)) missing.push('sell_price');
+    if (!d.unit.trim()) missing.push('unit');
+    const hasCat = Boolean(
+      meta?.categories?.some(
+        (c) => c.parent_id === 0 && d.category !== '' && c.name.toLowerCase() === d.category.toLowerCase()
+      )
+    );
+    if (!hasCat) missing.push('category');
+    const hasSub = Boolean(
+      meta?.categories?.some(
+        (c) => c.parent_id > 0 && d.sub_category !== '' && c.name.toLowerCase() === d.sub_category.toLowerCase()
+      )
+    );
+    if (!hasSub) missing.push('sub_category');
+    if (!(Number(d.purchase_price) > 0)) missing.push('purchase_price');
+    if (d.opening_stock.trim() === '') missing.push('opening_stock');
+    return missing;
   };
 
   const handleSaveAll = async () => {
@@ -241,6 +270,7 @@ export function ImportProductsPage() {
         default_sell_price: sp,
         description: d.description,
         description_en: d.description_en,
+        ...(d.imageFile ? {} : d.image_url.trim() ? { image_url: d.image_url.trim() } : {}),
       };
 
       try {
@@ -260,7 +290,7 @@ export function ImportProductsPage() {
     await qc.invalidateQueries({ queryKey: ['admin-products'] });
     setSaving(false);
     success(`${savedCount}টি পণ্য সফলভাবে সেভ হয়েছে!`);
-    setTimeout(() => navigate('/products'), 800);
+    setTimeout(() => navigate('/products'), 2000);
   };
 
   return (
@@ -273,7 +303,47 @@ export function ImportProductsPage() {
           </p>
         </div>
         {drafts.length > 0 && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-100">
+              <ImagePlus className="h-3.5 w-3.5" />
+              <span>Bulk Images (1, 2, 3...)</span>
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                className="hidden"
+                onChange={(e) => {
+                  const files = e.target.files;
+                  if (!files || files.length === 0) return;
+                  const entries: { idx: number; file: File }[] = [];
+                  Array.from(files).forEach((file) => {
+                    const m = file.name.match(/(\d+)/);
+                    if (!m) return;
+                    const idx = Number(m[1]) - 1;
+                    if (idx >= 0 && idx < drafts.length) {
+                      entries.push({ idx, file });
+                    }
+                  });
+                  if (entries.length > 0) {
+                    setDrafts((prev) => {
+                      const next = [...prev];
+                      entries.forEach(({ idx, file }) => {
+                        next[idx] = {
+                          ...next[idx],
+                          imageFile: file,
+                          previewUrl: URL.createObjectURL(file),
+                        };
+                      });
+                      return next;
+                    });
+                    success(`${entries.length}টি ছবি সিরিয়াল অনুযায়ী যুক্ত হয়েছে!`);
+                  } else {
+                    showErr('ছবির নামে কোনো সিরিয়াল নম্বর (1, 2, 3...) পাওয়া যায়নি।');
+                  }
+                  e.target.value = '';
+                }}
+              />
+            </label>
             <button
               type="button"
               onClick={() => setDrafts([])}
@@ -283,9 +353,14 @@ export function ImportProductsPage() {
             </button>
             <button
               type="button"
-              disabled={saving}
+              disabled={saving || drafts.some((d) => getMissingFields(d).length > 0)}
+              title={
+                drafts.some((d) => getMissingFields(d).length > 0)
+                  ? 'name, sell_price, unit, category, sub_category, purchase_price, opening_stock সব পূরণ করুন'
+                  : undefined
+              }
               onClick={() => void handleSaveAll()}
-              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {saving ? (
                 <>
@@ -427,8 +502,14 @@ export function ImportProductsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {drafts.map((d, idx) => (
-                <tr key={d.id} className="hover:bg-slate-50/60">
+              {drafts.map((d, idx) => {
+                const missing = getMissingFields(d);
+                const hasIssue = missing.length > 0;
+                return (
+                <tr
+                  key={d.id}
+                  className={hasIssue ? 'bg-rose-50/90 hover:bg-rose-100/70' : 'hover:bg-slate-50/60'}
+                >
                   <td className="p-3">
                     <input
                       type="checkbox"
@@ -439,6 +520,11 @@ export function ImportProductsPage() {
                         )
                       }
                     />
+                    {hasIssue && (
+                      <div className="mt-1 text-[10px] font-bold text-rose-700 whitespace-nowrap">
+                        বাকি: {missing.join(', ')}
+                      </div>
+                    )}
                   </td>
                   <td className="p-3 font-mono opacity-60">#{idx + 1}</td>
                   <td className="p-3">
@@ -589,7 +675,8 @@ export function ImportProductsPage() {
                     </div>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

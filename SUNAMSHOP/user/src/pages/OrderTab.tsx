@@ -223,6 +223,7 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
   const [reviewSubmitting, setReviewSubmitting] = useState(false);
+  const [reviewErr, setReviewErr] = useState<string | null>(null);
   const [wishlist, setWishlist] = useState<number[]>(() => {
     try {
       const raw = localStorage.getItem('sunamshop_wishlist');
@@ -270,6 +271,7 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
     e.preventDefault();
     if (!detailProduct) return;
     setReviewSubmitting(true);
+    setReviewErr(null);
     try {
       await userApi('/portal/reviews.php', {
         method: 'POST',
@@ -281,8 +283,10 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
       });
       setReviewComment('');
       await qc.invalidateQueries({ queryKey: ['product-reviews', detailProduct.product_id] });
-    } catch {
-      // handled gracefully
+    } catch (err) {
+      setReviewErr(
+        err instanceof Error ? err.message : bn ? 'রিভিউ সেভ করা যায়নি।' : 'Failed to submit review.'
+      );
     } finally {
       setReviewSubmitting(false);
     }
@@ -372,11 +376,15 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
             const prod = products.find((p) => p.sku === item.sku);
             if (!prod) continue;
             if (prod.enable_stock && prod.stock_qty <= 0) continue;
-            const existing = next.find((c) => c.variation_id === prod.variation_id);
-            if (existing) {
-              existing.qty += item.qty;
+            const existingIdx = next.findIndex((c) => c.variation_id === prod.variation_id);
+            if (existingIdx >= 0) {
+              const cur = next[existingIdx];
+              const desired = cur.qty + item.qty;
+              const capped = prod.enable_stock ? Math.min(desired, prod.stock_qty) : desired;
+              next[existingIdx] = { ...cur, qty: capped };
             } else {
-              next.push({ ...prod, qty: item.qty });
+              const capped = prod.enable_stock ? Math.min(item.qty, prod.stock_qty) : item.qty;
+              next.push({ ...prod, qty: Math.max(1, capped) });
             }
           }
           return next;
@@ -653,6 +661,11 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
 
           {/* Add Review Form */}
           <form onSubmit={handleReviewSubmit} className="rounded-xl bg-slate-50 p-4 space-y-3">
+            {reviewErr && (
+              <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700">
+                {reviewErr}
+              </div>
+            )}
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-slate-700">
                 {bn ? 'আপনার রেটিং দিন:' : 'Your Rating:'}
@@ -1234,11 +1247,28 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
               </div>
               <div className="max-h-40 space-y-2 overflow-y-auto text-xs">
                 {cart.map((c) => (
-                  <div key={c.variation_id} className="flex items-center justify-between">
-                    <span className="truncate pr-2 font-semibold text-slate-800">{c.name}</span>
-                    <span className="shrink-0 font-bold tabular-nums text-indigo-700">
-                      {c.qty} × {formatMoney(c.price)}
-                    </span>
+                  <div key={c.variation_id} className="flex items-center justify-between gap-2">
+                    <span className="truncate font-semibold text-slate-800">{c.name}</span>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => updateQty(c.variation_id, -1)}
+                        className="flex h-6 w-6 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 font-bold text-slate-700"
+                      >
+                        -
+                      </button>
+                      <span className="w-5 text-center font-bold tabular-nums">{c.qty}</span>
+                      <button
+                        type="button"
+                        onClick={() => updateQty(c.variation_id, 1)}
+                        className="flex h-6 w-6 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 font-bold text-slate-700"
+                      >
+                        +
+                      </button>
+                      <span className="ml-1 font-bold tabular-nums text-indigo-700">
+                        {formatMoney(c.price * c.qty)}
+                      </span>
+                    </div>
                   </div>
                 ))}
               </div>

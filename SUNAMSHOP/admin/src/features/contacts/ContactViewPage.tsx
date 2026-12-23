@@ -20,7 +20,7 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
-import { apiRequest } from '../../lib/api';
+import { API_ORIGIN, apiRequest } from '../../lib/api';
 import { formatBDDateTime, formatBDT } from '../../lib/formatters';
 import { paymentMethodLabel } from '../../lib/sales-constants';
 import {
@@ -295,15 +295,38 @@ export function ContactViewPage() {
       {/* Header Card */}
       <div className="bg-white rounded-2xl border border-slate-500/15 px-5 py-4 shadow-2xs flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3.5">
-          <div
-            style={{
-              backgroundColor: 'var(--ss-accent)',
-              color: 'var(--ss-sidebar-active-text)',
-            }}
-            className="w-12 h-12 rounded-2xl flex items-center justify-center text-base font-extrabold shrink-0 shadow-xs"
-          >
-            {initial}
-          </div>
+          {(() => {
+            const rec = c as unknown as Record<string, unknown>;
+            let imgPath = typeof rec.image === 'string' ? rec.image : '';
+            if (!imgPath) {
+              try {
+                const rawCf = rec.custom_fields_json;
+                const cf = typeof rawCf === 'string' ? JSON.parse(rawCf) : rawCf;
+                if (cf && typeof cf === 'object' && typeof (cf as Record<string, unknown>).image === 'string') {
+                  imgPath = (cf as Record<string, unknown>).image as string;
+                }
+              } catch {
+                imgPath = '';
+              }
+            }
+            return imgPath ? (
+              <img
+                src={imgPath.startsWith('http') ? imgPath : `${API_ORIGIN}/${imgPath.replace(/^\/+/, '')}`}
+                alt={c.name}
+                className="w-12 h-12 rounded-2xl object-cover shrink-0 shadow-xs border border-slate-300"
+              />
+            ) : (
+              <div
+                style={{
+                  backgroundColor: 'var(--ss-accent)',
+                  color: 'var(--ss-sidebar-active-text)',
+                }}
+                className="w-12 h-12 rounded-2xl flex items-center justify-center text-base font-extrabold shrink-0 shadow-xs"
+              >
+                {initial}
+              </div>
+            );
+          })()}
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-lg sm:text-xl font-bold tracking-tight">{c.name}</h1>

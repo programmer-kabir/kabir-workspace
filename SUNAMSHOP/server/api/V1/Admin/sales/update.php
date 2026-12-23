@@ -64,13 +64,27 @@ $result = Database::transaction(function (PDO $db) use ($authUser, $input, $id):
         if (!$sale) {
             Response::error('Sale not found.', 404);
         }
+        if ($sale['status'] !== 'final') {
+            Response::error('Only finalized sales can receive payments.', 422);
+        }
         BusinessRules::enforceLocationAccess($authUser, (int) $sale['location_id']);
         BusinessRules::enforceTransactionEditDays($db, $businessId, (string) $sale['transaction_date']);
         $amt = max(0.0, (float) ($input['amount'] ?? 0));
         if ($amt <= 0) {
             Response::error('Payment amount must be greater than 0.', 422);
         }
+        $prevStmt = $db->prepare('SELECT COALESCE(SUM(amount), 0) FROM transaction_payments WHERE transaction_id = :tx');
+        $prevStmt->execute([':tx' => $id]);
+        $alreadyPaid = (float) $prevStmt->fetchColumn();
+        $remaining   = max(0.0, (float) $sale['final_total'] - $alreadyPaid);
+        if ($remaining <= 0.009) {
+            Response::error('This sale is already fully paid.', 422);
+        }
+        $amt = min($amt, $remaining);
         $methodName = trim((string) ($input['method'] ?? 'cash'));
+        if (!in_array($methodName, SalesService::PAYMENT_METHODS, true)) {
+            $methodName = 'cash';
+        }
         if (strtolower($methodName) === 'advance') {
             BusinessRules::consumeContactAdvance($db, $businessId, (int) $sale['contact_id'], $amt);
         }

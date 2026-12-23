@@ -13,14 +13,16 @@ $pdo        = Database::connection();
 $businessId = (int) $authUser['business_id'];
 $locationId = (int) ($_GET['location_id'] ?? 0);
 
-$sql = 'SELECT t.id, t.invoice_no, t.transaction_date, t.final_total,
-               c.name AS customer_name, c.mobile AS customer_mobile,
+$nameExpr = UserModel::nameExpr('cu');
+$sql = "SELECT t.id, t.invoice_no, t.transaction_date, t.final_total,
+               {$nameExpr} AS customer_name, cu.phone AS customer_mobile,
                bl.name AS location_name,
                COALESCE((SELECT SUM(tp.amount) FROM transaction_payments tp WHERE tp.transaction_id = t.id), 0) AS paid_amount
         FROM transactions t
         LEFT JOIN contacts c ON c.id = t.contact_id
+        LEFT JOIN users cu ON cu.id = c.user_id
         LEFT JOIN business_locations bl ON bl.id = t.location_id
-        WHERE t.business_id = :biz AND t.type = "sell" AND t.status = "final" AND t.payment_status IN ("due", "partial")';
+        WHERE t.business_id = :biz AND t.type = \"sell\" AND t.status = \"final\" AND t.payment_status IN (\"due\", \"partial\")";
 $params = [':biz' => $businessId];
 if ($locationId > 0) {
     $sql .= ' AND t.location_id = :lid';

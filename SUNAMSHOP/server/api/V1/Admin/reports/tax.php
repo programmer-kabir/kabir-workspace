@@ -27,11 +27,13 @@ if ($contactId > 0) {
 }
 $where .= ReportService::appendDateFilter('t.transaction_date', $range['start'], $range['end'], $params, 'dt');
 
+$cNameExpr = UserModel::nameExpr('cu');
 $sql = "SELECT t.id, t.type, t.transaction_date, t.ref_no, t.invoice_no, t.final_total, t.tax_amount,
-               t.discount_amount, c.id AS contact_id, c.type AS contact_type, c.name AS contact_name, c.tax_number,
+               t.discount_amount, c.id AS contact_id, c.type AS contact_type, {$cNameExpr} AS contact_name, c.tax_number,
                COALESCE((SELECT GROUP_CONCAT(DISTINCT tp.method SEPARATOR ', ') FROM transaction_payments tp WHERE tp.transaction_id = t.id), '') AS payment_methods
         FROM transactions t
         LEFT JOIN contacts c ON c.id = t.contact_id
+        LEFT JOIN users cu ON cu.id = c.user_id
         WHERE t.business_id = :biz AND t.tax_amount > 0 {$where}
         ORDER BY t.transaction_date DESC
         LIMIT 300";

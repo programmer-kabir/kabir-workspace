@@ -610,6 +610,12 @@ export function PurchasesTab({ onReorder }: { onReorder?: () => void } = {}) {
                       return;
                     }
                     const inv = detail.invoice;
+                    const esc = (v: unknown) =>
+                      String(v ?? '')
+                        .replace(/&/g, '&amp;')
+                        .replace(/</g, '&lt;')
+                        .replace(/>/g, '&gt;')
+                        .replace(/"/g, '&quot;');
                     const rowsHtml =
                       detail.items.length > 0
                         ? detail.items
@@ -617,7 +623,7 @@ export function PurchasesTab({ onReorder }: { onReorder?: () => void } = {}) {
                               (it, idx) => `
                         <tr>
                           <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:center;">${idx + 1}</td>
-                          <td style="padding:8px;border-bottom:1px solid #e2e8f0;">${it.product_name} <span style="color:#64748b;font-size:11px;">(${it.sku})</span></td>
+                          <td style="padding:8px;border-bottom:1px solid #e2e8f0;">${esc(it.product_name)} <span style="color:#64748b;font-size:11px;">(${esc(it.sku)})</span></td>
                           <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:center;">${Number(it.quantity)}</td>
                           <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:right;">৳ ${Number(it.unit_price_inc_tax).toFixed(2)}</td>
                           <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:600;">৳ ${Number(it.line_total).toFixed(2)}</td>
@@ -631,12 +637,17 @@ export function PurchasesTab({ onReorder }: { onReorder?: () => void } = {}) {
                           }</td></tr>`;
                     const subTotalVal =
                       detailCalc.itemsGross > 0 ? detailCalc.itemsGross : Number(inv.final_total);
+                    const totalDiscVal = detailCalc.productDiscTotal + detailCalc.orderDiscVal;
+                    const taxVal = Number(inv.tax_amount || 0);
+                    const shipVal = Number(inv.shipping_charges || 0);
+                    const invDiscVal = Number(inv.investor_discount_amount || 0);
+                    const paidVal = Math.max(0, Number(inv.final_total) - Number(inv.due_amount));
                     win.document.write(`
                       <!doctype html>
                       <html>
                         <head>
                           <meta charset="utf-8" />
-                          <title>Invoice #${inv.invoice_no}</title>
+                          <title>Invoice #${esc(inv.invoice_no)}</title>
                           <style>
                             body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; padding: 32px; max-width: 760px; margin: 0 auto; }
                             .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #0f172a; padding-bottom: 16px; margin-bottom: 20px; }
@@ -657,9 +668,9 @@ export function PurchasesTab({ onReorder }: { onReorder?: () => void } = {}) {
                               <div style="font-size:12px;color:#64748b;margin-top:4px;">Cash Memo / Customer Invoice</div>
                             </div>
                             <div class="meta">
-                              <div><strong>Invoice:</strong> #${inv.invoice_no}</div>
-                              <div><strong>Date:</strong> ${inv.transaction_date}</div>
-                              <div><strong>Status:</strong> ${inv.payment_status.toUpperCase()}</div>
+                              <div><strong>Invoice:</strong> #${esc(inv.invoice_no)}</div>
+                              <div><strong>Date:</strong> ${esc(inv.transaction_date)}</div>
+                              <div><strong>Status:</strong> ${esc(inv.payment_status.toUpperCase())}</div>
                             </div>
                           </div>
                           <table>
@@ -675,11 +686,14 @@ export function PurchasesTab({ onReorder }: { onReorder?: () => void } = {}) {
                             <tbody>${rowsHtml}</tbody>
                           </table>
                           <div class="totals">
-                            <div><span>Subtotal:</span><span>৳ ${Math.ceil(subTotalVal)}</span></div>
-                            <div><span>Discount:</span><span>- ৳ ${Math.floor(detailCalc.productDiscTotal + detailCalc.orderDiscVal)}</span></div>
-                            <div class="grand"><span>Net Total:</span><span>৳ ${Math.ceil(Number(inv.final_total))}</span></div>
-                            <div><span>Paid:</span><span>৳ ${Math.ceil(Number(inv.final_total) - Number(inv.due_amount))}</span></div>
-                            <div><span>Due:</span><span>৳ ${Math.ceil(Number(inv.due_amount))}</span></div>
+                            <div><span>Subtotal:</span><span>৳ ${subTotalVal.toFixed(2)}</span></div>
+                            ${totalDiscVal > 0 ? `<div><span>Discount:</span><span>- ৳ ${totalDiscVal.toFixed(2)}</span></div>` : ''}
+                            ${taxVal > 0 ? `<div><span>Tax:</span><span>+ ৳ ${taxVal.toFixed(2)}</span></div>` : ''}
+                            ${shipVal > 0 ? `<div><span>Shipping:</span><span>+ ৳ ${shipVal.toFixed(2)}</span></div>` : ''}
+                            ${invDiscVal > 0 ? `<div><span>Investor Discount:</span><span>- ৳ ${invDiscVal.toFixed(2)}</span></div>` : ''}
+                            <div class="grand"><span>Net Total:</span><span>৳ ${Number(inv.final_total).toFixed(2)}</span></div>
+                            <div><span>Paid:</span><span>৳ ${paidVal.toFixed(2)}</span></div>
+                            <div><span>Due:</span><span>৳ ${Number(inv.due_amount).toFixed(2)}</span></div>
                           </div>
                           <script>window.onload = () => { window.print(); };</script>
                         </body>
@@ -706,12 +720,17 @@ export function PurchasesTab({ onReorder }: { onReorder?: () => void } = {}) {
               <div className="p-10 text-center text-sm text-slate-500">
                 {bn ? 'বিস্তারিত লোড হচ্ছে...' : 'Loading...'}
               </div>
+            ) : detailQuery.isError ? (
+              <div className="p-10 text-center text-sm font-semibold text-rose-600">
+                {bn ? 'ইনভয়েসের বিস্তারিত লোড করা যায়নি।' : 'Failed to load invoice details.'}
+              </div>
             ) : detail && detailCalc ? (
               <div className="space-y-4 p-4 text-sm sm:p-5">
                 {/* Live Order Status Tracker */}
                 {(() => {
                   const rawStatus = (detail.invoice.shipping_status || 'ordered').toLowerCase();
-                  if (rawStatus === 'cancelled') {
+                  const orderStatus = (detail.invoice.order_status || '').toLowerCase();
+                  if (rawStatus === 'cancelled' || orderStatus === 'cancelled') {
                     return (
                       <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-bold text-rose-700">
                         {bn ? '✕ এই অর্ডারটি বাতিল করা হয়েছে' : '✕ This order has been cancelled'}

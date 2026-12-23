@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, CreditCard, FileText, Package, Printer, Save, ShoppingBag, Trash2, Truck, UserPlus } from 'lucide-react';
+import { ArrowLeft, CreditCard, FileText, Package, Plus, Printer, Save, ShoppingBag, Trash2, Truck, UserPlus } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
 import { formatBDT } from '../../lib/formatters';
@@ -17,6 +17,7 @@ interface SaleLine {
   variation_id: number;
   name: string;
   sku: string;
+  current_stock?: number;
   quantity: number;
   unit_price_before_discount: number;
   line_discount_type: 'fixed' | 'percentage';
@@ -71,6 +72,28 @@ export function SaleFormPage() {
   const [printDocs, setPrintDocs] = useState<PrintableSaleDetail[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const [bulkCatId, setBulkCatId] = useState('all');
+
+  const { data: catalogRes } = useQuery({
+    queryKey: ['admin-products-for-sale'],
+    queryFn: () =>
+      apiRequest<{
+        products: Array<{
+          id: number;
+          name: string;
+          sku: string;
+          category_id: number | null;
+          primary_variation_id: number;
+          default_sell_price?: string | number;
+          sell_price_inc_tax?: string | number;
+          current_stock?: string | number;
+        }>;
+        meta: {
+          categories: Array<{ id: number; name: string; parent_id: number }>;
+        };
+      }>('/products/list'),
+  });
 
   const { data: custRes } = useQuery({
     queryKey: ['admin-sale-customers'],
@@ -165,6 +188,7 @@ export function SaleFormPage() {
               ? `${item.product_name} (${item.variation_name})`
               : item.product_name,
           sku: item.sub_sku,
+          current_stock: item.qty_available !== undefined ? Math.round(Number(item.qty_available)) : undefined,
           quantity: 1,
           unit_price_before_discount: Number(item.default_sell_price || 0),
           line_discount_type: 'fixed',
@@ -502,13 +526,79 @@ export function SaleFormPage() {
           </span>
         </div>
 
-        <ProductSearchBox locationId={locationId} onSelect={addLine} />
+        <div className="flex flex-wrap gap-2.5 items-center">
+          <div className="flex-1 min-w-[240px]">
+            <ProductSearchBox locationId={locationId} onSelect={addLine} />
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <select
+              value={bulkCatId}
+              onChange={(e) => setBulkCatId(e.target.value)}
+              className="px-2.5 py-2 rounded-xl border border-slate-500/20 bg-slate-500/5 text-xs font-semibold"
+            >
+              <option value="all">{isBn ? 'সব ক্যাটাগরি (স্টক আছে)' : 'All In-Stock Categories'}</option>
+              {(catalogRes?.meta?.categories ?? [])
+                .filter((c) => c.parent_id === 0)
+                .map((c) => (
+                  <option key={c.id} value={String(c.id)}>
+                    {c.name}
+                  </option>
+                ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => {
+                const prods = catalogRes?.products ?? [];
+                const filtered = prods.filter((p) => {
+                  const catMatch =
+                    bulkCatId === 'all' || String(p.category_id ?? '') === bulkCatId;
+                  return catMatch && Number(p.current_stock || 0) > 0;
+                });
+                if (filtered.length === 0) return;
+                setLines((prev) => {
+                  const existingVids = new Set(prev.map((l) => l.variation_id));
+                  const additions = filtered
+                    .filter((p) => p.primary_variation_id && !existingVids.has(p.primary_variation_id))
+                    .map((p) => ({
+                      product_id: p.id,
+                      variation_id: p.primary_variation_id,
+                      name: p.name,
+                      sku: p.sku || '',
+                      current_stock: Math.round(Number(p.current_stock || 0)),
+                      quantity: 1,
+                      unit_price_before_discount: Number(p.sell_price_inc_tax ?? p.default_sell_price ?? 0),
+                      line_discount_type: 'fixed' as const,
+                      line_discount_amount: 0,
+                      tax_id: '',
+                      sell_line_note: '',
+                    }));
+                  return [...prev, ...additions];
+                });
+              }}
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 text-xs font-bold cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{isBn ? 'লোড' : 'Load'}</span>
+            </button>
+            {lines.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setLines([])}
+                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 hover:bg-rose-100 text-xs font-bold cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{isBn ? 'খালি করুন' : 'Clear'}</span>
+              </button>
+            )}
+          </div>
+        </div>
 
         <div className="overflow-x-auto text-xs rounded-xl border border-slate-500/15 ss-thin-scroll">
-          <table className="w-full text-left">
+          <table className="w-full text-left border-collapse">
             <thead className="bg-slate-500/8 border-b border-slate-500/15 text-[11px] uppercase tracking-wider opacity-80 whitespace-nowrap">
               <tr>
-                <th className="py-3 px-4 font-bold">{isBn ? 'পণ্যের নাম' : 'Item Name'}</th>
+                <th className="py-3 px-3 font-bold w-10">#</th>
+                <th className="py-3 px-3.5 font-bold">{isBn ? 'পণ্যের নাম' : 'Item Name'}</th>
                 <th className="py-3 px-3 w-28 font-bold">{isBn ? 'পরিমাণ' : 'Quantity'}</th>
                 <th className="py-3 px-3 w-32 font-bold">{isBn ? 'একক মূল্য (৳)' : 'Unit Price (৳)'}</th>
                 <th className="py-3 px-3 w-36 font-bold">{isBn ? 'ডিসকাউন্ট' : 'Discount'}</th>
@@ -520,17 +610,26 @@ export function SaleFormPage() {
             <tbody className="divide-y divide-slate-500/12">
               {lines.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-10 text-center opacity-50">
+                  <td colSpan={8} className="py-10 text-center opacity-50">
                     {isBn
-                      ? 'উপরের সার্চ বক্স থেকে পণ্য খুঁজে যোগ করুন'
-                      : 'Search and select products from the search bar above'}
+                      ? 'উপরের সার্চ বক্স থেকে পণ্য খুঁজে যোগ করুন বা ক্যাটাগরি লোড ব্যবহার করুন'
+                      : 'Search products above or use Load by Category'}
                   </td>
                 </tr>
               ) : (
                 lines.map((l, idx) => (
                   <tr key={l.variation_id} className="even:bg-slate-500/[0.025] hover:bg-slate-500/6 transition-colors">
-                    <td className="py-3 px-4">
+                    <td className="py-2.5 px-3 opacity-60 ss-num">{idx + 1}</td>
+                    <td className="py-2.5 px-3.5 min-w-[220px]">
                       <div className="font-semibold">{l.name}</div>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[11px]">
+                        {l.sku && <span className="opacity-60 font-mono">{l.sku}</span>}
+                        {l.current_stock !== undefined && (
+                          <span className="rounded bg-slate-200/80 px-1.5 py-0.2 font-semibold text-slate-700 ss-num">
+                            {isBn ? `স্টক: ${l.current_stock}` : `Stock: ${l.current_stock}`}
+                          </span>
+                        )}
+                      </div>
                       <input
                         type="text"
                         placeholder={isBn ? 'লাইন নোট / সিরিয়াল...' : 'Line note / serial...'}
@@ -540,7 +639,7 @@ export function SaleFormPage() {
                             prev.map((x, i) => (i === idx ? { ...x, sell_line_note: e.target.value } : x))
                           )
                         }
-                        className="mt-1.5 w-full px-2.5 py-1 text-[11px] border border-slate-500/15 bg-slate-500/5 rounded-lg"
+                        className="mt-1.5 w-full max-w-[260px] px-2.5 py-1 text-[11px] border border-slate-500/15 bg-slate-500/5 rounded-lg"
                       />
                     </td>
                     <td className="py-3 px-3">

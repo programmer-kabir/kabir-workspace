@@ -12,6 +12,7 @@ if ($method === 'GET') {
 
     $shipments = SalesService::fetchSalesList($pdo, $businessId, [
         'only_shipments'  => true,
+        'status'          => 'final',
         'location_id'     => (int) ($_GET['location_id'] ?? 0),
         'contact_id'      => (int) ($_GET['contact_id'] ?? 0),
         'created_by'      => (int) ($_GET['created_by'] ?? 0),

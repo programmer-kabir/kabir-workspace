@@ -11,7 +11,13 @@ $userId   = (int) $authUser['id'];
 $pdo      = Database::connection();
 
 // 1. Customer Summary (via contacts.user_id)
-$cStmt = $pdo->prepare('SELECT id, name, mobile, opening_balance, advance_balance FROM contacts WHERE user_id = :uid');
+$cNameExpr = UserModel::nameExpr('u');
+$cStmt = $pdo->prepare(
+    "SELECT c.id, {$cNameExpr} AS name, u.phone AS mobile, c.opening_balance, c.advance_balance
+     FROM contacts c
+     INNER JOIN users u ON u.id = c.user_id
+     WHERE c.user_id = :uid"
+);
 $cStmt->execute([':uid' => $userId]);
 $contacts = $cStmt->fetchAll(PDO::FETCH_ASSOC);
 

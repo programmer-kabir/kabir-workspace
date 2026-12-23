@@ -10,6 +10,12 @@ $authUser   = AuthMiddleware::requireAuth('admin');
 $pdo        = Database::connection();
 $businessId = (int) $authUser['business_id'];
 $input      = Response::requestJson();
+if (!empty($_POST['payload']) && is_string($_POST['payload'])) {
+    $decoded = json_decode($_POST['payload'], true);
+    if (is_array($decoded)) {
+        $input = $decoded;
+    }
+}
 
 $rawType = $input['type'] ?? 'customer';
 $type = in_array($rawType, ['supplier', 'customer', 'both'], true)
@@ -50,44 +56,80 @@ if ($dup->fetch()) {
     Response::error('Contact ID already exists.', 422);
 }
 
-$email = trim((string) ($input['email'] ?? ''));
+$email  = trim((string) ($input['email'] ?? ''));
+$prefix = trim((string) ($input['prefix'] ?? ''));
+$middle = trim((string) ($input['middle_name'] ?? ''));
+$last   = trim((string) ($input['last_name'] ?? ''));
+
+$customFields = (array) ($input['custom_fields'] ?? []);
+$contactImagePath = null;
+if (!empty($_FILES['image']['tmp_name'])) {
+    $uploadedImg = ImageService::processContactImage(
+        (string) $_FILES['image']['tmp_name'],
+        $businessId,
+        $fullName,
+        (string) ($_FILES['image']['name'] ?? 'photo.jpg')
+    );
+    if ($uploadedImg !== null) {
+        $contactImagePath = $uploadedImg;
+        $customFields['image'] = $uploadedImg;
+    }
+}
 
 $userId = null;
-if (in_array($type, ['customer', 'both'], true) && $mobile !== '') {
-    $uFind = $pdo->prepare('SELECT id FROM users WHERE phone = :p OR username = :u LIMIT 1');
-    $uFind->execute([':p' => $mobile, ':u' => $mobile]);
-    $userId = (int) ($uFind->fetchColumn() ?: 0) ?: null;
-
-    if ($userId === null) {
-        $defaultHash = password_hash($mobile, PASSWORD_BCRYPT);
-        $uIns = $pdo->prepare(
-            'INSERT INTO users (business_id, first_name, username, phone, email, password, language, allow_login, is_active)
-             VALUES (:biz, :fn, :un, :ph, :em, :pw, "bn", 1, 1)'
-        );
-        $uIns->execute([
-            ':biz' => $businessId,
-            ':fn'  => $firstName !== '' ? $firstName : $fullName,
-            ':un'  => $mobile,
-            ':ph'  => $mobile,
-            ':em'  => $email !== '' ? $email : null,
-            ':pw'  => $defaultHash,
-        ]);
-        $userId = (int) $pdo->lastInsertId();
+if ($mobile !== '' || $email !== '') {
+    $uFind = $pdo->prepare('SELECT id, profile_photo FROM users WHERE business_id = :biz AND ((:p <> "" AND phone = :p2) OR (:e <> "" AND email = :e2)) LIMIT 1');
+    $uFind->execute([':biz' => $businessId, ':p' => $mobile, ':p2' => $mobile, ':e' => $email, ':e2' => $email]);
+    $uRow = $uFind->fetch(PDO::FETCH_ASSOC);
+    if ($uRow) {
+        $userId = (int) $uRow['id'];
+        if ($contactImagePath !== null) {
+            $pdo->prepare('UPDATE users SET profile_photo = :img WHERE id = :id')->execute([':img' => $contactImagePath, ':id' => $userId]);
+        }
     }
+}
 
+if ($userId === null) {
+    $allowLogin = in_array($type, ['customer', 'both'], true) && $mobile !== '' ? 1 : 0;
+    $uname = $mobile !== '' ? $mobile : ('contact_' . $businessId . '_' . $contactCode);
+    $uChk = $pdo->prepare('SELECT id FROM users WHERE username = :u LIMIT 1');
+    $uChk->execute([':u' => $uname]);
+    if ($uChk->fetch()) {
+        $uname = 'contact_' . $businessId . '_' . $contactCode . '_' . bin2hex(random_bytes(2));
+    }
+    $defaultHash = password_hash($mobile !== '' ? $mobile : bin2hex(random_bytes(8)), PASSWORD_BCRYPT);
+    $uIns = $pdo->prepare(
+        'INSERT INTO users (business_id, prefix, first_name, middle_name, last_name, username, phone, email, password, language, profile_photo, allow_login, is_active)
+         VALUES (:biz, :pr, :fn, :mn, :ln, :un, :ph, :em, :pw, "bn", :img, :al, 1)'
+    );
+    $uIns->execute([
+        ':biz' => $businessId,
+        ':pr'  => $prefix !== '' ? $prefix : null,
+        ':fn'  => $firstName !== '' ? $firstName : $fullName,
+        ':mn'  => $middle !== '' ? $middle : null,
+        ':ln'  => $last !== '' ? $last : null,
+        ':un'  => $uname,
+        ':ph'  => $mobile !== '' ? $mobile : null,
+        ':em'  => $email !== '' ? $email : null,
+        ':pw'  => $defaultHash,
+        ':img' => $contactImagePath,
+        ':al'  => $allowLogin,
+    ]);
+    $userId = (int) $pdo->lastInsertId();
+}
+
+if (in_array($type, ['customer', 'both'], true)) {
     UserModel::ensureCustomerRole($pdo, $userId, $businessId);
 }
 
 $stmt = $pdo->prepare(
     'INSERT INTO contacts (
-        business_id, user_id, type, contact_id, supplier_business_name, prefix,
-        first_name, middle_name, last_name, name, email, mobile, tax_number,
+        business_id, user_id, type, contact_id, supplier_business_name, tax_number,
         pay_term_number, pay_term_type, credit_limit, opening_balance,
         customer_group_id, address_line_1, address_line_2, city, state, country, zip_code,
         custom_fields_json, created_by
      ) VALUES (
-        :biz, :user_id, :type, :cid, :biz_name, :prefix,
-        :fn, :mn, :ln, :name, :email, :mobile, :tax,
+        :biz, :user_id, :type, :cid, :biz_name, :tax,
         :pt_num, :pt_type, :credit, :opening,
         :cg_id, :addr1, :addr2, :city, :state, :country, :zip,
         :custom, :created_by
@@ -100,13 +142,6 @@ $stmt->execute([
     ':type'       => $type,
     ':cid'        => $contactCode,
     ':biz_name'   => trim((string) ($input['supplier_business_name'] ?? '')),
-    ':prefix'     => trim((string) ($input['prefix'] ?? '')),
-    ':fn'         => $firstName !== '' ? $firstName : $fullName,
-    ':mn'         => trim((string) ($input['middle_name'] ?? '')),
-    ':ln'         => trim((string) ($input['last_name'] ?? '')),
-    ':name'       => $fullName,
-    ':email'      => $email,
-    ':mobile'     => $mobile,
     ':tax'        => trim((string) ($input['tax_number'] ?? '')),
     ':pt_num'     => isset($input['pay_term_number']) && $input['pay_term_number'] !== '' ? (int) $input['pay_term_number'] : null,
     ':pt_type'    => in_array($input['pay_term_type'] ?? '', ['days', 'months'], true) ? $input['pay_term_type'] : null,
@@ -119,7 +154,7 @@ $stmt->execute([
     ':state'      => trim((string) ($input['state'] ?? '')),
     ':country'    => trim((string) ($input['country'] ?? '')),
     ':zip'        => trim((string) ($input['zip_code'] ?? '')),
-    ':custom'     => json_encode((array) ($input['custom_fields'] ?? []), JSON_UNESCAPED_UNICODE),
+    ':custom'     => json_encode($customFields, JSON_UNESCAPED_UNICODE),
     ':created_by' => $authUser['id'],
 ]);
 

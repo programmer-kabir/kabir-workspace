@@ -12,6 +12,12 @@ PermissionMiddleware::requirePermission($authUser, 'purchase.update');
 
 $businessId = (int) $authUser['business_id'];
 $input      = Response::requestJson();
+if (!empty($_POST['payload']) && is_string($_POST['payload'])) {
+    $decoded = json_decode($_POST['payload'], true);
+    if (is_array($decoded)) {
+        $input = $decoded;
+    }
+}
 $id         = (int) ($_GET['id'] ?? $input['id'] ?? 0);
 
 if ($id <= 0) {
@@ -199,5 +205,21 @@ $result = Database::transaction(function (PDO $db) use (
 
     return ['id' => $id, 'ref_no' => $refNo, 'final_total' => $finalTotal, 'payment_status' => $paymentStatus];
 });
+
+if (array_key_exists('existing_documents', $input) || !empty($_FILES['documents'])) {
+    $existingDocs = array_values(array_filter(
+        array_map('strval', (array) ($input['existing_documents'] ?? [])),
+        static fn(string $v): bool => $v !== ''
+    ));
+    $newDocs = !empty($_FILES['documents'])
+        ? ImageService::processPurchaseDocuments($_FILES['documents'], (int) $id)
+        : [];
+    $allDocs = array_values(array_unique(array_merge($existingDocs, $newDocs)));
+    Database::connection()->prepare('UPDATE transactions SET document = :doc WHERE id = :id')->execute([
+        ':doc' => !empty($allDocs) ? json_encode($allDocs, JSON_UNESCAPED_SLASHES) : null,
+        ':id'  => (int) $id,
+    ]);
+    $result['documents'] = $allDocs;
+}
 
 Response::json($result);

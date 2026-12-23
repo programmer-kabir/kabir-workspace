@@ -75,6 +75,7 @@ function PortalShell() {
         }>;
         unread_count: number;
       }>('/portal/notifications.php'),
+    enabled: Boolean(user),
     refetchInterval: 30_000,
   });
 

@@ -1,4 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { BD_ALL_DISTRICTS, BD_DIVISIONS, BD_DIVISIONS_DISTRICTS } from '../../lib/bd-locations';
+import { LuxuryToast, useLuxuryToast } from '../../components/ui/LuxuryToast';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -19,7 +21,7 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
-import { apiRequest } from '../../lib/api';
+import { API_ORIGIN, apiRequest } from '../../lib/api';
 import { formatBDT } from '../../lib/formatters';
 import { Can } from '../../lib/permissions';
 import {
@@ -87,6 +89,19 @@ export function ContactsListPage({ defaultType }: { defaultType?: 'customer' | '
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<ContactRow | null>(null);
   const [showMoreInfo, setShowMoreInfo] = useState(false);
+  const { toast, clear, success: showToastSuccess } = useLuxuryToast();
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [imagePreview, setImagePreview] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!imageFile) {
+      setImagePreview(null);
+      return;
+    }
+    const url = URL.createObjectURL(imageFile);
+    setImagePreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [imageFile]);
   const [smsOpen, setSmsOpen] = useState(false);
   const [smsText, setSmsText] = useState('');
   const [smsMsg, setSmsMsg] = useState<string | null>(null);
@@ -183,11 +198,13 @@ export function ContactsListPage({ defaultType }: { defaultType?: 'customer' | '
       zip_code: '',
     });
     setCustomFields({});
+    setImageFile(null);
     setModalOpen(true);
   };
 
   const openEdit = (c: ContactRow) => {
     setEditing(c);
+    setImageFile(null);
     setShowMoreInfo(true);
     setErrorMsg(null);
     setForm({
@@ -218,14 +235,31 @@ export function ContactsListPage({ defaultType }: { defaultType?: 'customer' | '
     setSaving(true);
     setErrorMsg(null);
     try {
-      await apiRequest(editing ? `/contacts/update?id=${editing.id}` : '/contacts/create', {
-        method: editing ? 'PUT' : 'POST',
-        body: JSON.stringify({
-          type: contactType,
-          ...form,
-          custom_fields: customFields,
-        }),
-      });
+      const payloadObj = {
+        type: contactType,
+        ...form,
+        custom_fields: customFields,
+      };
+      if (imageFile) {
+        const fd = new FormData();
+        fd.append('payload', JSON.stringify(payloadObj));
+        fd.append('image', imageFile);
+        await apiRequest(editing ? `/contacts/update?id=${editing.id}` : '/contacts/create', {
+          method: 'POST',
+          body: fd,
+        });
+      } else {
+        await apiRequest(editing ? `/contacts/update?id=${editing.id}` : '/contacts/create', {
+          method: editing ? 'PUT' : 'POST',
+          body: JSON.stringify(payloadObj),
+        });
+      }
+      setImageFile(null);
+      showToastSuccess(
+        editing
+          ? isBn ? 'তথ্য সফলভাবে আপডেট হয়েছে!' : 'Contact updated successfully!'
+          : isBn ? 'সফলভাবে যোগ করা হয়েছে!' : 'Contact added successfully!'
+      );
       setModalOpen(false);
       void queryClient.invalidateQueries({ queryKey: ['admin-contacts'] });
     } catch (err) {
@@ -646,15 +680,38 @@ export function ContactsListPage({ defaultType }: { defaultType?: 'customer' | '
                       {isColVisible('contact') && (
                         <td className="py-3 px-4 whitespace-nowrap">
                           <div className="flex items-center gap-3">
-                            <div
-                              className={`w-9 h-9 rounded-xl flex items-center justify-center font-bold text-xs shrink-0 border ${
-                                isSupplier
-                                  ? 'bg-amber-500/12 text-amber-700 border-amber-500/20'
-                                  : 'bg-sky-500/12 text-sky-700 border-sky-500/20'
-                              }`}
-                            >
-                              {initial}
-                            </div>
+                            {(() => {
+                              const rec = c as unknown as Record<string, unknown>;
+                              let imgPath = typeof rec.image === 'string' ? rec.image : '';
+                              if (!imgPath) {
+                                try {
+                                  const rawCf = rec.custom_fields_json;
+                                  const cf = typeof rawCf === 'string' ? JSON.parse(rawCf) : rawCf;
+                                  if (cf && typeof cf === 'object' && typeof (cf as Record<string, unknown>).image === 'string') {
+                                    imgPath = (cf as Record<string, unknown>).image as string;
+                                  }
+                                } catch {
+                                  imgPath = '';
+                                }
+                              }
+                              return imgPath ? (
+                                <img
+                                  src={imgPath.startsWith('http') ? imgPath : `${API_ORIGIN}/${imgPath.replace(/^\/+/, '')}`}
+                                  alt={c.name}
+                                  className="w-9 h-9 rounded-xl object-cover shrink-0 border border-slate-300"
+                                />
+                              ) : (
+                                <div
+                                  className={`w-9 h-9 rounded-xl flex items-center justify-center font-bold text-xs shrink-0 border ${
+                                    isSupplier
+                                      ? 'bg-amber-500/12 text-amber-700 border-amber-500/20'
+                                      : 'bg-sky-500/12 text-sky-700 border-sky-500/20'
+                                  }`}
+                                >
+                                  {initial}
+                                </div>
+                              );
+                            })()}
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
                                 <Link
@@ -979,16 +1036,54 @@ export function ContactsListPage({ defaultType }: { defaultType?: 'customer' | '
                 value={form.address_line_1}
                 onChange={(v) => setForm((p) => ({ ...p, address_line_1: v }))}
               />
-              <Input
-                label={isBn ? 'শহর' : 'City'}
-                value={form.city}
-                onChange={(v) => setForm((p) => ({ ...p, city: v }))}
-              />
-              <Input
-                label={isBn ? 'জেলা / বিভাগ' : 'State'}
-                value={form.state}
-                onChange={(v) => setForm((p) => ({ ...p, state: v }))}
-              />
+              <div>
+                <label className="block font-semibold opacity-75 mb-1.5">
+                  {isBn ? 'বিভাগ (State)' : 'State / Division'}
+                </label>
+                <SelectField
+                  value={form.state}
+                  onChange={(v) => setForm((p) => ({ ...p, state: v, city: '' }))}
+                  placeholder={isBn ? 'বিভাগ নির্বাচন করুন' : 'Select Division'}
+                  options={BD_DIVISIONS.map((d) => ({ value: d, label: d }))}
+                />
+              </div>
+              <div>
+                <label className="block font-semibold opacity-75 mb-1.5">
+                  {isBn ? 'জেলা (City)' : 'City / District'}
+                </label>
+                <SelectField
+                  value={form.city}
+                  onChange={(v) => setForm((p) => ({ ...p, city: v }))}
+                  placeholder={isBn ? 'জেলা নির্বাচন করুন' : 'Select District'}
+                  options={(BD_DIVISIONS_DISTRICTS[form.state] ?? BD_ALL_DISTRICTS).map((c) => ({
+                    value: c,
+                    label: c,
+                  }))}
+                />
+              </div>
+              <div>
+                <label className="block font-semibold opacity-75 mb-1.5">
+                  {isBn ? 'ছবি (Photo)' : 'Profile Photo'}
+                </label>
+                <div className="flex items-center gap-2.5">
+                  {Boolean(imagePreview || (editing && typeof (editing as unknown as Record<string, unknown>).image === 'string' && (editing as unknown as Record<string, unknown>).image)) && (
+                    <img
+                      src={
+                        imagePreview ||
+                        `${API_ORIGIN}/${String((editing as unknown as Record<string, unknown>).image).replace(/^\/+/, '')}`
+                      }
+                      alt="Preview"
+                      className="h-9 w-9 rounded-lg object-cover border border-slate-300 shrink-0"
+                    />
+                  )}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => setImageFile(e.target.files?.[0] ?? null)}
+                    className="w-full text-xs file:mr-2 file:rounded-lg file:border-0 file:bg-indigo-50 file:px-2.5 file:py-1.5 file:text-xs file:font-semibold file:text-indigo-700 hover:file:bg-indigo-100"
+                  />
+                </div>
+              </div>
               <Input
                 label={isBn ? 'দেশ' : 'Country'}
                 value={form.country}
@@ -1103,6 +1198,7 @@ export function ContactsListPage({ defaultType }: { defaultType?: 'customer' | '
           </div>
         </form>
       </Modal>
+      <LuxuryToast toast={toast} onClose={clear} />
     </div>
   );
 }

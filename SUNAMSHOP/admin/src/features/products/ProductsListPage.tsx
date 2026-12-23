@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { LuxuryToast, useLuxuryToast } from '../../components/ui/LuxuryToast';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -128,12 +129,25 @@ export function ProductsListPage() {
       apiRequest<{ products: ProductRow[]; meta: CatalogMeta }>(`/products/list?${qs}`),
   });
 
+  const { toast, clear, success: showToastSuccess, error: showToastError } = useLuxuryToast();
+
   const deleteMut = useMutation({
     mutationFn: (id: number) => apiRequest(`/products/delete?id=${id}`, { method: 'DELETE' }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['admin-products'] }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['admin-products'] });
+      showToastSuccess(isBn ? 'পণ্যটি ডিলিট হয়েছে!' : 'Product deleted successfully!');
+    },
+    onError: (err: Error) => {
+      showToastError(err.message || (isBn ? 'ডিলিট করা যায়নি।' : 'Failed to delete product.'));
+    },
   });
 
   const [deleteAllConfirmOpen, setDeleteAllConfirmOpen] = useState(false);
+  const [deleteConfirm, setDeleteConfirm] = useState<
+    | { type: 'single'; id: number; name: string }
+    | { type: 'bulk'; count: number }
+    | null
+  >(null);
 
   const deleteAllMut = useMutation({
     mutationFn: () =>
@@ -158,14 +172,8 @@ export function ProductsListPage() {
 
   const runBulk = async (action: string) => {
     if (selectedIds.length === 0) return;
-    if (
-      action === 'delete' &&
-      !window.confirm(
-        isBn
-          ? `${selectedIds.length}টি পণ্য ডিলিট করতে চান?`
-          : `Delete ${selectedIds.length} product(s)?`
-      )
-    ) {
+    if (action === 'delete') {
+      setDeleteConfirm({ type: 'bulk', count: selectedIds.length });
       return;
     }
     setMsg(null);
@@ -805,17 +813,7 @@ export function ProductsListPage() {
                               <Can permission="product.delete">
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    if (
-                                      window.confirm(
-                                        isBn
-                                          ? `"${p.name}" ডিলিট করতে চান?`
-                                          : `Delete "${p.name}"?`
-                                      )
-                                    ) {
-                                      deleteMut.mutate(p.id);
-                                    }
-                                  }}
+                                  onClick={() => setDeleteConfirm({ type: 'single', id: p.id, name: p.name })}
                                   className="p-1.5 rounded-lg bg-rose-500/10 text-rose-600 hover:bg-rose-500/20 transition-colors cursor-pointer"
                                   title={isBn ? 'ডিলিট' : 'Delete'}
                                 >
@@ -1208,6 +1206,58 @@ export function ProductsListPage() {
           onPageChange={setPage}
         />
       </div>
+      {deleteConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+            <h3 className="text-base font-bold text-slate-900">
+              {isBn ? 'পণ্য ডিলিট নিশ্চিত করুন' : 'Confirm Delete'}
+            </h3>
+            <p className="mt-2 text-sm text-slate-600">
+              {deleteConfirm.type === 'single'
+                ? isBn
+                  ? `আপনি কি "${deleteConfirm.name}" ডিলিট করতে চান?`
+                  : `Are you sure you want to delete "${deleteConfirm.name}"?`
+                : isBn
+                  ? `আপনি কি নির্বাচিত ${deleteConfirm.count}টি পণ্য ডিলিট করতে চান?`
+                  : `Are you sure you want to delete ${deleteConfirm.count} selected product(s)?`}
+            </p>
+            <div className="mt-5 flex justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setDeleteConfirm(null)}
+                className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                {isBn ? 'বাতিল' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                disabled={deleteMut.isPending}
+                onClick={async () => {
+                  if (deleteConfirm.type === 'single') {
+                    deleteMut.mutate(deleteConfirm.id);
+                  } else {
+                    await apiRequest('/products/bulk-action', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        action: 'delete',
+                        product_ids: selectedIds,
+                      }),
+                    });
+                    setSelectedIds([]);
+                    void queryClient.invalidateQueries({ queryKey: ['admin-products'] });
+                    showToastSuccess(isBn ? 'নির্বাচিত পণ্যগুলো ডিলিট হয়েছে!' : 'Selected products deleted!');
+                  }
+                  setDeleteConfirm(null);
+                }}
+                className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
+              >
+                {isBn ? 'হ্যাঁ, ডিলিট করুন' : 'Yes, Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      <LuxuryToast toast={toast} onClose={clear} />
     </div>
   );
 }

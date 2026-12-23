@@ -50,6 +50,10 @@ interface DuesResponse {
     created_at: string;
     slot_code: string | null;
   }>;
+  payment_accounts?: {
+    bkash_number?: string;
+    nagad_number?: string;
+  };
 }
 
 export function DuesTab() {
@@ -109,7 +113,7 @@ export function DuesTab() {
   return (
     <div className="space-y-4">
       {/* Executive Balance Hero + 4-Stat Ledger */}
-      {s && netDue > 0 && (
+      {s && netDue > 0 && (data?.payment_accounts?.bkash_number || data?.payment_accounts?.nagad_number) && (
         <div className="flex flex-col gap-3 rounded-2xl border border-amber-200/80 bg-amber-50/70 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-0.5">
             <div className="text-xs font-bold text-amber-900">
@@ -121,18 +125,38 @@ export function DuesTab() {
                 : 'Send your due amount via bKash/Nagad and share the Transaction ID with the shop.'}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              void navigator.clipboard?.writeText('01700000000');
-              setCopied(true);
-              setTimeout(() => setCopied(false), 2000);
-            }}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs font-bold text-amber-900 shadow-2xs hover:bg-amber-100/50 cursor-pointer transition"
-          >
-            {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-            <span>{copied ? (bn ? 'কপি হয়েছে!' : 'Copied!') : '01700-000000'}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {data?.payment_accounts?.bkash_number && (
+              <button
+                type="button"
+                onClick={() => {
+                  const num = data.payment_accounts?.bkash_number ?? '';
+                  void navigator.clipboard?.writeText(num);
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 2000);
+                }}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs font-bold text-amber-900 shadow-2xs hover:bg-amber-100/50 cursor-pointer transition"
+              >
+                {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                <span>bKash: {copied ? (bn ? 'কপি হয়েছে!' : 'Copied!') : data.payment_accounts.bkash_number}</span>
+              </button>
+            )}
+            {data?.payment_accounts?.nagad_number && (
+              <button
+                type="button"
+                onClick={() => {
+                  const num = data.payment_accounts?.nagad_number ?? '';
+                  void navigator.clipboard?.writeText(num);
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 2000);
+                }}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs font-bold text-amber-900 shadow-2xs hover:bg-amber-100/50 cursor-pointer transition"
+              >
+                {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                <span>Nagad: {copied ? (bn ? 'কপি হয়েছে!' : 'Copied!') : data.payment_accounts.nagad_number}</span>
+              </button>
+            )}
+          </div>
         </div>
       )}
 

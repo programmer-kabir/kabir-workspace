@@ -14,6 +14,8 @@ import {
   useDataTableState,
 } from '../../components/ui/DataTableToolbar';
 import { SelectField } from '../../components/ui/SelectField';
+import { Modal } from '../../components/ui/Modal';
+import { LuxuryToast, useLuxuryToast } from '../../components/ui/LuxuryToast';
 import { ReceiptPrintModal, type PrintableSaleDetail } from '../../components/print/ReceiptPrintModal';
 
 interface PosSaleRow {
@@ -78,22 +80,33 @@ export function PosListPage() {
   });
 
   const rows = data?.sales ?? [];
+  const [deleteId, setDeleteId] = useState<number | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const { toast, clear, success: showToastSuccess, error: showToastError } = useLuxuryToast();
 
   const handlePrint = async (id: number) => {
-    const res = await apiRequest<PrintableSaleDetail>(`/pos/receipt?id=${id}`);
-    setPrintDocs([res]);
+    try {
+      const res = await apiRequest<PrintableSaleDetail>(`/pos/receipt?id=${id}`);
+      setPrintDocs([res]);
+    } catch (err) {
+      showToastError(err instanceof Error ? err.message : 'রিসিট লোড করা যায়নি।');
+    }
   };
 
-  const handleDelete = async (id: number) => {
-    if (
-      !window.confirm(
-        isBn ? 'এই POS বিক্রয়টি ডিলিট করলে স্টক ফেরত যাবে। নিশ্চিত?' : 'Delete this POS sale? Stock will be restored.'
-      )
-    ) {
-      return;
+  const confirmDelete = async () => {
+    if (!deleteId) return;
+    setDeleting(true);
+    try {
+      await apiRequest(`/sales/delete?id=${deleteId}`, { method: 'DELETE' });
+      setDeleteId(null);
+      await qc.invalidateQueries({ queryKey: ['admin-pos-list'] });
+      showToastSuccess(isBn ? 'POS বিক্রয় ডিলিট হয়েছে!' : 'POS sale deleted!');
+    } catch (err) {
+      setDeleteId(null);
+      showToastError(err instanceof Error ? err.message : 'ডিলিট করা যায়নি।');
+    } finally {
+      setDeleting(false);
     }
-    await apiRequest(`/sales/delete?id=${id}`, { method: 'DELETE' });
-    await qc.invalidateQueries({ queryKey: ['admin-pos-list'] });
   };
 
   const leadFooterSpan = ['actions', 'date', 'invoice', 'customer', 'location', 'payment_status', 'payment_methods'].filter(
@@ -295,7 +308,7 @@ export function PosListPage() {
                             <Can permission="pos.delete">
                               <button
                                 type="button"
-                                onClick={() => void handleDelete(r.id)}
+                                onClick={() => setDeleteId(r.id)}
                                 className="p-1.5 rounded-lg bg-rose-500/10 text-rose-600 hover:bg-rose-500/20 transition-colors cursor-pointer"
                                 title="Delete"
                               >
@@ -433,6 +446,40 @@ export function PosListPage() {
           initialMode="80mm"
         />
       )}
+
+      <Modal
+        open={deleteId !== null}
+        onClose={() => setDeleteId(null)}
+        title={isBn ? 'POS বিক্রয় ডিলিট নিশ্চিত করুন' : 'Confirm Delete POS Sale'}
+        maxWidth="max-w-md"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-slate-600">
+            {isBn
+              ? 'এই POS বিক্রয়টি ডিলিট করলে স্টক ফেরত যাবে। আপনি কি নিশ্চিত?'
+              : 'Delete this POS sale? Stock will be restored.'}
+          </p>
+          <div className="flex justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={() => setDeleteId(null)}
+              className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+            >
+              {isBn ? 'বাতিল' : 'Cancel'}
+            </button>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => void confirmDelete()}
+              className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
+            >
+              {isBn ? 'হ্যাঁ, ডিলিট করুন' : 'Yes, Delete'}
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      <LuxuryToast toast={toast} onClose={clear} />
     </div>
   );
 }

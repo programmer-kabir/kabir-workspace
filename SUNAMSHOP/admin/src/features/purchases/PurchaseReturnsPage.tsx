@@ -21,6 +21,8 @@ import {
   DataTableToolbar,
   useDataTableState,
 } from '../../components/ui/DataTableToolbar';
+import { Modal } from '../../components/ui/Modal';
+import { LuxuryToast, useLuxuryToast } from '../../components/ui/LuxuryToast';
 import { ProductSearchBox, type SearchProductItem } from '../../components/ui/ProductSearchBox';
 import { SelectField } from '../../components/ui/SelectField';
 
@@ -53,6 +55,12 @@ export function PurchaseReturnsListPage() {
   const isBn = i18n.language === 'bn';
   const qc = useQueryClient();
   const [search, setSearch] = useState('');
+  const [deleteConfirm, setDeleteConfirm] = useState<{ id: number; ref: string } | null>(null);
+  const [refundModal, setRefundModal] = useState<{ id: number; ref: string; due: number } | null>(null);
+  const [refundAmt, setRefundAmt] = useState('');
+  const [refundMethod, setRefundMethod] = useState('cash');
+  const [refundNote, setRefundNote] = useState('');
+  const { toast, clear, success: showToastSuccess, error: showToastError } = useLuxuryToast();
 
   const { pageSize, setPageSize, page, setPage, hiddenCols, toggleColumn, isColVisible, paginateRows } =
     useDataTableState(25);
@@ -67,7 +75,27 @@ export function PurchaseReturnsListPage() {
 
   const delMut = useMutation({
     mutationFn: (id: number) => apiRequest(`/purchases/returns?id=${id}`, { method: 'DELETE' }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['admin-purchase-returns'] }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['admin-purchase-returns'] });
+      showToastSuccess(isBn ? 'ক্রয় ফেরত ডিলিট হয়েছে!' : 'Purchase return deleted!');
+    },
+    onError: (e) => showToastError(e instanceof Error ? e.message : 'Delete failed.'),
+  });
+
+  const refundMut = useMutation({
+    mutationFn: (body: { transaction_id: number; amount: number; method: string; note: string }) =>
+      apiRequest('/purchases/add-payment', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => {
+      setRefundModal(null);
+      setRefundAmt('');
+      setRefundNote('');
+      void qc.invalidateQueries({ queryKey: ['admin-purchase-returns'] });
+      showToastSuccess(isBn ? 'রিফান্ড রিসিভ হয়েছে!' : 'Refund received successfully!');
+    },
+    onError: (e) => showToastError(e instanceof Error ? e.message : 'Refund failed.'),
   });
 
   const rows = useMemo(() => {
@@ -295,25 +323,34 @@ export function PurchaseReturnsListPage() {
                     >
                       {isColVisible('actions') && (
                         <td className="py-3 px-3.5 no-print whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (
-                                window.confirm(
-                                  isBn
-                                    ? `ক্রয় ফেরত ${r.ref_no} ডিলিট করতে চান?`
-                                    : `Delete purchase return ${r.ref_no}?`
-                                )
-                              ) {
-                                delMut.mutate(r.id);
-                              }
-                            }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/10 text-rose-600 hover:bg-rose-500/20 font-semibold transition-colors cursor-pointer"
-                            title={isBn ? 'ডিলিট' : 'Delete'}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            <span>{isBn ? 'ডিলিট' : 'Delete'}</span>
-                          </button>
+                          <div className="flex items-center gap-1.5">
+                            {Number(r.due_amount || 0) > 0.01 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const d = Number(r.due_amount || 0);
+                                  setRefundModal({ id: r.id, ref: r.ref_no, due: d });
+                                  setRefundAmt(String(d));
+                                  setRefundMethod('cash');
+                                  setRefundNote('');
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/20 font-bold transition-colors cursor-pointer"
+                                title={isBn ? 'টাকা ফেরত নিন' : 'Receive Refund'}
+                              >
+                                <DollarSign className="w-3.5 h-3.5" />
+                                <span>{isBn ? 'ফেরত নিন' : 'Receive'}</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setDeleteConfirm({ id: r.id, ref: r.ref_no })}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/10 text-rose-600 hover:bg-rose-500/20 font-semibold transition-colors cursor-pointer"
+                              title={isBn ? 'ডিলিট' : 'Delete'}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>{isBn ? 'ডিলিট' : 'Delete'}</span>
+                            </button>
+                          </div>
                         </td>
                       )}
 
@@ -438,6 +475,124 @@ export function PurchaseReturnsListPage() {
           onPageChange={setPage}
         />
       </div>
+
+      <Modal
+        open={refundModal !== null}
+        onClose={() => setRefundModal(null)}
+        title={refundModal ? `${isBn ? 'রিফান্ড রিসিভ' : 'Receive Refund'} — ${refundModal.ref}` : ''}
+        maxWidth="max-w-md"
+      >
+        {refundModal && (
+          <div className="space-y-3 text-xs">
+            <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-amber-800 font-bold">
+              {isBn ? 'পাওনা টাকা:' : 'Pending Recovery:'} {formatBDT(refundModal.due)}
+            </div>
+            <div>
+              <label className="block font-semibold opacity-75 mb-1">
+                {isBn ? 'ফেরত পাওয়ার পরিমাণ *' : 'Refund Amount *'}
+              </label>
+              <input
+                type="number"
+                step="any"
+                min={0.01}
+                max={refundModal.due}
+                value={refundAmt}
+                onChange={(e) => setRefundAmt(e.target.value)}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl ss-num font-bold"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold opacity-75 mb-1">
+                {isBn ? 'মাধ্যম' : 'Method'}
+              </label>
+              <select
+                value={refundMethod}
+                onChange={(e) => setRefundMethod(e.target.value)}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl font-semibold"
+              >
+                <option value="cash">Cash (নগদ)</option>
+                <option value="bkash">bKash</option>
+                <option value="nagad">Nagad</option>
+                <option value="bank_transfer">Bank Transfer</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold opacity-75 mb-1">
+                {isBn ? 'নোট (ঐচ্ছিক)' : 'Note'}
+              </label>
+              <input
+                type="text"
+                value={refundNote}
+                onChange={(e) => setRefundNote(e.target.value)}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setRefundModal(null)}
+                className="rounded-xl border border-slate-300 px-4 py-2 font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                {isBn ? 'বাতিল' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                disabled={refundMut.isPending || !(Number(refundAmt) > 0)}
+                onClick={() =>
+                  refundMut.mutate({
+                    transaction_id: refundModal.id,
+                    amount: Number(refundAmt),
+                    method: refundMethod,
+                    note: refundNote,
+                  })
+                }
+                className="rounded-xl bg-emerald-600 px-4 py-2 font-bold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+              >
+                {isBn ? 'সেভ করুন' : 'Save Refund'}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={deleteConfirm !== null}
+        onClose={() => setDeleteConfirm(null)}
+        title={isBn ? 'ক্রয় ফেরত ডিলিট নিশ্চিত করুন' : 'Confirm Delete Return'}
+        maxWidth="max-w-md"
+      >
+        {deleteConfirm && (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-600">
+              {isBn
+                ? `আপনি কি ক্রয় ফেরত "${deleteConfirm.ref}" ডিলিট করতে চান?`
+                : `Are you sure you want to delete purchase return "${deleteConfirm.ref}"?`}
+            </p>
+            <div className="flex justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setDeleteConfirm(null)}
+                className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                {isBn ? 'বাতিল' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                disabled={delMut.isPending}
+                onClick={() => {
+                  delMut.mutate(deleteConfirm.id);
+                  setDeleteConfirm(null);
+                }}
+                className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
+              >
+                {isBn ? 'হ্যাঁ, ডিলিট করুন' : 'Yes, Delete'}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <LuxuryToast toast={toast} onClose={clear} />
     </div>
   );
 }
@@ -464,10 +619,29 @@ export function AddPurchaseReturnPage() {
   const [taxAmount, setTaxAmount] = useState('0');
   const [docFile, setDocFile] = useState<File | null>(null);
   const [lines, setLines] = useState<
-    { product_id: number; variation_id: number; name: string; quantity: number; unit_price: number }[]
+    { product_id: number; variation_id: number; name: string; current_stock?: number; quantity: number; unit_price: number }[]
   >([]);
+  const [bulkCatId, setBulkCatId] = useState('all');
   const [err, setErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const { data: catalogRes } = useQuery({
+    queryKey: ['admin-products-for-return'],
+    queryFn: () =>
+      apiRequest<{
+        products: Array<{
+          id: number;
+          name: string;
+          category_id: number | null;
+          primary_variation_id: number;
+          default_purchase_price: string | number;
+          current_stock?: string | number;
+        }>;
+        meta: {
+          categories: Array<{ id: number; name: string; parent_id: number }>;
+        };
+      }>('/products/list'),
+  });
 
   useEffect(() => {
     if (meta?.locations?.length && !locationId) setLocationId(String(meta.locations[0].id));
@@ -637,11 +811,71 @@ export function AddPurchaseReturnPage() {
 
       {/* Items Card */}
       <div className="bg-white rounded-2xl border border-slate-500/15 shadow-2xs p-5 space-y-4 text-xs">
-        <ProductSearchBox
-          locationId={Number(locationId || 0)}
-          placeholder={isBn ? 'ফেরত দেওয়ার জন্য পণ্য খুঁজুন...' : 'Search products to return...'}
-          onSelect={addItem}
-        />
+        <div className="flex flex-wrap gap-2.5 items-center">
+          <div className="flex-1 min-w-[240px]">
+            <ProductSearchBox
+              locationId={Number(locationId || 0)}
+              placeholder={isBn ? 'ফেরত দেওয়ার জন্য পণ্য খুঁজুন...' : 'Search products to return...'}
+              onSelect={addItem}
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <select
+              value={bulkCatId}
+              onChange={(e) => setBulkCatId(e.target.value)}
+              className="px-2.5 py-2 rounded-xl border border-slate-500/20 bg-slate-500/5 text-xs font-semibold"
+            >
+              <option value="all">{isBn ? 'সব ক্যাটাগরি (স্টক আছে)' : 'All In-Stock Categories'}</option>
+              {(catalogRes?.meta?.categories ?? [])
+                .filter((c) => c.parent_id === 0)
+                .map((c) => (
+                  <option key={c.id} value={String(c.id)}>
+                    {c.name}
+                  </option>
+                ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => {
+                const prods = catalogRes?.products ?? [];
+                const filtered = prods.filter((p) => {
+                  const catMatch =
+                    bulkCatId === 'all' || String(p.category_id ?? '') === bulkCatId;
+                  return catMatch && Number(p.current_stock || 0) > 0;
+                });
+                if (filtered.length === 0) return;
+                setLines((prev) => {
+                  const existingVids = new Set(prev.map((l) => l.variation_id));
+                  const additions = filtered
+                    .filter((p) => p.primary_variation_id && !existingVids.has(p.primary_variation_id))
+                    .map((p) => ({
+                      product_id: p.id,
+                      variation_id: p.primary_variation_id,
+                      name: p.name,
+                      current_stock: Math.round(Number(p.current_stock || 0)),
+                      quantity: 1,
+                      unit_price: Number(p.default_purchase_price || 0),
+                    }));
+                  return [...prev, ...additions];
+                });
+              }}
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 text-xs font-bold cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{isBn ? 'লোড' : 'Load'}</span>
+            </button>
+            {lines.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setLines([])}
+                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 hover:bg-rose-100 text-xs font-bold cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{isBn ? 'খালি করুন' : 'Clear'}</span>
+              </button>
+            )}
+          </div>
+        </div>
 
         <div className="overflow-x-auto rounded-xl border border-slate-500/15 ss-thin-scroll">
           <table className="w-full text-left border-collapse">
@@ -664,12 +898,25 @@ export function AddPurchaseReturnPage() {
                   </td>
                 </tr>
               ) : (
-                lines.map((l) => (
+                lines.map((l) => {
+                  const overStock = l.current_stock !== undefined && Number(l.quantity) > l.current_stock;
+                  return (
                   <tr
                     key={l.variation_id}
-                    className="even:bg-slate-500/[0.025] hover:bg-slate-500/5 transition-colors"
+                    className={
+                      overStock
+                        ? 'bg-rose-50/90 hover:bg-rose-100/70 transition-colors'
+                        : 'even:bg-slate-500/[0.025] hover:bg-slate-500/5 transition-colors'
+                    }
                   >
-                    <td className="py-2.5 px-3.5 font-semibold">{l.name}</td>
+                    <td className="py-2.5 px-3.5">
+                      <div className="font-semibold">{l.name}</div>
+                      {l.current_stock !== undefined && (
+                        <span className="inline-block mt-0.5 rounded bg-slate-200/80 px-1.5 py-0.2 text-[10px] font-semibold text-slate-700">
+                          {isBn ? `স্টক আছে: ${l.current_stock}` : `In Stock: ${l.current_stock}`}
+                        </span>
+                      )}
+                    </td>
                     <td className="py-2.5 px-3.5">
                       <input
                         type="number"
@@ -685,8 +932,17 @@ export function AddPurchaseReturnPage() {
                             )
                           )
                         }
-                        className="w-24 px-2.5 py-1.5 border border-slate-500/20 bg-slate-500/5 rounded-lg ss-num"
+                        className={`w-24 px-2.5 py-1.5 border rounded-lg ss-num font-semibold ${
+                          overStock
+                            ? 'border-rose-500 bg-rose-50 text-rose-700'
+                            : 'border-slate-500/20 bg-slate-500/5'
+                        }`}
                       />
+                      {overStock && (
+                        <div className="mt-0.5 text-[10px] font-bold text-rose-600">
+                          {isBn ? 'স্টকের বেশি!' : 'Exceeds stock!'}
+                        </div>
+                      )}
                     </td>
                     <td className="py-2.5 px-3.5">
                       <input
@@ -720,7 +976,8 @@ export function AddPurchaseReturnPage() {
                       </button>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -747,12 +1004,16 @@ export function AddPurchaseReturnPage() {
             </div>
             <button
               type="submit"
-              disabled={saving || lines.length === 0}
+              disabled={
+                saving ||
+                lines.length === 0 ||
+                lines.some((l) => l.current_stock !== undefined && Number(l.quantity) > l.current_stock)
+              }
               style={{
                 backgroundColor: 'var(--ss-accent)',
                 color: 'var(--ss-sidebar-active-text)',
               }}
-              className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-xl hover:brightness-110 text-xs font-bold shadow-xs disabled:opacity-45 transition-all cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-xl hover:brightness-110 text-xs font-bold shadow-xs disabled:opacity-45 disabled:cursor-not-allowed transition-all cursor-pointer"
             >
               {saving ? (
                 <Loader2 className="w-4 h-4 animate-spin" />

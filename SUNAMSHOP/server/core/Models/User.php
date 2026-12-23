@@ -136,6 +136,16 @@ final class UserModel
         ];
     }
 
+    public static function nameExpr(string $alias = 'u'): string
+    {
+        return "TRIM(CONCAT_WS(' ', NULLIF({$alias}.prefix, ''), {$alias}.first_name, NULLIF({$alias}.middle_name, ''), NULLIF({$alias}.last_name, '')))";
+    }
+
+    public static function publicPhotoExpr(string $alias = 'u'): string
+    {
+        return "CASE WHEN {$alias}.profile_photo LIKE 'uploads/%' OR {$alias}.profile_photo LIKE 'http%' THEN {$alias}.profile_photo ELSE NULL END";
+    }
+
     public static function sanitize(array $user): array
     {
         unset($user['password']);
@@ -196,40 +206,36 @@ final class UserModel
         }
 
         // 1. Already linked to this user?
-        $cStmt = $pdo->prepare('SELECT id, type, address_line_1, email, mobile FROM contacts WHERE business_id = :biz AND user_id = :uid LIMIT 1');
+        $cStmt = $pdo->prepare('SELECT id, type, address_line_1 FROM contacts WHERE business_id = :biz AND user_id = :uid LIMIT 1');
         $cStmt->execute([':biz' => $bizId, ':uid' => $userId]);
         $existing = $cStmt->fetch(PDO::FETCH_ASSOC);
         if ($existing) {
             $newType = $existing['type'] === 'supplier' ? 'both' : $existing['type'];
-            if ($newType !== $existing['type'] || ($existing['mobile'] === null && $mobile !== '') || ($existing['email'] === null && $email !== '')) {
+            if ($newType !== $existing['type'] || (empty($existing['address_line_1']) && $addr !== '')) {
                 $pdo->prepare(
                     'UPDATE contacts
                      SET type = :type,
-                         mobile = COALESCE(NULLIF(mobile, ""), :mobile),
-                         email = COALESCE(NULLIF(email, ""), :email),
                          address_line_1 = COALESCE(NULLIF(address_line_1, ""), :addr)
                      WHERE id = :id'
                 )->execute([
-                    ':type'   => $newType,
-                    ':mobile' => $mobile !== '' ? $mobile : null,
-                    ':email'  => $email !== '' ? $email : null,
-                    ':addr'   => $addr !== '' ? $addr : null,
-                    ':id'     => (int) $existing['id'],
+                    ':type' => $newType,
+                    ':addr' => $addr !== '' ? $addr : null,
+                    ':id'   => (int) $existing['id'],
                 ]);
             }
             return (int) $existing['id'];
         }
 
-        // 2. Match existing unlinked (or orphaned user_id) contact by mobile or email
+        // 2. Match existing unlinked contact via users phone/email if any orphaned row exists
         if ($mobile !== '' || $email !== '') {
             $matchClauses = [];
             $matchParams = [':biz' => $bizId];
             if ($mobile !== '') {
-                $matchClauses[] = 'c.mobile = :m';
+                $matchClauses[] = 'ou.phone = :m';
                 $matchParams[':m'] = $mobile;
             }
             if ($email !== '') {
-                $matchClauses[] = 'c.email = :e';
+                $matchClauses[] = 'ou.email = :e';
                 $matchParams[':e'] = $email;
             }
             $mStmt = $pdo->prepare(
@@ -237,8 +243,7 @@ final class UserModel
                  FROM contacts c
                  LEFT JOIN users ou ON ou.id = c.user_id
                  WHERE c.business_id = :biz
-                   AND (c.user_id IS NULL OR ou.id IS NULL)
-                   AND (' . implode(' OR ', $matchClauses) . ')
+                   AND (c.user_id IS NULL OR (' . implode(' OR ', $matchClauses) . '))
                  LIMIT 1'
             );
             $mStmt->execute($matchParams);
@@ -271,23 +276,15 @@ final class UserModel
 
         $ins = $pdo->prepare(
             "INSERT INTO contacts (
-                business_id, user_id, type, contact_id, prefix, first_name, last_name, name,
-                email, mobile, address_line_1, is_active, created_by
+                business_id, user_id, type, contact_id, address_line_1, created_by
              ) VALUES (
-                :biz, :uid, 'customer', :cid, :prefix, :fn, :ln, :name,
-                :email, :mobile, :addr, 1, :created_by
+                :biz, :uid, 'customer', :cid, :addr, :created_by
              )"
         );
         $ins->execute([
             ':biz'        => $bizId,
             ':uid'        => $userId,
             ':cid'        => $contactCode,
-            ':prefix'     => $prefix !== '' ? $prefix : null,
-            ':fn'         => $first,
-            ':ln'         => $last !== '' ? $last : null,
-            ':name'       => $full,
-            ':email'      => $email !== '' ? $email : null,
-            ':mobile'     => $mobile !== '' ? $mobile : null,
             ':addr'       => $addr !== '' ? $addr : null,
             ':created_by' => isset($hint['created_by']) ? (int) $hint['created_by'] : null,
         ]);

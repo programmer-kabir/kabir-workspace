@@ -12,9 +12,12 @@ PermissionMiddleware::requirePermission($authUser, 'pos.create');
 $pdo        = Database::connection();
 $businessId = (int) $authUser['business_id'];
 $input      = Response::requestJson();
+if (!empty($input['is_suspended'])) {
+    $input['status'] = 'draft';
+}
 $status     = strtolower(trim((string) ($input['status'] ?? 'final')));
 
-if ($status === 'final' && empty($input['is_suspended'])) {
+if ($status === 'final') {
     $openReg = SalesService::getOpenRegister($pdo, $businessId, (int) $authUser['id']);
     if (!$openReg) {
         Response::error('Open a cash register before finalizing POS sales.', 422);

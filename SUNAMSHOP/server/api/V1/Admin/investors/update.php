@@ -160,16 +160,12 @@ try {
     }
     $pdo->prepare($uSql . ' WHERE id = :uid')->execute($uParams);
 
-    // Keep linked customer contact synchronized (name, mobile, email, address)
+    // Keep linked customer contact address synchronized (personal fields live on users)
     $pdo->prepare(
         'UPDATE contacts
-         SET first_name = :fn, name = :name, mobile = :mob, email = :em, address_line_1 = :addr
+         SET address_line_1 = :addr
          WHERE user_id = :uid'
     )->execute([
-        ':fn'   => $fullName,
-        ':name' => $fullName,
-        ':mob'  => $phone !== '' ? $phone : null,
-        ':em'   => $email,
         ':addr' => $address !== '' ? $address : null,
         ':uid'  => $userId,
     ]);

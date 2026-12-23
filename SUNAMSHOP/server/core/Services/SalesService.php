@@ -273,7 +273,14 @@ final class SalesService
             if (!$existingTx) {
                 Response::error('Sale transaction not found.', 404);
             }
+            BusinessRules::enforceLocationAccess($authUser, (int) $existingTx['location_id']);
             BusinessRules::enforceTransactionEditDays($db, $businessId, (string) $existingTx['transaction_date']);
+
+            $retChk = $db->prepare('SELECT id FROM transactions WHERE return_parent_id = :tx LIMIT 1');
+            $retChk->execute([':tx' => $existingId]);
+            if ($retChk->fetch()) {
+                Response::error('Cannot edit a sale that already has sell returns.', 422);
+            }
 
             // If previous state was final, restore its deducted stock before applying new lines
             if ($existingTx['status'] === 'final') {
@@ -342,7 +349,7 @@ final class SalesService
                 Response::error("Product #{$pid} / variation #{$vid} not found.", 422);
             }
 
-            $basePrice = (float) ($item['unit_price_before_discount'] ?? $item['unit_price'] ?? 0);
+            $basePrice = max(0.0, (float) ($item['unit_price_before_discount'] ?? $item['unit_price'] ?? 0));
             $lDiscType = ($item['line_discount_type'] ?? 'fixed') === 'percentage' ? 'percentage' : 'fixed';
             $lDiscAmt  = max(0.0, (float) ($item['line_discount_amount'] ?? 0));
             $afterDisc = $lDiscType === 'percentage'
@@ -641,9 +648,9 @@ final class SalesService
         if (!$existingTx && $status === 'final') {
             try {
                 $cInfo = $db->prepare(
-                    'SELECT COALESCE(NULLIF(c.email, ""), u.email) AS email, c.name
+                    'SELECT u.email, ' . UserModel::nameExpr('u') . ' AS name
                      FROM contacts c
-                     LEFT JOIN users u ON u.id = c.user_id
+                     INNER JOIN users u ON u.id = c.user_id
                      WHERE c.id = :cid LIMIT 1'
                 );
                 $cInfo->execute([':cid' => $contactId]);
@@ -681,8 +688,8 @@ final class SalesService
     {
         $sql = 'SELECT t.*,
                        bl.name AS location_name,
-                       c.name AS customer_name,
-                       c.mobile AS customer_mobile,
+                       ' . UserModel::nameExpr('cu') . ' AS customer_name,
+                       cu.phone AS customer_mobile,
                        u.first_name AS added_by_name,
                        ca.first_name AS commission_agent_name,
                        COALESCE((SELECT SUM(tp.amount) FROM transaction_payments tp WHERE tp.transaction_id = t.id), 0) AS paid_amount,
@@ -692,6 +699,7 @@ final class SalesService
                 FROM transactions t
                 LEFT JOIN business_locations bl ON bl.id = t.location_id
                 LEFT JOIN contacts c ON c.id = t.contact_id
+                LEFT JOIN users cu ON cu.id = c.user_id
                 LEFT JOIN users u ON u.id = t.created_by
                 LEFT JOIN users ca ON ca.id = t.commission_agent
                 WHERE t.business_id = :biz AND t.type = "sell"';
@@ -750,7 +758,7 @@ final class SalesService
             $params[':pid'] = (int) $filters['product_id'];
         }
         if (!empty($filters['search'])) {
-            $sql .= ' AND (t.invoice_no LIKE :q1 OR t.ref_no LIKE :q2 OR c.name LIKE :q3 OR c.mobile LIKE :q4)';
+            $sql .= ' AND (t.invoice_no LIKE :q1 OR t.ref_no LIKE :q2 OR ' . UserModel::nameExpr('cu') . ' LIKE :q3 OR cu.phone LIKE :q4)';
             $like = '%' . $filters['search'] . '%';
             $params[':q1'] = $like;
             $params[':q2'] = $like;
@@ -778,7 +786,7 @@ final class SalesService
                     b.name AS business_name, b.business_code, b.currency_symbol, b.logo AS business_logo,
                     bl.name AS location_name, bl.location_id AS location_code, bl.landmark AS location_landmark,
                     bl.city AS location_city, bl.mobile AS location_mobile, bl.email AS location_email,
-                    c.name AS customer_name, c.contact_id AS customer_code, c.mobile AS customer_mobile,
+                    ' . UserModel::nameExpr('cu') . ' AS customer_name, c.contact_id AS customer_code, cu.phone AS customer_mobile,
                     c.address_line_1 AS customer_address, c.tax_number AS customer_tax_number,
                     u.first_name AS added_by_name,
                     tr.name AS tax_name, tr.amount AS tax_rate
@@ -786,6 +794,7 @@ final class SalesService
              INNER JOIN businesses b ON b.id = t.business_id
              LEFT JOIN business_locations bl ON bl.id = t.location_id
              LEFT JOIN contacts c ON c.id = t.contact_id
+             LEFT JOIN users cu ON cu.id = c.user_id
              LEFT JOIN users u ON u.id = t.created_by
              LEFT JOIN tax_rates tr ON tr.id = t.tax_id
              WHERE t.id = :id AND t.business_id = :biz AND t.type = "sell"

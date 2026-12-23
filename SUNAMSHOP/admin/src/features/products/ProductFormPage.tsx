@@ -849,23 +849,33 @@ export function ProductFormPage() {
       </div>
 
       {/* Footer Actions Card */}
+      {(() => {
+        const isRequiredFilled =
+          name.trim() !== '' &&
+          Number(sellPrice) > 0 &&
+          unitId !== '' &&
+          categoryId !== '' &&
+          subCategoryId !== '' &&
+          Number(purchasePrice) > 0 &&
+          openingStock.trim() !== '';
+        return (
       <div className="bg-white rounded-2xl border border-slate-500/15 px-5 py-4 shadow-2xs flex flex-wrap items-center justify-end gap-2.5">
         {!isEdit && (
           <>
             <button
               type="button"
-              disabled={saving}
+              disabled={saving || !isRequiredFilled}
               onClick={() => void submitProduct('opening')}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-500/15 text-amber-700 border border-amber-500/25 hover:bg-amber-500/25 disabled:opacity-45 text-xs font-bold transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-500/15 text-amber-700 border border-amber-500/25 hover:bg-amber-500/25 disabled:opacity-45 disabled:cursor-not-allowed text-xs font-bold transition-colors cursor-pointer"
             >
               <span>{isBn ? 'সেভ ও ওপেনিং স্টক যোগ করুন' : 'Save & Add Opening Stock'}</span>
             </button>
 
             <button
               type="button"
-              disabled={saving}
+              disabled={saving || !isRequiredFilled}
               onClick={() => void submitProduct('add_another')}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-500/20 bg-slate-500/8 hover:bg-slate-500/15 disabled:opacity-45 text-xs font-bold transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-500/20 bg-slate-500/8 hover:bg-slate-500/15 disabled:opacity-45 disabled:cursor-not-allowed text-xs font-bold transition-colors cursor-pointer"
             >
               <PlusCircle className="w-4 h-4" />
               <span>{isBn ? 'সেভ করে আরেকটি যোগ করুন' : 'Save & Add Another'}</span>
@@ -875,17 +885,19 @@ export function ProductFormPage() {
 
         <button
           type="submit"
-          disabled={saving}
+          disabled={saving || !isRequiredFilled}
           style={{
             backgroundColor: 'var(--ss-accent)',
             color: 'var(--ss-sidebar-active-text)',
           }}
-          className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-xl hover:brightness-110 disabled:opacity-45 text-xs font-bold shadow-xs transition-all cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-xl hover:brightness-110 disabled:opacity-45 disabled:cursor-not-allowed text-xs font-bold shadow-xs transition-all cursor-pointer"
         >
           {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
           <span>{saving ? (isBn ? 'সেভ হচ্ছে...' : 'Saving...') : isBn ? 'পণ্য সেভ করুন' : 'Save Product'}</span>
         </button>
       </div>
+        );
+      })()}
       <LuxuryToast toast={toast} onClose={clear} />
     </form>
   );

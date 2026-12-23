@@ -34,17 +34,20 @@ if ($supplierId > 0) {
 $where .= ReportService::appendDateFilter('t_sell.transaction_date', $sRange['start'], $sRange['end'], $params, 'sd');
 $where .= ReportService::appendDateFilter('t_pur.transaction_date', $pRange['start'], $pRange['end'], $params, 'pd');
 
+$supNameExpr  = UserModel::nameExpr('supu');
+$custNameExpr = UserModel::nameExpr('custu');
 $sql = "SELECT tsl.id, p.name AS product_name, p.sku,
                t_pur.transaction_date AS purchase_date, t_pur.ref_no AS purchase_ref,
-               sup.id AS supplier_id, sup.name AS supplier_name, pl.lot_number, pl.purchase_price_inc_tax AS purchase_price,
+               sup.id AS supplier_id, {$supNameExpr} AS supplier_name, pl.lot_number, pl.purchase_price_inc_tax AS purchase_price,
                t_sell.transaction_date AS sell_date, t_sell.invoice_no AS sell_invoice_no,
-               cust.id AS customer_id, cust.name AS customer_name, bl.name AS location_name,
+               cust.id AS customer_id, {$custNameExpr} AS customer_name, bl.name AS location_name,
                tsl.quantity AS sell_qty, tsl.unit_price_inc_tax AS sell_price,
                (tsl.quantity * tsl.unit_price_inc_tax) AS subtotal
         FROM transaction_sell_lines tsl
         INNER JOIN transactions t_sell ON t_sell.id = tsl.transaction_id
         INNER JOIN products p ON p.id = tsl.product_id
         LEFT JOIN contacts cust ON cust.id = t_sell.contact_id
+        LEFT JOIN users custu ON custu.id = cust.user_id
         LEFT JOIN business_locations bl ON bl.id = t_sell.location_id
         LEFT JOIN purchase_lines pl ON pl.id = (
             SELECT pl2.id FROM purchase_lines pl2
@@ -56,6 +59,7 @@ $sql = "SELECT tsl.id, p.name AS product_name, p.sku,
         )
         LEFT JOIN transactions t_pur ON t_pur.id = pl.transaction_id
         LEFT JOIN contacts sup ON sup.id = t_pur.contact_id
+        LEFT JOIN users supu ON supu.id = sup.user_id
         WHERE t_sell.business_id = :biz AND t_sell.type = 'sell' AND t_sell.status = 'final' {$where}
         ORDER BY t_sell.transaction_date DESC
         LIMIT 300";

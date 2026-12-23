@@ -326,12 +326,17 @@ if ($method === 'DELETE') {
         Response::error('Cannot delete a user linked to an investor record.', 422);
     }
 
+    $contactCheck = $pdo->prepare('SELECT COUNT(*) FROM contacts WHERE user_id = :uid');
+    $contactCheck->execute([':uid' => $id]);
+    if ((int) $contactCheck->fetchColumn() > 0) {
+        Response::error('Cannot delete a user linked to a contact record.', 422);
+    }
+
     $pdo->beginTransaction();
     try {
         $pdo->prepare('DELETE FROM user_roles WHERE user_id = :uid')->execute([':uid' => $id]);
         $pdo->prepare('DELETE FROM staff_profiles WHERE user_id = :uid')->execute([':uid' => $id]);
         $pdo->prepare('DELETE FROM user_keyboard_shortcuts WHERE user_id = :uid')->execute([':uid' => $id]);
-        $pdo->prepare('UPDATE contacts SET user_id = NULL WHERE user_id = :uid')->execute([':uid' => $id]);
         $stmt = $pdo->prepare('DELETE FROM users WHERE id = :id AND business_id = :biz');
         $stmt->execute([':id' => $id, ':biz' => $businessId]);
         $pdo->commit();
