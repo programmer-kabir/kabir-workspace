@@ -12,12 +12,8 @@ import {
   X,
 } from 'lucide-react';
 import { API_BASE, apiRequest, getStoredToken } from '../../lib/api';
-
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
+import { CsvInstructionsCard } from './csv/CsvInstructionsCard';
+import { CsvQuickChecklist, formatCsvFileSize } from './csv/CsvQuickChecklist';
 
 export function CsvImportPanel({
   title,
@@ -77,7 +73,9 @@ export function CsvImportPanel({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!file) {
-      setError(isBn ? 'অনুগ্রহ করে একটি CSV ফাইল নির্বাচন করুন।' : 'Please select a CSV file first.');
+      setError(
+        isBn ? 'অনুগ্রহ করে একটি CSV ফাইল নির্বাচন করুন।' : 'Please select a CSV file first.'
+      );
       return;
     }
     setError(null);
@@ -86,10 +84,13 @@ export function CsvImportPanel({
     try {
       const fd = new FormData();
       fd.append('file', file);
-      const res = await apiRequest<{ imported?: number; updated?: number; skipped?: number }>(endpoint, {
-        method: 'POST',
-        body: fd,
-      });
+      const res = await apiRequest<{ imported?: number; updated?: number; skipped?: number }>(
+        endpoint,
+        {
+          method: 'POST',
+          body: fd,
+        }
+      );
       const count = res.imported ?? res.updated ?? 0;
       const skippedText = res.skipped
         ? isBn
@@ -105,7 +106,9 @@ export function CsvImportPanel({
       if (fileInputRef.current) fileInputRef.current.value = '';
       onSuccess?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : isBn ? 'ইমপোর্ট ব্যর্থ হয়েছে।' : 'Import failed.');
+      setError(
+        err instanceof Error ? err.message : isBn ? 'ইমপোর্ট ব্যর্থ হয়েছে।' : 'Import failed.'
+      );
     } finally {
       setUploading(false);
     }
@@ -113,7 +116,6 @@ export function CsvImportPanel({
 
   return (
     <div className="space-y-4">
-      {/* Header Card */}
       <div className="bg-white rounded-2xl border border-slate-500/15 px-5 py-4 shadow-2xs flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-600 border border-emerald-500/20 flex items-center justify-center shrink-0">
@@ -138,9 +140,7 @@ export function CsvImportPanel({
         </button>
       </div>
 
-      {/* Balanced 2-Column Workspace */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-        {/* Left: Dropzone Upload Card */}
         <form
           onSubmit={(e) => void handleSubmit(e)}
           className="xl:col-span-5 bg-white rounded-2xl border border-slate-500/15 shadow-2xs p-5 space-y-4"
@@ -151,7 +151,9 @@ export function CsvImportPanel({
                 {isBn ? 'CSV ফাইল আপলোড করুন' : 'Upload CSV File'}
               </h2>
               <p className="text-[11px] opacity-55">
-                {isBn ? 'UTF-8 ফরম্যাটের CSV ফাইল সমর্থিত' : 'Supports UTF-8 encoded .csv spreadsheets'}
+                {isBn
+                  ? 'UTF-8 ফরম্যাটের CSV ফাইল সমর্থিত'
+                  : 'Supports UTF-8 encoded .csv spreadsheets'}
               </p>
             </div>
             <span className="px-2 py-0.5 rounded-full bg-slate-500/10 text-[11px] font-semibold">
@@ -230,7 +232,7 @@ export function CsvImportPanel({
                 </div>
                 <div className="min-w-0">
                   <p className="font-semibold truncate">{file.name}</p>
-                  <p className="text-[11px] opacity-55 ss-num">{formatFileSize(file.size)}</p>
+                  <p className="text-[11px] opacity-55 ss-num">{formatCsvFileSize(file.size)}</p>
                 </div>
               </div>
               <button
@@ -272,88 +274,15 @@ export function CsvImportPanel({
             </span>
           </button>
 
-          {/* Quick 3-step checklist */}
-          <div className="pt-2 border-t border-slate-500/12 grid grid-cols-3 gap-2 text-[11px]">
-            <div className="rounded-xl bg-slate-500/5 p-2.5">
-              <span className="font-bold opacity-80 block">1. {isBn ? 'টেমপ্লেট' : 'Template'}</span>
-              <span className="opacity-55">{isBn ? 'নমুনা ডাউনলোড করুন' : 'Download CSV'}</span>
-            </div>
-            <div className="rounded-xl bg-slate-500/5 p-2.5">
-              <span className="font-bold opacity-80 block">2. {isBn ? 'তথ্য পূরণ' : 'Prepare'}</span>
-              <span className="opacity-55">
-                {requiredCount} {isBn ? 'বাধ্যতামূলক কলাম' : 'required fields'}
-              </span>
-            </div>
-            <div className="rounded-xl bg-slate-500/5 p-2.5">
-              <span className="font-bold opacity-80 block">3. {isBn ? 'ইমপোর্ট' : 'Import'}</span>
-              <span className="opacity-55">{isBn ? 'অটো ভ্যালিডেশন' : 'Auto validated'}</span>
-            </div>
-          </div>
+          <CsvQuickChecklist isBn={isBn} requiredCount={requiredCount} />
         </form>
 
-        {/* Right: Field Mapping & Instructions Card */}
-        <div className="xl:col-span-7 bg-white rounded-2xl border border-slate-500/15 shadow-2xs p-5 space-y-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-bold">
-                {isBn ? 'কলাম নির্দেশিকা (Column Mapping)' : 'CSV Column Instructions'}
-              </h2>
-              <p className="text-[11px] opacity-55">
-                {isBn
-                  ? 'সঠিক ইমপোর্টের জন্য নিচের কলামের নাম ও ফরম্যাট অনুসরণ করুন'
-                  : 'Follow exact header names in row 1 for accurate matching'}
-              </p>
-            </div>
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold">
-              <span className="px-2 py-0.5 rounded-full bg-rose-500/12 text-rose-700 border border-rose-500/20 ss-num">
-                {requiredCount} {isBn ? 'বাধ্যতামূলক' : 'Required'}
-              </span>
-              <span className="px-2 py-0.5 rounded-full bg-slate-500/10 opacity-75 ss-num">
-                {optionalCount} {isBn ? 'ঐচ্ছিক' : 'Optional'}
-              </span>
-            </div>
-          </div>
-
-          <div className="overflow-x-auto text-xs rounded-xl border border-slate-500/15 ss-thin-scroll">
-            <table className="w-full text-left border-collapse">
-              <thead className="bg-slate-500/8 border-b border-slate-500/15 text-[11px] uppercase tracking-wider opacity-80 whitespace-nowrap">
-                <tr>
-                  <th className="py-2.5 px-3 font-bold w-10">#</th>
-                  <th className="py-2.5 px-3 font-bold">{isBn ? 'কলামের নাম' : 'Column Name'}</th>
-                  <th className="py-2.5 px-3 font-bold">{isBn ? 'ধরন' : 'Rule'}</th>
-                  <th className="py-2.5 px-3 font-bold">{isBn ? 'বিবরণ' : 'Instruction'}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-500/12">
-                {instructions.map((item, idx) => (
-                  <tr
-                    key={item.col}
-                    className="even:bg-slate-500/[0.025] hover:bg-slate-500/5 transition-colors"
-                  >
-                    <td className="py-2.5 px-3 opacity-55 ss-num">{idx + 1}</td>
-                    <td className="py-2.5 px-3 whitespace-nowrap">
-                      <code className="px-2 py-0.5 rounded-md bg-slate-500/10 font-mono text-[11px] font-semibold">
-                        {item.col}
-                      </code>
-                    </td>
-                    <td className="py-2.5 px-3 whitespace-nowrap">
-                      {item.required ? (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-rose-500/12 text-rose-700 border border-rose-500/20 text-[10px] font-bold uppercase">
-                          {isBn ? 'বাধ্যতামূলক' : 'Required'}
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-500/8 opacity-65 text-[10px] font-medium">
-                          {isBn ? 'ঐচ্ছিক' : 'Optional'}
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-2.5 px-3 opacity-80">{item.note}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <CsvInstructionsCard
+          isBn={isBn}
+          instructions={instructions}
+          requiredCount={requiredCount}
+          optionalCount={optionalCount}
+        />
       </div>
     </div>
   );

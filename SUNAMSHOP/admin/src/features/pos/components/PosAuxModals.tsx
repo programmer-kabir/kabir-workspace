@@ -1,0 +1,172 @@
+import React, { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { apiRequest } from '../../../lib/api';
+import { formatBDT } from '../../../lib/formatters';
+import { Modal } from '../../../components/ui/Modal';
+import type { CartLine, SuspendedSaleRow } from './usePosTerminalData';
+
+interface PosAuxModalsProps {
+  custModal: boolean;
+  onCloseCustModal: () => void;
+  onCustomerCreated: (id: number) => void;
+  onToastSuccess: (msg: string) => void;
+  onError: (msg: string) => void;
+  suspModal: boolean;
+  onCloseSuspModal: () => void;
+  suspendedSales: SuspendedSaleRow[];
+  onResumeSuspended: (locationId: number, contactId: number, lines: CartLine[]) => void;
+}
+
+export function PosAuxModals({
+  custModal,
+  onCloseCustModal,
+  onCustomerCreated,
+  onToastSuccess,
+  onError,
+  suspModal,
+  onCloseSuspModal,
+  suspendedSales,
+  onResumeSuspended,
+}: PosAuxModalsProps) {
+  const qc = useQueryClient();
+  const [newCustName, setNewCustName] = useState('');
+  const [newCustMobile, setNewCustMobile] = useState('');
+  const [newCustEmail, setNewCustEmail] = useState('');
+
+  const handleQuickCustomer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCustName.trim()) return;
+    try {
+      const created = await apiRequest<{ id: number }>('/contacts/create', {
+        method: 'POST',
+        body: JSON.stringify({
+          type: 'customer',
+          first_name: newCustName.trim(),
+          mobile: newCustMobile.trim(),
+          email: newCustEmail.trim(),
+        }),
+      });
+      await qc.invalidateQueries({ queryKey: ['admin-pos-customers'] });
+      onCustomerCreated(created.id);
+      setNewCustName('');
+      setNewCustMobile('');
+      setNewCustEmail('');
+      onCloseCustModal();
+      onToastSuccess('নতুন কাস্টমার যোগ হয়েছে!');
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'কাস্টমার যোগ করা যায়নি।');
+    }
+  };
+
+  return (
+    <>
+      <Modal open={custModal} onClose={onCloseCustModal} title="নতুন কাস্টমার Add" maxWidth="max-w-sm">
+        <form onSubmit={(e) => void handleQuickCustomer(e)} className="space-y-3 text-xs">
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">নাম *</label>
+            <input
+              required
+              value={newCustName}
+              onChange={(e) => setNewCustName(e.target.value)}
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+            />
+          </div>
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">মোবাইল</label>
+            <input
+              value={newCustMobile}
+              onChange={(e) => setNewCustMobile(e.target.value)}
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+            />
+          </div>
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">ইমেইল (Optional)</label>
+            <input
+              type="email"
+              value={newCustEmail}
+              onChange={(e) => setNewCustEmail(e.target.value)}
+              placeholder="Optional"
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={onCloseCustModal} className="px-3 py-1.5 rounded border">
+              বন্ধ করুন
+            </button>
+            <button type="submit" className="px-3 py-1.5 rounded bg-[#123b57] text-white font-semibold">
+              সেভ
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal open={suspModal} onClose={onCloseSuspModal} title="Suspended Sales" maxWidth="max-w-lg">
+        <div className="space-y-2 text-xs">
+          {suspendedSales.length === 0 ? (
+            <div className="py-6 text-center text-slate-500">কোনো Suspended বিল নেই।</div>
+          ) : (
+            suspendedSales.map((s) => (
+              <div
+                key={s.id}
+                className="flex items-center justify-between border border-slate-200 rounded-lg p-2.5"
+              >
+                <div>
+                  <div className="font-semibold">{s.invoice_no}</div>
+                  <div className="text-slate-500">{s.customer_name}</div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="font-bold">{formatBDT(Number(s.final_total))}</span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const detail = await apiRequest<{
+                        sale: { location_id: number; contact_id: number };
+                        lines: {
+                          product_id: number;
+                          variation_id: number;
+                          product_name: string;
+                          variation_name: string;
+                          sub_sku: string;
+                          unit_short_name: string;
+                          quantity: string;
+                          unit_price_before_discount: string;
+                          line_discount_type: 'fixed' | 'percentage';
+                          line_discount_amount: string;
+                          tax_id: number | null;
+                          sell_line_note: string | null;
+                        }[];
+                      }>(`/sales/show?id=${s.id}`);
+                      const resumedLines: CartLine[] = detail.lines.map((l) => ({
+                        product_id: l.product_id,
+                        variation_id: l.variation_id,
+                        name: l.product_name,
+                        sku: l.sub_sku,
+                        unit_short_name: l.unit_short_name ?? 'Pc',
+                        available_qty: 999,
+                        enable_stock: true,
+                        quantity: Number(l.quantity),
+                        unit_price: Number(l.unit_price_before_discount),
+                        line_discount_type: l.line_discount_type ?? 'fixed',
+                        line_discount_amount: Number(l.line_discount_amount || 0),
+                        tax_id: l.tax_id,
+                        tax_rate: 0,
+                        sell_line_note: l.sell_line_note ?? '',
+                      }));
+                      await apiRequest(`/sales/delete?id=${s.id}`, { method: 'DELETE' });
+                      await qc.invalidateQueries({ queryKey: ['admin-register-status'] });
+                      onResumeSuspended(detail.sale.location_id, detail.sale.contact_id, resumedLines);
+                      onCloseSuspModal();
+                    }}
+                    className="px-2.5 py-1 rounded bg-sky-600 text-white font-medium"
+                  >
+                    Resume
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </Modal>
+    </>
+  );
+}

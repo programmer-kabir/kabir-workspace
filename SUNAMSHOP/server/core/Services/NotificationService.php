@@ -37,8 +37,53 @@ class NotificationService
                 ':men'  => $messageEn,
                 ':link' => $link,
             ]);
+
+            self::triggerPusher($businessId, $targetRole, $targetUserId, [
+                'type'       => $type,
+                'title_bn'   => $titleBn,
+                'title_en'   => $titleEn,
+                'message_bn' => $messageBn,
+                'message_en' => $messageEn,
+                'link'       => $link,
+                'created_at' => date('Y-m-d H:i:s'),
+            ]);
         } catch (Throwable $e) {
             // Never break main transaction if notifications table is not yet migrated
         }
+    }
+
+    private static function triggerPusher(int $businessId, string $targetRole, ?int $targetUserId, array $data): void
+    {
+        $appId   = $_ENV['PUSHER_APP_ID'] ?? getenv('PUSHER_APP_ID') ?: '2222374';
+        $key     = $_ENV['PUSHER_KEY'] ?? getenv('PUSHER_KEY') ?: 'ae92842eca9bd405883a';
+        $secret  = $_ENV['PUSHER_SECRET'] ?? getenv('PUSHER_SECRET') ?: 'ea2b832f213ae2e43e94';
+        $cluster = $_ENV['PUSHER_CLUSTER'] ?? getenv('PUSHER_CLUSTER') ?: 'ap2';
+        if ($appId === '' || $key === '' || $secret === '' || !function_exists('curl_init')) {
+            return;
+        }
+
+        $channel = $targetRole === 'admin'
+            ? "sunamshop-admin-{$businessId}"
+            : 'sunamshop-user-' . (int) $targetUserId;
+        $body = json_encode(['name' => 'notification', 'channel' => $channel, 'data' => json_encode($data)]);
+        if ($body === false) {
+            return;
+        }
+
+        $path = "/apps/{$appId}/events";
+        $qs   = 'auth_key=' . $key . '&auth_timestamp=' . time() . '&auth_version=1.0&body_md5=' . md5($body);
+        $sig  = hash_hmac('sha256', "POST\n{$path}\n{$qs}", $secret);
+        $url  = "https://api-{$cluster}.pusher.com{$path}?{$qs}&auth_signature={$sig}";
+
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_POST           => true,
+            CURLOPT_POSTFIELDS     => $body,
+            CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 2,
+        ]);
+        curl_exec($ch);
+        curl_close($ch);
     }
 }

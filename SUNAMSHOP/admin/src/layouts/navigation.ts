@@ -135,8 +135,11 @@ export const SIDEBAR_MENU: NavGroup[] = [
     section: 'operations',
     labelKey: 'menu.investors',
     icon: 'Landmark',
-    to: '/investors',
     permission: 'investor.view',
+    items: [
+      { labelKey: 'menu.investors', to: '/investors', permission: 'investor.view' },
+      { labelKey: 'Profit Distribution', to: '/investors/profit-distribution', permission: 'investor.view' },
+    ],
   },
   {
     id: 'reports',

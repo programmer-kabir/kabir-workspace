@@ -59,7 +59,7 @@ if ($method === 'GET') {
         $unreadCount++;
     }
 
-    Response::success([
+    Response::json([
         'notifications' => $items,
         'unread_count'  => $unreadCount,
     ]);
@@ -75,7 +75,7 @@ if ($method === 'POST') {
             "UPDATE notifications SET is_read = 1 WHERE business_id = :biz AND target_role = 'admin' AND is_read = 0"
         );
         $stmt->execute([':biz' => $businessId]);
-        Response::success(['message' => 'All notifications marked as read.']);
+        Response::json(['message' => 'All notifications marked as read.']);
     }
 
     if ($action === 'mark_read' && $id > 0) {
@@ -83,7 +83,7 @@ if ($method === 'POST') {
             "UPDATE notifications SET is_read = 1 WHERE id = :id AND business_id = :biz AND target_role = 'admin'"
         );
         $stmt->execute([':id' => $id, ':biz' => $businessId]);
-        Response::success(['message' => 'Notification marked as read.']);
+        Response::json(['message' => 'Notification marked as read.']);
     }
 
     Response::error('Invalid action.', 422);

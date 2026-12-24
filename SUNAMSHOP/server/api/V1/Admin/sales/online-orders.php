@@ -123,7 +123,7 @@ if ($method === 'POST') {
     $id     = (int) ($input['id'] ?? 0);
     $action = trim((string) ($input['action'] ?? ''));
 
-    if ($id <= 0 || !in_array($action, ['approve', 'reject', 'deliver', 'collect_payment'], true)) {
+    if ($id <= 0 || !in_array($action, ['approve', 'reject', 'deliver', 'collect_payment', 'update_shipping'], true)) {
         Response::error('Invalid order ID or action.', 422);
     }
 
@@ -179,7 +179,10 @@ if ($method === 'POST') {
             $discTotal = $discType === 'percentage'
                 ? $subTotal * (min(100.0, $discInput) / 100.0)
                 : min($subTotal, $discInput);
-            BusinessRules::enforceMaxSalesDiscount($db, $businessId, $subTotal, $discTotal);
+            BusinessRules::enforceMaxSalesDiscount(
+                $authUser,
+                $subTotal > 0 ? ($discTotal / $subTotal) * 100.0 : 0.0
+            );
 
             $orderTaxId = array_key_exists('tax_id', $input)
                 ? (!empty($input['tax_id']) ? (int) $input['tax_id'] : null)
@@ -400,6 +403,27 @@ if ($method === 'POST') {
             return ['status' => 'final', 'shipping_status' => 'delivered', 'contact_id' => (int) ($order['contact_id'] ?? 0), 'invoice_no' => (string) ($order['invoice_no'] ?? ''), 'message' => 'Order marked as delivered.'];
         }
 
+        if ($action === 'update_shipping') {
+            if ($order['status'] !== 'final') {
+                throw new RuntimeException('Approve the order before updating delivery status.');
+            }
+            $newShipping = trim((string) ($input['shipping_status'] ?? ''));
+            if (!in_array($newShipping, ['ordered', 'packed', 'shipped', 'delivered', 'cancelled'], true)) {
+                throw new RuntimeException('Invalid delivery status.');
+            }
+            $db->prepare(
+                "UPDATE transactions SET shipping_status = :ship, updated_at = NOW() WHERE id = :id"
+            )->execute([':ship' => $newShipping, ':id' => $id]);
+
+            return [
+                'status' => 'final',
+                'shipping_status' => $newShipping,
+                'contact_id' => (int) ($order['contact_id'] ?? 0),
+                'invoice_no' => (string) ($order['invoice_no'] ?? ''),
+                'message' => 'Delivery status updated.',
+            ];
+        }
+
         // reject
         if ($order['status'] !== 'draft') {
             throw new RuntimeException('Only pending orders can be rejected.');
@@ -411,18 +435,33 @@ if ($method === 'POST') {
         return ['status' => 'cancelled', 'shipping_status' => 'cancelled', 'contact_id' => (int) ($order['contact_id'] ?? 0), 'invoice_no' => (string) ($order['invoice_no'] ?? ''), 'message' => 'Order cancelled.'];
     });
 
-    if (!empty($result['shipping_status']) && !empty($result['contact_id'])) {
+    if (!empty($result['contact_id'])) {
         $uStmt = $pdo->prepare('SELECT user_id FROM contacts WHERE id = :cid LIMIT 1');
         $uStmt->execute([':cid' => (int) $result['contact_id']]);
         $targetUid = (int) ($uStmt->fetchColumn() ?: 0);
         if ($targetUid > 0) {
-            $st = (string) $result['shipping_status'];
+            $st = (string) ($result['shipping_status'] ?? '');
             $invNo = (string) ($result['invoice_no'] ?? '');
             $statusMap = [
+                'packed'    => ['অর্ডার প্যাক করা হয়েছে', 'Order Packed', "আপনার অর্ডার #{$invNo} ডেলিভারির জন্য প্যাক করা হয়েছে।", "Your order #{$invNo} has been packed for delivery."],
+                'shipped'   => ['অর্ডার পাঠানো হয়েছে', 'Order Shipped', "আপনার অর্ডার #{$invNo} ডেলিভারির জন্য পাঠানো হয়েছে।", "Your order #{$invNo} has been shipped."],
                 'delivered' => ['অর্ডার ডেলিভারি সম্পন্ন!', 'Order Delivered!', "আপনার অর্ডার #{$invNo} ডেলিভারি সম্পন্ন হয়েছে।", "Your order #{$invNo} has been delivered."],
                 'cancelled' => ['অর্ডার বাতিল করা হয়েছে', 'Order Cancelled', "আপনার অর্ডার #{$invNo} বাতিল করা হয়েছে।", "Your order #{$invNo} has been cancelled."],
             ];
-            if (isset($statusMap[$st])) {
+            if ($action === 'approve') {
+                NotificationService::send(
+                    $pdo,
+                    $businessId,
+                    'user',
+                    $targetUid,
+                    'status',
+                    'অর্ডার অনুমোদিত হয়েছে!',
+                    'Order Approved!',
+                    "আপনার অর্ডার #{$invNo} অনুমোদন করা হয়েছে এবং প্রসেসিং শুরু হয়েছে।",
+                    "Your order #{$invNo} has been approved and is being processed.",
+                    '/purchases'
+                );
+            } elseif ($st !== '' && isset($statusMap[$st])) {
                 [$tBn, $tEn, $mBn, $mEn] = $statusMap[$st];
                 NotificationService::send($pdo, $businessId, 'user', $targetUid, 'status', $tBn, $tEn, $mBn, $mEn, '/purchases');
             }

@@ -1,0 +1,199 @@
+import { CreditCard, Printer, Save } from 'lucide-react';
+import { formatBDT } from '../../../lib/formatters';
+import { PAYMENT_METHODS } from '../../../lib/sales-constants';
+import { SelectField } from '../../../components/ui/SelectField';
+
+interface SalePaymentSummaryCardProps {
+  isBn: boolean;
+  isEdit: boolean;
+  status: string;
+  saving: boolean;
+  itemsGross: number;
+  productDiscountTotal: number;
+  discTotal: number;
+  lineTaxTotal: number;
+  orderTaxAmt: number;
+  shippingCharges: string;
+  investorDiscountAmt: number;
+  grandTotal: number;
+  paidAmount: string;
+  setPaidAmount: (v: string) => void;
+  paidOn: string;
+  setPaidOn: (v: string) => void;
+  payMethod: string;
+  setPayMethod: (v: string) => void;
+  payNote: string;
+  setPayNote: (v: string) => void;
+  onSave: (mode: 'paid' | 'due' | 'print' | 'default') => Promise<void>;
+}
+
+export function SalePaymentSummaryCard({
+  isBn,
+  isEdit,
+  status,
+  saving,
+  itemsGross,
+  productDiscountTotal,
+  discTotal,
+  lineTaxTotal,
+  orderTaxAmt,
+  shippingCharges,
+  investorDiscountAmt,
+  grandTotal,
+  paidAmount,
+  setPaidAmount,
+  paidOn,
+  setPaidOn,
+  payMethod,
+  setPayMethod,
+  payNote,
+  setPayNote,
+  onSave,
+}: SalePaymentSummaryCardProps) {
+  return (
+    <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-500/15 shadow-2xs p-5 space-y-4">
+      <h2 className="text-sm font-bold flex items-center gap-2">
+        <CreditCard className="w-4 h-4" style={{ color: 'var(--ss-accent)' }} />
+        <span>{isBn ? 'পেমেন্ট ও বিল সারসংক্ষেপ' : 'Payment & Bill Summary'}</span>
+      </h2>
+
+      <div className="rounded-xl bg-slate-500/5 border border-slate-500/12 p-3.5 space-y-1.5 text-xs">
+        <div className="flex justify-between">
+          <span className="opacity-70">{isBn ? 'পণ্যের মোট দাম (Item Total)' : 'Item Total'}</span>
+          <span className="font-semibold ss-num">{formatBDT(itemsGross)}</span>
+        </div>
+        <div className="flex justify-between">
+          <span className="opacity-70">{isBn ? 'প্রোডাক্ট ডিসকাউন্ট (-)' : 'Product Discount (-)'}</span>
+          <span className={`font-semibold ss-num ${productDiscountTotal > 0 ? 'text-rose-600' : 'opacity-60'}`}>
+            -{formatBDT(productDiscountTotal)}
+          </span>
+        </div>
+        <div className="flex justify-between">
+          <span className="opacity-70">{isBn ? 'অর্ডার ডিসকাউন্ট (-)' : 'Order Discount (-)'}</span>
+          <span className={`font-semibold ss-num ${discTotal > 0 ? 'text-rose-600' : 'opacity-60'}`}>
+            -{formatBDT(discTotal)}
+          </span>
+        </div>
+        <div className="flex justify-between">
+          <span className="opacity-70">{isBn ? 'ট্যাক্স (+)' : 'Tax (+)'}</span>
+          <span className="font-semibold ss-num">{formatBDT(lineTaxTotal + orderTaxAmt)}</span>
+        </div>
+        <div className="flex justify-between">
+          <span className="opacity-70">{isBn ? 'ডেলিভারি চার্জ (+)' : 'Shipping (+)'}</span>
+          <span className="font-semibold ss-num">{formatBDT(Number(shippingCharges || 0))}</span>
+        </div>
+        {investorDiscountAmt > 0 && (
+          <div className="flex justify-between text-emerald-700 font-semibold">
+            <span>{isBn ? 'ইনভেস্টর এক্সট্রা ডিসকাউন্ট (২%)' : 'Investor Extra Discount (2%)'}</span>
+            <span className="ss-num">-{formatBDT(investorDiscountAmt)}</span>
+          </div>
+        )}
+        <div className="flex justify-between items-center pt-2 border-t border-slate-500/15 text-sm">
+          <span className="font-bold">{isBn ? 'সর্বমোট বিল' : 'Total Payable'}</span>
+          <span className="text-lg font-bold ss-num" style={{ color: 'var(--ss-accent)' }}>
+            {formatBDT(grandTotal)}
+          </span>
+        </div>
+      </div>
+
+      {status === 'final' && !isEdit && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          <div>
+            <label className="block font-semibold opacity-75 mb-1">
+              {isBn ? 'পরিশোধিত টাকা *' : 'Paid Amount *'}
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={paidAmount}
+              onChange={(e) => setPaidAmount(e.target.value)}
+              className="w-full px-3 py-2 border border-slate-500/20 bg-slate-500/5 rounded-xl font-bold ss-num"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold opacity-75 mb-1">
+              {isBn ? 'পেমেন্টের তারিখ *' : 'Paid On *'}
+            </label>
+            <input
+              type="date"
+              value={paidOn}
+              onChange={(e) => setPaidOn(e.target.value)}
+              className="w-full px-3 py-2 border border-slate-500/20 bg-slate-500/5 rounded-xl ss-num"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold opacity-75 mb-1">
+              {isBn ? 'পেমেন্ট মাধ্যম *' : 'Payment Method *'}
+            </label>
+            <SelectField
+              value={payMethod}
+              onChange={setPayMethod}
+              options={PAYMENT_METHODS.map(([k, label]) => ({ value: k, label }))}
+            />
+          </div>
+          <div>
+            <label className="block font-semibold opacity-75 mb-1">
+              {isBn ? 'পেমেন্ট নোট' : 'Payment Note'}
+            </label>
+            <input
+              value={payNote}
+              onChange={(e) => setPayNote(e.target.value)}
+              placeholder={isBn ? 'ঐচ্ছিক নোট...' : 'Optional note...'}
+              className="w-full px-3 py-2 border border-slate-500/20 bg-slate-500/5 rounded-xl"
+            />
+          </div>
+          <div className="sm:col-span-2 flex items-center justify-between px-3 py-2 rounded-xl bg-rose-500/8 border border-rose-500/15">
+            <span className="font-medium text-rose-600">{isBn ? 'বকেয়া (Due):' : 'Balance Due:'}</span>
+            <strong className="text-rose-600 ss-num">
+              {formatBDT(Math.max(0, grandTotal - Number(paidAmount || 0)))}
+            </strong>
+          </div>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-500/12">
+        {status === 'final' && !isEdit && (
+          <>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void onSave('due')}
+              className="px-3.5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold disabled:opacity-60 transition-colors cursor-pointer"
+            >
+              DUE Sell
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void onSave('print')}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold disabled:opacity-60 transition-colors cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>{isBn ? 'সেভ ও প্রিন্ট' : 'Save & Print'}</span>
+            </button>
+          </>
+        )}
+        <button
+          type="button"
+          disabled={saving}
+          onClick={() => void onSave('default')}
+          style={{
+            backgroundColor: 'var(--ss-accent)',
+            color: 'var(--ss-sidebar-active-text)',
+          }}
+          className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl hover:brightness-110 font-semibold disabled:opacity-60 shadow-xs transition-all cursor-pointer"
+        >
+          <Save className="w-3.5 h-3.5" />
+          <span>
+            {saving
+              ? isBn ? 'সেভ হচ্ছে...' : 'Saving...'
+              : isEdit
+                ? isBn ? 'আপডেট করুন' : 'Update'
+                : isBn ? 'সেভ করুন' : 'Save'}
+          </span>
+        </button>
+      </div>
+    </div>
+  );
+}

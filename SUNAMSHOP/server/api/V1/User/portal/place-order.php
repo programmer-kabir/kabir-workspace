@@ -164,16 +164,23 @@ $result = Database::transaction(function (PDO $db) use (
 });
 
 if (class_exists('NotificationService')) {
+    $custName = trim((string) ($authUser['name'] ?? $authUser['first_name'] ?? 'Customer'));
+    $custMob  = trim((string) ($authUser['mobile'] ?? ''));
+    $itemCnt  = count($items);
+    $payLabel = ucfirst(str_replace('_', ' ', (string) ($preferredMethod ?? 'cash')));
+    $amtStr   = number_format((float) $result['final_total'], 0);
+    $whoStr   = $custMob !== '' ? "{$custName} ({$custMob})" : $custName;
+
     NotificationService::send(
         $pdo,
         $businessId,
         'admin',
         null,
         'order',
-        'নতুন অনলাইন অর্ডার এসেছে!',
-        'New Online Order Received!',
-        "ইনভয়েস #{$result['invoice_no']} — মোট ৳" . number_format((float) $result['final_total'], 0),
-        "Invoice #{$result['invoice_no']} — Total ৳" . number_format((float) $result['final_total'], 0),
+        "নতুন অনলাইন অর্ডার #{$result['invoice_no']} · ৳{$amtStr}",
+        "New Online Order #{$result['invoice_no']} · ৳{$amtStr}",
+        "{$whoStr} · {$itemCnt}টি পণ্য · {$payLabel}",
+        "{$whoStr} · {$itemCnt} items · {$payLabel}",
         '/sells/online-orders'
     );
 }

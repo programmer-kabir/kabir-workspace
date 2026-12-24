@@ -14,7 +14,7 @@ final class Router
         $path = rawurldecode($path);
 
         // Support unified V1 Admin & User APIs
-        if (preg_match('#/api/(V1/(?:Admin|User)/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+)(?:\.php)?$#', $path, $matches)) {
+        if (preg_match('#/api/(V1/(?:Admin|User)/[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)?)(?:\.php)?$#', $path, $matches)) {
             $endpointRel = $matches[1] . '.php';
             $targetFile  = dirname(__DIR__) . '/api/' . $endpointRel;
 

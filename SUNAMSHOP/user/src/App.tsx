@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
+import Pusher from 'pusher-js';
 import {
   Bell,
   CreditCard,
@@ -46,7 +47,29 @@ function PortalShell() {
   const { lang, toggleLang, t } = useLang();
   const qc = useQueryClient();
   const [notifOpen, setNotifOpen] = useState(false);
+  const [liveToast, setLiveToast] = useState<{ title: string; message: string } | null>(null);
   const notifRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    const pusher = new Pusher('ae92842eca9bd405883a', { cluster: 'ap2' });
+    const channelName = `sunamshop-user-${user.id}`;
+    const channel = pusher.subscribe(channelName);
+    channel.bind('notification', (payload: { title_bn?: string; title_en?: string; message_bn?: string; message_en?: string }) => {
+      void qc.invalidateQueries({ queryKey: ['user-notifications'] });
+      void qc.invalidateQueries({ queryKey: ['user-purchases'] });
+      void qc.invalidateQueries({ queryKey: ['user-overview'] });
+      const title = lang === 'bn' ? (payload?.title_bn || payload?.title_en || 'New Notification') : (payload?.title_en || payload?.title_bn || 'New Notification');
+      const message = lang === 'bn' ? (payload?.message_bn || payload?.message_en || '') : (payload?.message_en || payload?.message_bn || '');
+      setLiveToast({ title, message });
+      window.setTimeout(() => setLiveToast(null), 5000);
+    });
+    return () => {
+      channel.unbind_all();
+      pusher.unsubscribe(channelName);
+      pusher.disconnect();
+    };
+  }, [qc, user?.id, lang]);
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
@@ -370,7 +393,7 @@ function PortalShell() {
                   )}
                 </button>
                 {notifOpen && (
-                  <div className="absolute right-0 top-full z-50 mt-2 w-80 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
+                  <div className="absolute right-0 top-full z-50 mt-2 w-96 sm:w-[400px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
                     <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5">
                       <span className="text-xs font-extrabold text-slate-800">
                         {lang === 'bn' ? 'নোটিফিকেশন' : 'Notifications'}
@@ -407,12 +430,30 @@ function PortalShell() {
                             }`}
                           >
                             <div className="flex items-start justify-between gap-2">
-                              <span className="text-xs font-bold text-slate-900">
-                                {lang === 'bn' ? n.title_bn : n.title_en}
-                              </span>
-                              {n.is_read === 0 && (
-                                <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-indigo-600" />
-                              )}
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span
+                                  className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${
+                                    n.type === 'payment'
+                                      ? 'bg-emerald-100 text-emerald-700'
+                                      : n.type === 'status'
+                                        ? 'bg-indigo-100 text-indigo-700'
+                                        : 'bg-amber-100 text-amber-800'
+                                  }`}
+                                >
+                                  {n.type}
+                                </span>
+                                <span className="text-xs font-bold text-slate-900 truncate">
+                                  {lang === 'bn' ? n.title_bn : n.title_en}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <span className="text-[10px] text-slate-400">
+                                  {n.created_at ? n.created_at.slice(11, 16) : ''}
+                                </span>
+                                {n.is_read === 0 && (
+                                  <span className="h-2 w-2 rounded-full bg-indigo-600" />
+                                )}
+                              </div>
                             </div>
                             <p className="mt-0.5 text-[11px] text-slate-500">
                               {lang === 'bn' ? n.message_bn : n.message_en}
@@ -504,6 +545,12 @@ function PortalShell() {
           })}
         </nav>
       </div>
+      {liveToast && (
+        <div className="fixed top-16 right-4 z-[9999] max-w-sm rounded-2xl border border-emerald-200 bg-white px-4 py-3 shadow-xl">
+          <div className="text-xs font-extrabold text-emerald-700">{liveToast.title}</div>
+          {liveToast.message && <div className="mt-0.5 text-[11px] text-slate-600">{liveToast.message}</div>}
+        </div>
+      )}
     </div>
   );
 }

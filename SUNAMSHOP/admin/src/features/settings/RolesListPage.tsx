@@ -2,17 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  AlertCircle,
-  KeyRound,
-  Loader2,
-  Lock,
-  Pencil,
-  Plus,
-  ShieldCheck,
-  Trash2,
-  UserCog,
-} from 'lucide-react';
+import { AlertCircle, Loader2, Lock, Plus, ShieldCheck, UserCog } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
 import { Can } from '../../lib/permissions';
 import {
@@ -21,14 +11,12 @@ import {
   useDataTableState,
 } from '../../components/ui/DataTableToolbar';
 import { Modal } from '../../components/ui/Modal';
-
-interface RoleRow {
-  id: number;
-  name: string;
-  display_name: string;
-  is_system: number;
-  permissions_count: number;
-}
+import {
+  getRolesColumns,
+  getRolesExportConfig,
+  type RoleRow,
+} from './roles/rolesListTypes';
+import { RolesListTable } from './roles/RolesListTable';
 
 export function RolesListPage() {
   const { i18n } = useTranslation();
@@ -83,17 +71,10 @@ export function RolesListPage() {
   }, [allRoles, search]);
 
   const paginatedRoles = paginateRows(filteredRoles);
-
-  const columns = [
-    { key: 'name', label: isBn ? 'ভূমিকাসমূহ' : 'Role Name' },
-    { key: 'slug', label: 'Slug' },
-    { key: 'permissions', label: 'Assigned Permissions' },
-    { key: 'type', label: isBn ? 'ধরন' : 'Role Type' },
-  ];
+  const columns = getRolesColumns(isBn);
 
   return (
     <div className="space-y-4">
-      {/* Header Card */}
       <div className="bg-white rounded-2xl border border-slate-500/15 px-5 py-4 shadow-2xs flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
           <div
@@ -132,7 +113,6 @@ export function RolesListPage() {
         </Can>
       </div>
 
-      {/* KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="bg-white rounded-2xl border border-slate-500/15 px-4 py-3.5 shadow-2xs flex items-center justify-between gap-3">
           <div>
@@ -184,7 +164,6 @@ export function RolesListPage() {
         </div>
       )}
 
-      {/* Main Table Card */}
       <div className="bg-white rounded-2xl border border-slate-500/15 shadow-2xs p-4 space-y-4">
         <DataTableToolbar
           search={search}
@@ -201,153 +180,16 @@ export function RolesListPage() {
           hiddenColumns={hiddenCols}
           onToggleColumn={toggleColumn}
           searchPlaceholder={isBn ? 'রোল বা স্লাগ খুঁজুন...' : 'Search role name or slug...'}
-          exportConfig={{
-            filename: 'roles',
-            title: 'Manage Roles',
-            headers: ['Role Name', 'Slug', 'Assigned Permissions', 'Type'],
-            rows: filteredRoles.map((r) => [
-              r.display_name,
-              r.name,
-              `${r.permissions_count} permissions`,
-              r.is_system ? 'System Admin' : 'Custom',
-            ]),
-          }}
+          exportConfig={getRolesExportConfig(filteredRoles)}
         />
 
-        <div className="overflow-x-auto rounded-xl border border-slate-500/15">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="border-b border-slate-500/15 bg-slate-500/8 text-slate-600 uppercase tracking-wider text-[10px]">
-                {isColVisible('name') && (
-                  <th className="py-3 px-3.5 font-semibold">
-                    {isBn ? 'ভূমিকাসমূহ' : 'Role Name'}
-                  </th>
-                )}
-                {isColVisible('slug') && <th className="py-3 px-3 font-semibold">Slug</th>}
-                {isColVisible('permissions') && (
-                  <th className="py-3 px-3 font-semibold">Assigned Permissions</th>
-                )}
-                {isColVisible('type') && (
-                  <th className="py-3 px-3 font-semibold">{isBn ? 'ধরন' : 'Type'}</th>
-                )}
-                <th className="py-3 px-3.5 font-semibold text-right no-print">
-                  {isBn ? 'অ্যাকশন' : 'Actions'}
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-500/12">
-              {isLoading ? (
-                <tr>
-                  <td colSpan={5} className="py-12 text-center text-slate-500">
-                    <div className="inline-flex items-center gap-2">
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>{isBn ? 'লোড হচ্ছে...' : 'Loading roles...'}</span>
-                    </div>
-                  </td>
-                </tr>
-              ) : paginatedRoles.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="py-12 text-center text-slate-500">
-                    {isBn ? 'কোনো রোল পাওয়া যায়নি।' : 'No roles found.'}
-                  </td>
-                </tr>
-              ) : (
-                paginatedRoles.map((r) => {
-                  const initial = (r.display_name || r.name || 'R').trim().charAt(0).toUpperCase();
-                  return (
-                    <tr key={r.id} className="hover:bg-slate-500/5 transition-colors">
-                      {isColVisible('name') && (
-                        <td className="py-3 px-3.5">
-                          <div className="flex items-center gap-2.5">
-                            <span
-                              className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold shrink-0"
-                              style={{
-                                backgroundColor:
-                                  'color-mix(in srgb, var(--ss-accent) 12%, transparent)',
-                                color: 'var(--ss-accent)',
-                              }}
-                            >
-                              {initial}
-                            </span>
-                            <span className="font-semibold text-slate-900">{r.display_name}</span>
-                          </div>
-                        </td>
-                      )}
-
-                      {isColVisible('slug') && (
-                        <td className="py-3 px-3">
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-500/10 text-slate-700 font-mono text-[11px]">
-                            {r.name}
-                          </span>
-                        </td>
-                      )}
-
-                      {isColVisible('permissions') && (
-                        <td className="py-3 px-3">
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-700 font-semibold text-[11px]">
-                            <KeyRound className="w-3 h-3" />
-                            {r.permissions_count} permissions
-                          </span>
-                        </td>
-                      )}
-
-                      {isColVisible('type') && (
-                        <td className="py-3 px-3">
-                          <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium ${
-                              r.is_system
-                                ? 'bg-amber-500/12 text-amber-700'
-                                : 'bg-emerald-500/12 text-emerald-700'
-                            }`}
-                          >
-                            {r.is_system
-                              ? isBn
-                                ? 'সিস্টেম ডিফল্ট'
-                                : 'System Built-in'
-                              : isBn
-                                ? 'কাস্টম রোল'
-                                : 'Custom Role'}
-                          </span>
-                        </td>
-                      )}
-
-                      <td className="py-3 px-3.5 text-right no-print">
-                        {r.is_system ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-500/8 text-slate-500 text-[11px] font-medium">
-                            <Lock className="w-3 h-3" />
-                            Built-in System Admin
-                          </span>
-                        ) : (
-                          <div className="inline-flex items-center justify-end gap-1.5">
-                            <Can permission="role.update">
-                              <Link
-                                to={`/roles/${r.id}/edit`}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-500/10 text-sky-700 hover:bg-sky-500/20 font-medium transition"
-                              >
-                                <Pencil className="w-3 h-3" />
-                                {isBn ? 'এডিট' : 'Edit'}
-                              </Link>
-                            </Can>
-                            <Can permission="role.delete">
-                              <button
-                                type="button"
-                                onClick={() => setDeleteTarget(r)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/10 text-rose-700 hover:bg-rose-500/20 font-medium transition cursor-pointer"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                                {isBn ? 'ডিলিট' : 'Delete'}
-                              </button>
-                            </Can>
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+        <RolesListTable
+          isBn={isBn}
+          isLoading={isLoading}
+          paginatedRoles={paginatedRoles}
+          isColVisible={isColVisible}
+          onDeleteRequest={setDeleteTarget}
+        />
 
         <DataTablePagination
           total={filteredRoles.length}
@@ -357,7 +199,6 @@ export function RolesListPage() {
         />
       </div>
 
-      {/* Delete Confirmation Modal */}
       <Modal
         open={Boolean(deleteTarget)}
         onClose={() => !deleteMutation.isPending && setDeleteTarget(null)}
