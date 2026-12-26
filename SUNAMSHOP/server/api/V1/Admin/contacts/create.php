@@ -22,13 +22,20 @@ $type = in_array($rawType, ['supplier', 'customer', 'both'], true)
     ? $rawType
     : 'customer';
 
-PermissionMiddleware::requirePermission($authUser, $type === 'supplier' ? 'supplier.create' : 'customer.create');
+if ($type === 'supplier') {
+    PermissionMiddleware::requirePermission($authUser, 'supplier.create');
+} elseif ($type === 'both') {
+    PermissionMiddleware::requirePermission($authUser, 'customer.create');
+    PermissionMiddleware::requirePermission($authUser, 'supplier.create');
+} else {
+    PermissionMiddleware::requirePermission($authUser, 'customer.create');
+}
 
 $firstName = trim((string) ($input['first_name'] ?? $input['name'] ?? ''));
 $mobile    = trim((string) ($input['mobile'] ?? ''));
 
-if ($firstName === '' && trim((string) ($input['supplier_business_name'] ?? '')) === '') {
-    Response::error('Name or Business Name is required.', 422);
+if ($mobile === '') {
+    Response::error('Mobile number is required.', 422);
 }
 
 $fullName = trim(implode(' ', array_filter([
@@ -38,16 +45,22 @@ $fullName = trim(implode(' ', array_filter([
     $input['last_name'] ?? '',
 ])));
 if ($fullName === '') {
-    $fullName = trim((string) $input['supplier_business_name']);
+    $bizName = trim((string) ($input['supplier_business_name'] ?? ''));
+    $fullName = $bizName !== '' ? $bizName : $mobile;
 }
 
 $contactCode = trim((string) ($input['contact_id'] ?? ''));
 if ($contactCode === '') {
     $prefixCode = $type === 'supplier' ? 'SU' : 'CO';
-    $cntStmt = $pdo->prepare('SELECT COUNT(*) FROM contacts WHERE business_id = :biz');
-    $cntStmt->execute([':biz' => $businessId]);
-    $nextNum = ((int) $cntStmt->fetchColumn()) + 1;
-    $contactCode = $prefixCode . str_pad((string) $nextNum, 4, '0', STR_PAD_LEFT);
+    $maxStmt = $pdo->prepare('SELECT COALESCE(MAX(id), 0) FROM contacts WHERE business_id = :biz');
+    $maxStmt->execute([':biz' => $businessId]);
+    $nextNum = ((int) $maxStmt->fetchColumn()) + 1;
+    $chkStmt = $pdo->prepare('SELECT id FROM contacts WHERE business_id = :biz AND contact_id = :cid LIMIT 1');
+    do {
+        $contactCode = $prefixCode . str_pad((string) $nextNum, 4, '0', STR_PAD_LEFT);
+        $chkStmt->execute([':biz' => $businessId, ':cid' => $contactCode]);
+        $nextNum++;
+    } while ($chkStmt->fetchColumn());
 }
 
 $dup = $pdo->prepare('SELECT id FROM contacts WHERE business_id = :biz AND contact_id = :cid LIMIT 1');
@@ -77,14 +90,21 @@ if (!empty($_FILES['image']['tmp_name'])) {
 }
 
 $userId = null;
+$matchedIsStaff = false;
 if ($mobile !== '' || $email !== '') {
     $uFind = $pdo->prepare('SELECT id, profile_photo FROM users WHERE business_id = :biz AND ((:p <> "" AND phone = :p2) OR (:e <> "" AND email = :e2)) LIMIT 1');
     $uFind->execute([':biz' => $businessId, ':p' => $mobile, ':p2' => $mobile, ':e' => $email, ':e2' => $email]);
     $uRow = $uFind->fetch(PDO::FETCH_ASSOC);
     if ($uRow) {
         $userId = (int) $uRow['id'];
-        if ($contactImagePath !== null) {
-            $pdo->prepare('UPDATE users SET profile_photo = :img WHERE id = :id')->execute([':img' => $contactImagePath, ':id' => $userId]);
+        $rChk = $pdo->prepare('SELECT r.name FROM user_roles ur INNER JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = :uid');
+        $rChk->execute([':uid' => $userId]);
+        $rNames = array_column($rChk->fetchAll(PDO::FETCH_ASSOC) ?: [], 'name');
+        $matchedIsStaff = !empty(array_diff($rNames, ['customer', 'investor']));
+        // Never overwrite an existing staff account's profile photo from contact creation.
+        if (!$matchedIsStaff && $contactImagePath !== null) {
+            $pdo->prepare('UPDATE users SET profile_photo = :img WHERE id = :id AND business_id = :biz')
+                ->execute([':img' => $contactImagePath, ':id' => $userId, ':biz' => $businessId]);
         }
     }
 }
@@ -105,7 +125,7 @@ if ($userId === null) {
     $uIns->execute([
         ':biz' => $businessId,
         ':pr'  => $prefix !== '' ? $prefix : null,
-        ':fn'  => $firstName !== '' ? $firstName : $fullName,
+        ':fn'  => $firstName !== '' ? $firstName : ($middle === '' && $last === '' ? $fullName : ''),
         ':mn'  => $middle !== '' ? $middle : null,
         ':ln'  => $last !== '' ? $last : null,
         ':un'  => $uname,
@@ -118,21 +138,54 @@ if ($userId === null) {
     $userId = (int) $pdo->lastInsertId();
 }
 
-if (in_array($type, ['customer', 'both'], true)) {
+if (in_array($type, ['customer', 'both'], true) && !$matchedIsStaff) {
     UserModel::ensureCustomerRole($pdo, $userId, $businessId);
+}
+
+$rawKind = strtolower(trim((string) ($input['contact_kind'] ?? 'individual')));
+$contactKind = in_array($rawKind, ['individual', 'business'], true) ? $rawKind : 'individual';
+$altNumber = trim((string) ($input['alternate_number'] ?? ''));
+$landline = trim((string) ($input['landline'] ?? ''));
+if (mb_strlen($altNumber) > 32 || mb_strlen($landline) > 32) {
+    Response::error('Alternate phone and landline must be 32 characters or fewer.', 422);
+}
+$rawDob = trim((string) ($input['dob'] ?? ''));
+$dob = null;
+if ($rawDob !== '') {
+    if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $rawDob, $dm) === 1 && checkdate((int) $dm[2], (int) $dm[3], (int) $dm[1])) {
+        $dob = $rawDob;
+    } else {
+        Response::error('Invalid date of birth (use YYYY-MM-DD).', 422);
+    }
+}
+$crmSource = trim((string) ($input['crm_source'] ?? ''));
+$lifeStage = trim((string) ($input['life_stage'] ?? ''));
+if (mb_strlen($crmSource) > 100 || mb_strlen($lifeStage) > 100) {
+    Response::error('CRM source and life stage must be 100 characters or fewer.', 422);
+}
+$shippingAddress = trim((string) ($input['shipping_address'] ?? ''));
+$rawAssigned = array_values(array_unique(array_filter(array_map('intval', (array) ($input['assigned_to'] ?? [])))));
+$assignedTo = [];
+if (!empty($rawAssigned)) {
+    $ph = implode(',', array_fill(0, count($rawAssigned), '?'));
+    $uChk = $pdo->prepare("SELECT id FROM users WHERE business_id = ? AND id IN ({$ph})");
+    $uChk->execute(array_merge([$businessId], $rawAssigned));
+    $assignedTo = array_map('intval', $uChk->fetchAll(PDO::FETCH_COLUMN) ?: []);
 }
 
 $stmt = $pdo->prepare(
     'INSERT INTO contacts (
-        business_id, user_id, type, contact_id, supplier_business_name, tax_number,
+        business_id, user_id, type, contact_kind, alternate_number, landline, dob, crm_source, life_stage,
+        contact_id, supplier_business_name, tax_number,
         pay_term_number, pay_term_type, credit_limit, opening_balance,
-        customer_group_id, address_line_1, address_line_2, city, state, country, zip_code,
-        custom_fields_json, created_by
+        customer_group_id, address_line_1, address_line_2, city, state, country, zip_code, shipping_address,
+        custom_fields_json, assigned_to_json, is_active, created_by
      ) VALUES (
-        :biz, :user_id, :type, :cid, :biz_name, :tax,
+        :biz, :user_id, :type, :kind, :alt_num, :landline, :dob, :crm_src, :life_st,
+        :cid, :biz_name, :tax,
         :pt_num, :pt_type, :credit, :opening,
-        :cg_id, :addr1, :addr2, :city, :state, :country, :zip,
-        :custom, :created_by
+        :cg_id, :addr1, :addr2, :city, :state, :country, :zip, :ship_addr,
+        :custom, :assigned, 1, :created_by
      )'
 );
 
@@ -140,6 +193,12 @@ $stmt->execute([
     ':biz'        => $businessId,
     ':user_id'    => $userId,
     ':type'       => $type,
+    ':kind'       => $contactKind,
+    ':alt_num'    => $altNumber !== '' ? $altNumber : null,
+    ':landline'   => $landline !== '' ? $landline : null,
+    ':dob'        => $dob,
+    ':crm_src'    => $crmSource !== '' ? $crmSource : null,
+    ':life_st'    => $lifeStage !== '' ? $lifeStage : null,
     ':cid'        => $contactCode,
     ':biz_name'   => trim((string) ($input['supplier_business_name'] ?? '')),
     ':tax'        => trim((string) ($input['tax_number'] ?? '')),
@@ -154,7 +213,9 @@ $stmt->execute([
     ':state'      => trim((string) ($input['state'] ?? '')),
     ':country'    => trim((string) ($input['country'] ?? '')),
     ':zip'        => trim((string) ($input['zip_code'] ?? '')),
+    ':ship_addr'  => $shippingAddress !== '' ? $shippingAddress : null,
     ':custom'     => json_encode($customFields, JSON_UNESCAPED_UNICODE),
+    ':assigned'   => json_encode($assignedTo),
     ':created_by' => $authUser['id'],
 ]);
 

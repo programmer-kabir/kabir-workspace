@@ -1,5 +1,6 @@
-import { Clock, CreditCard, FileText, Printer } from 'lucide-react';
+import { Clock, CreditCard, FileText, Printer, Smartphone } from 'lucide-react';
 import { formatBDT } from '../../../lib/formatters';
+import { DELIVERY_STATUSES } from '../../../lib/sales-constants';
 
 interface PosTotalsBarProps {
   discType: 'fixed' | 'percentage';
@@ -11,6 +12,12 @@ interface PosTotalsBarProps {
   taxRates: { id: number; name: string; amount: string }[];
   shippingCharges: string;
   setShippingCharges: (v: string) => void;
+  shippingStatus: string;
+  setShippingStatus: (v: string) => void;
+  saleNote: string;
+  setSaleNote: (v: string) => void;
+  advanceBalance: number;
+  changeReturn: number;
   itemsCount: number;
   totalQty: number;
   investorDiscountAmt: number;
@@ -20,8 +27,8 @@ interface PosTotalsBarProps {
   onSubmitQuotation: () => void;
   onSubmitSuspend: () => void;
   onSubmitDue: () => void;
+  onQuickPay: (method: 'cash' | 'card' | 'bkash' | 'nagad') => void;
   onOpenMultiPay: () => void;
-  onCashAndPrint: () => void;
 }
 
 export function PosTotalsBar({
@@ -34,6 +41,12 @@ export function PosTotalsBar({
   taxRates,
   shippingCharges,
   setShippingCharges,
+  shippingStatus,
+  setShippingStatus,
+  saleNote,
+  setSaleNote,
+  advanceBalance,
+  changeReturn,
   itemsCount,
   totalQty,
   investorDiscountAmt,
@@ -43,11 +56,11 @@ export function PosTotalsBar({
   onSubmitQuotation,
   onSubmitSuspend,
   onSubmitDue,
+  onQuickPay,
   onOpenMultiPay,
-  onCashAndPrint,
 }: PosTotalsBarProps) {
   return (
-    <div className="border-t border-slate-500/15 pt-3.5 space-y-3.5 text-xs">
+    <div className="border-t border-slate-500/15 pt-3.5 space-y-3 text-xs">
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
         <div>
           <label className="block text-[11px] font-semibold opacity-65 mb-1">Discount</label>
@@ -112,7 +125,7 @@ export function PosTotalsBar({
           </div>
           {investorDiscountAmt > 0 && (
             <div className="text-[10px] font-semibold text-emerald-300 ss-num">
-              Investor 2%: -{formatBDT(investorDiscountAmt)}
+              Investor Discount: -{formatBDT(investorDiscountAmt)}
             </div>
           )}
           <span className="text-lg font-bold tracking-tight ss-num">
@@ -121,12 +134,56 @@ export function PosTotalsBar({
         </div>
       </div>
 
+      {(advanceBalance > 0 || changeReturn > 0) && (
+        <div className="flex flex-wrap gap-2 text-[11px] font-bold ss-num">
+          {advanceBalance > 0 && (
+            <span className="px-2.5 py-1 rounded-lg bg-emerald-500/12 text-emerald-700 border border-emerald-500/20">
+              Advance Balance: {formatBDT(advanceBalance)}
+            </span>
+          )}
+          {changeReturn > 0 && (
+            <span className="px-2.5 py-1 rounded-lg bg-sky-500/12 text-sky-700 border border-sky-500/20">
+              Cash Back (-): {formatBDT(changeReturn)}
+            </span>
+          )}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <div className="sm:col-span-2">
+          <label className="block text-[11px] font-semibold opacity-65 mb-1">Sale Note (বিক্রয় নোট)</label>
+          <input
+            type="text"
+            value={saleNote}
+            onChange={(e) => setSaleNote(e.target.value)}
+            placeholder="Optional note for this invoice..."
+            className="w-full px-3 py-1.5 border border-slate-500/20 bg-slate-500/5 rounded-xl text-xs"
+          />
+        </div>
+        <div>
+          <label className="block text-[11px] font-semibold opacity-65 mb-1">Shipping Status</label>
+          <select
+            value={shippingStatus}
+            onChange={(e) => setShippingStatus(e.target.value)}
+            className="w-full px-2.5 py-1.5 border border-slate-500/20 bg-slate-500/5 rounded-xl text-xs"
+          >
+            <option value="">None</option>
+            {DELIVERY_STATUSES.map(([val, lbl]) => (
+              <option key={val} value={val} className="text-slate-800">
+                {lbl}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* Row 1: Secondary Actions */}
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
           disabled={saving}
           onClick={onSubmitDraft}
-          className="px-3 py-2 rounded-xl border border-slate-500/20 bg-slate-500/8 hover:bg-slate-500/15 font-semibold transition-colors cursor-pointer"
+          className="px-3 py-1.5 rounded-xl border border-slate-500/20 bg-slate-500/8 hover:bg-slate-500/15 font-semibold transition-colors cursor-pointer"
         >
           <FileText className="w-3.5 h-3.5 inline mr-1 opacity-75" />
           Draft
@@ -135,7 +192,7 @@ export function PosTotalsBar({
           type="button"
           disabled={saving}
           onClick={onSubmitQuotation}
-          className="px-3 py-2 rounded-xl border border-indigo-500/20 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 font-semibold transition-colors cursor-pointer"
+          className="px-3 py-1.5 rounded-xl border border-indigo-500/20 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 font-semibold transition-colors cursor-pointer"
         >
           Quotation
         </button>
@@ -143,7 +200,7 @@ export function PosTotalsBar({
           type="button"
           disabled={saving}
           onClick={onSubmitSuspend}
-          className="px-3 py-2 rounded-xl border border-amber-500/25 bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 font-semibold transition-colors cursor-pointer"
+          className="px-3 py-1.5 rounded-xl border border-amber-500/25 bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 font-semibold transition-colors cursor-pointer"
         >
           <Clock className="w-3.5 h-3.5 inline mr-1" />
           Suspend
@@ -152,9 +209,49 @@ export function PosTotalsBar({
           type="button"
           disabled={saving}
           onClick={onSubmitDue}
-          className="px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold shadow-2xs transition-colors cursor-pointer"
+          className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold shadow-2xs transition-colors cursor-pointer ml-auto"
         >
           DUE Sell
+        </button>
+      </div>
+
+      {/* Row 2: 1-Click Quick Pay & Multi-Pay */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          disabled={saving || itemsCount === 0}
+          onClick={() => onQuickPay('cash')}
+          className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-semibold shadow-xs transition-colors cursor-pointer"
+        >
+          <Printer className="w-3.5 h-3.5 inline mr-1" />
+          Cash & Print
+        </button>
+        <button
+          type="button"
+          disabled={saving || itemsCount === 0}
+          onClick={() => onQuickPay('card')}
+          className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 disabled:opacity-50 text-white font-semibold shadow-xs transition-colors cursor-pointer"
+        >
+          <CreditCard className="w-3.5 h-3.5 inline mr-1" />
+          Card
+        </button>
+        <button
+          type="button"
+          disabled={saving || itemsCount === 0}
+          onClick={() => onQuickPay('bkash')}
+          className="px-3 py-2 rounded-xl bg-pink-600 hover:bg-pink-700 disabled:opacity-50 text-white font-semibold shadow-xs transition-colors cursor-pointer"
+        >
+          <Smartphone className="w-3.5 h-3.5 inline mr-1" />
+          by bKash
+        </button>
+        <button
+          type="button"
+          disabled={saving || itemsCount === 0}
+          onClick={() => onQuickPay('nagad')}
+          className="px-3 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white font-semibold shadow-xs transition-colors cursor-pointer"
+        >
+          <Smartphone className="w-3.5 h-3.5 inline mr-1" />
+          by Nagad
         </button>
         <button
           type="button"
@@ -163,17 +260,8 @@ export function PosTotalsBar({
           style={{ backgroundColor: 'var(--ss-accent)' }}
           className="px-4 py-2 rounded-xl hover:brightness-110 disabled:opacity-50 text-white font-semibold shadow-xs transition-all ml-auto cursor-pointer"
         >
-          <CreditCard className="w-3.5 h-3.5 inline mr-1.5" />
+          <CreditCard className="w-3.5 h-3.5 inline mr-1" />
           Multi-Pay (F2)
-        </button>
-        <button
-          type="button"
-          disabled={saving || itemsCount === 0}
-          onClick={onCashAndPrint}
-          className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-semibold shadow-xs transition-colors cursor-pointer"
-        >
-          <Printer className="w-3.5 h-3.5 inline mr-1.5" />
-          Cash & Print
         </button>
       </div>
     </div>

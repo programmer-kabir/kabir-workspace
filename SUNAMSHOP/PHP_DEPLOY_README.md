@@ -1,0 +1,97 @@
+# SunamShop ERP — Modified PHP & SQL Files (Hostinger Deploy Guide)
+
+এই ফাইলে এই সেশনে (Profit Distribution, Company Agreement, এবং **Phase 1–4**) যতগুলো **SQL Migration** এবং **PHP ফাইল** নতুন তৈরি বা এডিট করা হয়েছে, তার সম্পূর্ণ চেকলিস্ট ও আপলোড অর্ডার দেওয়া আছে।
+
+---
+
+## ডিপ্লয় করার সঠিক ক্রম (Upload Order)
+
+### ধাপ ১: phpMyAdmin-এ SQL Migration চালান (একবার, PHP আপলোডের আগে!)
+> যদি আগেই চালানো হয়ে থাকে, তাহলে আবার চালানোর দরকার নেই।
+
+- [ ] `server/database/migrations/phase2_products.sql` — `products` টেবিলে ৯টি নতুন কলাম (`sub_unit_ids`, `enable_imei`, `weight`, `rack`, `row_pos`, `position`, `expiry_period`, `expiry_period_type`, `brochure_path`) এবং `combo_product_items` টেবিল যোগ করে।
+- [ ] `server/database/migrations/phase3_contacts.sql` — `contacts` টেবিলে ৯টি নতুন কলাম (`contact_kind`, `alternate_number`, `landline`, `dob`, `crm_source`, `life_stage`, `shipping_address`, `assigned_to_json`, `is_active`) এবং `contact_documents` টেবিল যোগ করে।
+
+*(Phase 1 ও Phase 4-এর জন্য কোনো নতুন SQL Migration লাগবে না।)*
+
+---
+
+### ধাপ ২: Core Services (`api.sunamshop.com/core/Services/`) — ৫টি ফাইল
+- [ ] `server/core/Services/BusinessRules.php` — Phase 4: শেয়ার্ড `normalizeDateTime()` (`datetime-local` `YYYY-MM-DDTHH:mm` → MySQL `DATETIME`)।
+- [ ] `server/core/Services/CatalogCrud.php` — Phase 2 QA: `units`-এ `base_unit_id` ownership/self-ref চেক + শেয়ার্ড `ImageService::publicRoot()`।
+- [ ] `server/core/Services/ImageService.php` — Phase 2/3 QA: `publicRoot()` public static + `deleteRelativeFile()` (path traversal সুরক্ষাসহ)।
+- [ ] `server/core/Services/InvestorService.php` — Phase 1 QA: কার্ড ইমেজে পুরোনো `2% LIFETIME DISCOUNT` লেখা সরানো।
+- [ ] `server/core/Services/SalesService.php` — Phase 1–4: `INVESTOR_DISCOUNT_PERCENT = 0.0`, combo প্রোডাক্ট বিক্রিতে কম্পোনেন্ট স্টক ডিডাকশন, `?int $transactionId` on `recordRegisterMovement`, inactive customer ব্লক (`$existingId`), এবং `normalizeDateTime()`।
+
+---
+
+### ধাপ ৩: Templates (`api.sunamshop.com/templates/`) — ২টি ফাইল
+- [ ] `server/templates/card_pdf.php` — Phase 1 QA: PDF কার্ডে `2%` ফ্ল্যাট ডিসকাউন্ট লেখা সরানো।
+- [ ] `server/templates/contract_en.php` — Phase 1 QA: চুক্তিপত্রে ধারা ৯ অনুযায়ী `No Flat Discount Policy` আপডেট।
+
+---
+
+### ধাপ ৪: Investors & Settings — ৩টি ফাইল
+- [ ] `server/api/V1/Admin/investors/agreement.php` *(NEW)* — প্রাইভেট `private_storage/agreements/company-agreement.pdf` view/download/replace API।
+- [ ] `server/api/V1/Admin/investors/profit-distribution.php` — `i.contact_id` SQL ক্র্যাশ ফিক্স, `COALESCE(u.phone,'')`, `CREATE TABLE` DDL রিমুভ, নেট প্রফিট ব্রেকডাউন, `FOR UPDATE` লক, `business_id` স্কোপিং, `mark_paid` অডিট ও নোটিফিকেশন।
+- [ ] `server/api/V1/Admin/settings/roles.php` — `agreement.view` ও `agreement.manage` পারমিশন সিডিং।
+
+> নোট: `private_storage/agreements/company-agreement.pdf` ফাইলটি Hostinger-এ আগে থেকেই আপলোড করা থাকলে পুনরায় আপলোডের প্রয়োজন নেই।
+
+---
+
+### ধাপ ৫: Products (`api.sunamshop.com/api/V1/Admin/products/`) — ১১টি ফাইল
+- [ ] `server/api/V1/Admin/products/create.php` — Phase 2 + QA: অতিরিক্ত কলাম, brochure আপলোড (`ImageService::publicRoot()`), combo dedupe/self-ref/tenant চেক।
+- [ ] `server/api/V1/Admin/products/update.php` — Phase 2 + QA: `barcode_type`, `custom_fields` merge, brochure replace/remove ও unlink, combo চেক, `AND business_id = :biz`।
+- [ ] `server/api/V1/Admin/products/show.php` — Phase 2: নতুন প্রোডাক্ট কলাম ও `combo_items` রিটার্ন।
+- [ ] `server/api/V1/Admin/products/list.php` — Phase 2: `tax_id`, `active_state`, `not_for_selling` ফিল্টার।
+- [ ] `server/api/V1/Admin/products/labels.php` — Phase 2: `lot_number` সাপোর্ট ও `business_id` স্কোপিং।
+- [ ] `server/api/V1/Admin/products/delete.php` — Phase 2 + QA: `combo_product_items`, প্রোডাক্ট ফোল্ডার ও brochure ফাইল ডিলিট।
+- [ ] `server/api/V1/Admin/products/bulk-action.php` — Phase 2 QA: bulk delete-এ `combo_product_items` ও brochure ফাইল ক্লিনআপ।
+- [ ] `server/api/V1/Admin/products/delete-all.php` — Phase 2 QA: delete-all-এ `combo_product_items` ও brochure ফাইল ক্লিনআপ।
+- [ ] `server/api/V1/Admin/products/variations.php` — Phase 2 QA: write RBAC ও `PUT` cross-tenant IDOR ফিক্স।
+- [ ] `server/api/V1/Admin/products/price-group-io.php` — Phase 2 QA: `POST` write RBAC ও export-এ `business_id` স্কোপিং।
+- [ ] `server/api/V1/Admin/products/import.php` — Phase 1 QA: `MAX(id)+1` SKU লুপ, `barcode_type`/`product_type`/`custom_fields_json`, এবং `opening_stock` ট্রানজেকশন/`purchase_lines`।
+
+---
+
+### ধাপ ৬: Contacts (`api.sunamshop.com/api/V1/Admin/contacts/`) — ৯টি ফাইল
+- [ ] `server/api/V1/Admin/contacts/create.php` — Phase 1 & 3 + QA: `Mobile *` বাধ্যতামূলক, নতুন CRM কলাম, স্টাফ `profile_photo`/রোল সুরক্ষা, `both` RBAC, `dob`/length/`assigned_to` ভ্যালিডেশন।
+- [ ] `server/api/V1/Admin/contacts/update.php` — Phase 3 + QA: নতুন CRM কলাম, ৪টি পুরোনো ফিল্ড preserve-on-omit, `both`/type-switch RBAC, `dob`/length/`assigned_to` ভ্যালিডেশন, `AND business_id = :biz`।
+- [ ] `server/api/V1/Admin/contacts/import.php` — Phase 3 + QA: `alternate_number`, `landline`, `dob` (২৭/২৭ কলাম), `MAX(id)+1` লুপ, row-wise RBAC, `pay_term_period` lowercase।
+- [ ] `server/api/V1/Admin/contacts/list.php` — Phase 1 & 3 + QA: `ORDER BY is_default DESC, id ASC`, `contact_is_active`/`user_is_active` অ্যালিয়াস, `assigned_to`/`status`, `return_due`, `staff_users`, এবং `t.status`/`business_id` ফিল্টার।
+- [ ] `server/api/V1/Admin/contacts/show.php` — Phase 3 + QA: SQL `SUM` aggregate, `t.status` ও `unlinked_paid` ফিক্স, `documents_count`, `both` RBAC, `ledger_truncated`।
+- [ ] `server/api/V1/Admin/contacts/delete.php` — Phase 3 + QA: `both` RBAC, লেনদেন/পেমেন্ট/ব্যালেন্স থাকলে ডিলিট ব্লক, `contact_documents` ফাইল unlink, `AND business_id = :biz`।
+- [ ] `server/api/V1/Admin/contacts/status.php` *(NEW)* — Phase 3 + QA: কন্টাক্ট Active/Inactive (`FILTER_VALIDATE_BOOLEAN`, `is_default` সুরক্ষা)।
+- [ ] `server/api/V1/Admin/contacts/documents.php` *(NEW)* — Phase 3 + QA: কন্টাক্ট ডকুমেন্ট ও নোট CRUD (`ImageService::publicRoot()`, MIME/10 MB/`realpath` নিরাপত্তা, DB fail-এ unlink)।
+- [ ] `server/api/V1/Admin/contacts/pay.php` *(NEW)* — Phase 3 + QA: FIFO দ্রুত পেমেন্ট, `advance` ডিডাকশন (`consumeContactAdvance`), `opening_balance` সেটেলমেন্ট, `side` লক, inactive ব্লক, validation ও register movement।
+
+---
+
+### ধাপ ৭: Purchases (`api.sunamshop.com/api/V1/Admin/purchases/`) — ৭টি ফাইল
+- [ ] `server/api/V1/Admin/purchases/list.php` — Phase 4: `supStmt`-এ ঠিকানা, `tax_number`, `purchase_due` এবং `COALESCE(c.is_active,1)=1`।
+- [ ] `server/api/V1/Admin/purchases/show.php` — Phase 4: `v.default_sell_price, v.sell_price_inc_tax` রিটার্ন (edit করলে sell price ওভাররাইট হওয়া বন্ধ)।
+- [ ] `server/api/V1/Admin/purchases/create.php` — Phase 3 & 4: inactive supplier ব্লক + `normalizeDateTime()`।
+- [ ] `server/api/V1/Admin/purchases/update.php` — Phase 4: `normalizeDateTime()`।
+- [ ] `server/api/V1/Admin/purchases/add-payment.php` — Phase 4: `normalizeDateTime()`।
+- [ ] `server/api/V1/Admin/purchases/return-create.php` — Phase 4: `tax_id`, `lot_number`, PDF সাপোর্ট (`ImageService::publicRoot()`), `enforceLocationAccess`, supplier ownership/active চেক, `normalizeDateTime()`।
+- [ ] `server/api/V1/Admin/purchases/returns.php` — Phase 4: `DELETE`-এ `releaseFifoLines('quantity_returned')`, `enforceLocationAccess`, `enforceTransactionEditDays`, ও settled payment গার্ড।
+
+---
+
+### ধাপ ৮: Sales, Expenses, Stock & User Portal — ১০টি ফাইল
+- [ ] `server/api/V1/Admin/sales/update.php` — Phase 4: `normalizeDateTime()`।
+- [ ] `server/api/V1/Admin/sales/import.php` — Phase 4: ১৫টি কলাম (`customer_address`, `product_unit`), `customer_email` ম্যাচ, SKU warning, collision-safe `batchId`, এবং `DELETE` batch rollback।
+- [ ] `server/api/V1/Admin/sales/quotations.php` — Phase 4: `product_id` ফিল্টার যোগ।
+- [ ] `server/api/V1/Admin/sales/shipments.php` — Phase 4: `PUT`-এ `enforceLocationAccess`।
+- [ ] `server/api/V1/Admin/expenses/create.php` — Phase 4: `normalizeDateTime()`।
+- [ ] `server/api/V1/Admin/expenses/update.php` — Phase 4: `normalizeDateTime()`।
+- [ ] `server/api/V1/Admin/stock/adjustments.php` — Phase 4: `DELETE`-এ `releaseFifoLines('quantity_adjusted')`, `enforceLocationAccess`, `enforceTransactionEditDays`।
+- [ ] `server/api/V1/Admin/stock/adjustment-create.php` — Phase 4: `normalizeDateTime()`।
+- [ ] `server/api/V1/Admin/stock/transfer-create.php` — Phase 4: `normalizeDateTime()`।
+- [ ] `server/api/V1/User/portal/place-order.php` — Phase 2 QA: undefined `$preferredMethod` → `$payMethod` ফিক্স।
+
+---
+
+**মোট:** **২টি SQL Migration** + **৪৭টি PHP ফাইল** (৪টি নতুন ফাইল সহ)।  
+**সর্বশেষ যাচাই:** সব PHP ফাইলে `php -l` পাস (`0` syntax error), `admin/` ও `user/`-এ `tsc --noEmit` এবং `npm run build` পাস।

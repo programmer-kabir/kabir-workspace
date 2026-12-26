@@ -65,10 +65,10 @@ export function exportRowsToPdf(title: string, headers: string[], rows: (string 
   }, 150);
 }
 
-export function useDataTableState(defaultPageSize = 25) {
+export function useDataTableState(defaultPageSize = 25, initialHiddenCols: string[] = []) {
   const [pageSize, setPageSize] = useState<number>(defaultPageSize);
   const [page, setPage] = useState<number>(1);
-  const [hiddenCols, setHiddenCols] = useState<string[]>([]);
+  const [hiddenCols, setHiddenCols] = useState<string[]>(initialHiddenCols);
 
   const updatePageSize = (nextSize: number) => {
     setPageSize(nextSize);

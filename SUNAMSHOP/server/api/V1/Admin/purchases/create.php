@@ -30,10 +30,17 @@ if ($locationId <= 0 || $contactId <= 0 || empty($items)) {
 }
 BusinessRules::enforceLocationAccess($authUser, $locationId);
 
-$txDate = trim((string) ($input['transaction_date'] ?? date('Y-m-d H:i:s')));
-if (strlen($txDate) === 10) {
-    $txDate .= ' ' . date('H:i:s');
+$supChk = $pdo->prepare('SELECT id, is_active FROM contacts WHERE id = :id AND business_id = :biz LIMIT 1');
+$supChk->execute([':id' => $contactId, ':biz' => $businessId]);
+$supRow = $supChk->fetch(PDO::FETCH_ASSOC);
+if (!$supRow) {
+    Response::error('Invalid supplier.', 422);
 }
+if (isset($supRow['is_active']) && (int) $supRow['is_active'] === 0) {
+    Response::error('Selected supplier is inactive. Activate the supplier before creating a new purchase.', 422);
+}
+
+$txDate = BusinessRules::normalizeDateTime((string) ($input['transaction_date'] ?? ''));
 
 $refNo = trim((string) ($input['ref_no'] ?? ''));
 
@@ -228,10 +235,7 @@ $result = Database::transaction(function (PDO $db) use (
         if (strtolower($payMethod) === 'advance') {
             BusinessRules::consumeContactAdvance($db, $businessId, $contactId, $paidAmount);
         }
-        $paidOn    = trim((string) ($input['paid_on'] ?? $txDate));
-        if (strlen($paidOn) === 10) {
-            $paidOn .= ' ' . date('H:i:s');
-        }
+        $paidOn    = BusinessRules::normalizeDateTime((string) ($input['paid_on'] ?? ''), $txDate);
         $payRef = StockService::nextReference($db, $businessId, 'purchase_payment', 'PP');
 
         $db->prepare(

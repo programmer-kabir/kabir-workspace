@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from '../../../lib/api';
+import { toLocalDateTimeInput } from '../../../lib/formatters';
 import type { SearchProductItem } from '../../../components/ui/ProductSearchBox';
 import type {
   PurchaseCatalogCategory,
@@ -58,14 +59,14 @@ export function usePurchaseForm(id?: string) {
   const [supplierId, setSupplierId] = useState('');
   const [status, setStatus] = useState('received');
   const [refNo, setRefNo] = useState('');
-  const [txDate, setTxDate] = useState(new Date().toISOString().slice(0, 10));
+  const [txDate, setTxDate] = useState(() => toLocalDateTimeInput());
   const [lines, setLines] = useState<PurchaseLine[]>([]);
   const [note, setNote] = useState('');
   const [discType, setDiscType] = useState<'fixed' | 'percentage'>('fixed');
   const [discValue, setDiscValue] = useState('0');
   const [addCharges, setAddCharges] = useState('0');
   const [paidAmount, setPaidAmount] = useState('0');
-  const [paidOn, setPaidOn] = useState(new Date().toISOString().slice(0, 10));
+  const [paidOn, setPaidOn] = useState(() => toLocalDateTimeInput());
   const [payMethod, setPayMethod] = useState('cash');
   const [payNote, setPayNote] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -91,7 +92,7 @@ export function usePurchaseForm(id?: string) {
     setSupplierId(String(p.contact_id ?? ''));
     setStatus(String(p.status ?? 'received'));
     setRefNo(String(p.ref_no ?? ''));
-    setTxDate(String(p.transaction_date ?? '').slice(0, 10) || new Date().toISOString().slice(0, 10));
+    setTxDate(p.transaction_date ? toLocalDateTimeInput(String(p.transaction_date)) : toLocalDateTimeInput());
     setNote(String(p.additional_notes ?? ''));
     setExistingDocs(parseDocsField(p.document));
     const dtype = p.discount_type === 'percentage' ? 'percentage' : 'fixed';
@@ -109,7 +110,8 @@ export function usePurchaseForm(id?: string) {
         quantity: Number(l.quantity ?? 1),
         purchase_price: Number(l.purchase_price ?? 0),
         discount_percent: 0,
-        sell_price: Number(l.purchase_price ?? 0),
+        sell_price: Number(l.sell_price_inc_tax ?? l.default_sell_price ?? l.purchase_price ?? 0),
+        lot_number: String(l.lot_number ?? ''),
       }))
     );
   }, [editRes]);
@@ -217,15 +219,23 @@ export function usePurchaseForm(id?: string) {
 
   const createQuickSupplier = async (e: FormEvent) => {
     e.preventDefault();
-    const res = await apiRequest<{ id: number }>('/contacts/create', {
-      method: 'POST',
-      body: JSON.stringify({ type: 'supplier', first_name: newSupName, mobile: newSupMobile }),
-    });
-    setSupModal(false);
-    setNewSupName('');
-    setNewSupMobile('');
-    await qc.invalidateQueries({ queryKey: ['admin-purchase-meta'] });
-    setSupplierId(String(res.id));
+    if (!newSupMobile.trim()) {
+      setError('সাপ্লায়ারের মোবাইল নম্বর দিন।');
+      return;
+    }
+    try {
+      const res = await apiRequest<{ id: number }>('/contacts/create', {
+        method: 'POST',
+        body: JSON.stringify({ type: 'supplier', first_name: newSupName.trim(), mobile: newSupMobile.trim() }),
+      });
+      setSupModal(false);
+      setNewSupName('');
+      setNewSupMobile('');
+      await qc.invalidateQueries({ queryKey: ['admin-purchase-meta'] });
+      setSupplierId(String(res.id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'সাপ্লায়ার যোগ করা যায়নি।');
+    }
   };
 
   const createQuickProduct = async (e: FormEvent) => {

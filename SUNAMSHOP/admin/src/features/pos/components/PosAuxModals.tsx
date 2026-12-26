@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from '../../../lib/api';
-import { formatBDT } from '../../../lib/formatters';
+import { formatBDDateTime, formatBDT } from '../../../lib/formatters';
 import { Modal } from '../../../components/ui/Modal';
 import type { CartLine, SuspendedSaleRow } from './usePosTerminalData';
 
@@ -14,7 +14,10 @@ interface PosAuxModalsProps {
   suspModal: boolean;
   onCloseSuspModal: () => void;
   suspendedSales: SuspendedSaleRow[];
-  onResumeSuspended: (locationId: number, contactId: number, lines: CartLine[]) => void;
+  onResumeSuspended: (suspendedId: number, locationId: number, contactId: number, lines: CartLine[]) => void;
+  historyModal: boolean;
+  onCloseHistoryModal: () => void;
+  onPrintSale: (saleId: number) => void;
 }
 
 export function PosAuxModals({
@@ -27,15 +30,34 @@ export function PosAuxModals({
   onCloseSuspModal,
   suspendedSales,
   onResumeSuspended,
+  historyModal,
+  onCloseHistoryModal,
+  onPrintSale,
 }: PosAuxModalsProps) {
   const qc = useQueryClient();
   const [newCustName, setNewCustName] = useState('');
   const [newCustMobile, setNewCustMobile] = useState('');
   const [newCustEmail, setNewCustEmail] = useState('');
 
+  const { data: historyRes, isLoading: historyLoading } = useQuery({
+    queryKey: ['admin-pos-recent-history'],
+    queryFn: () =>
+      apiRequest<{
+        sales: {
+          id: number;
+          invoice_no: string;
+          customer_name: string;
+          transaction_date: string;
+          final_total: string;
+          payment_status: string;
+        }[];
+      }>('/pos/list'),
+    enabled: historyModal,
+  });
+
   const handleQuickCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newCustName.trim()) return;
+    if (!newCustMobile.trim()) return;
     try {
       const created = await apiRequest<{ id: number }>('/contacts/create', {
         method: 'POST',
@@ -63,17 +85,17 @@ export function PosAuxModals({
       <Modal open={custModal} onClose={onCloseCustModal} title="নতুন কাস্টমার Add" maxWidth="max-w-sm">
         <form onSubmit={(e) => void handleQuickCustomer(e)} className="space-y-3 text-xs">
           <div>
-            <label className="block font-medium text-slate-700 mb-1">নাম *</label>
+            <label className="block font-medium text-slate-700 mb-1">নাম</label>
             <input
-              required
               value={newCustName}
               onChange={(e) => setNewCustName(e.target.value)}
               className="w-full px-3 py-2 border border-slate-300 rounded-lg"
             />
           </div>
           <div>
-            <label className="block font-medium text-slate-700 mb-1">মোবাইল</label>
+            <label className="block font-medium text-slate-700 mb-1">মোবাইল *</label>
             <input
+              required
               value={newCustMobile}
               onChange={(e) => setNewCustMobile(e.target.value)}
               className="w-full px-3 py-2 border border-slate-300 rounded-lg"
@@ -152,14 +174,48 @@ export function PosAuxModals({
                         tax_rate: 0,
                         sell_line_note: l.sell_line_note ?? '',
                       }));
-                      await apiRequest(`/sales/delete?id=${s.id}`, { method: 'DELETE' });
-                      await qc.invalidateQueries({ queryKey: ['admin-register-status'] });
-                      onResumeSuspended(detail.sale.location_id, detail.sale.contact_id, resumedLines);
+                      onResumeSuspended(s.id, detail.sale.location_id, detail.sale.contact_id, resumedLines);
                       onCloseSuspModal();
                     }}
-                    className="px-2.5 py-1 rounded bg-sky-600 text-white font-medium"
+                    className="px-2.5 py-1 rounded bg-sky-600 text-white font-medium cursor-pointer"
                   >
                     Resume
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </Modal>
+
+      <Modal open={historyModal} onClose={onCloseHistoryModal} title="Recent POS Sales" maxWidth="max-w-lg">
+        <div className="space-y-2 text-xs max-h-96 overflow-y-auto ss-thin-scroll">
+          {historyLoading ? (
+            <div className="text-center py-6 opacity-60">Loading recent sales...</div>
+          ) : !(historyRes?.sales ?? []).length ? (
+            <div className="text-center py-6 opacity-50">No recent POS sales found.</div>
+          ) : (
+            (historyRes?.sales ?? []).slice(0, 20).map((s) => (
+              <div
+                key={s.id}
+                className="flex items-center justify-between gap-3 p-2.5 border border-slate-200 rounded-xl hover:bg-slate-50"
+              >
+                <div className="min-w-0">
+                  <div className="font-bold truncate">
+                    {s.invoice_no} — {s.customer_name}
+                  </div>
+                  <div className="text-[11px] opacity-60 ss-num">
+                    {formatBDDateTime(s.transaction_date).full} · {s.payment_status}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="font-bold ss-num">{formatBDT(Number(s.final_total))}</span>
+                  <button
+                    type="button"
+                    onClick={() => onPrintSale(s.id)}
+                    className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-semibold cursor-pointer hover:bg-emerald-700"
+                  >
+                    Print
                   </button>
                 </div>
               </div>

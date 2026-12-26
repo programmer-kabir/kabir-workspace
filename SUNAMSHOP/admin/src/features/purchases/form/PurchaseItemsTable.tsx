@@ -11,7 +11,7 @@ interface PurchaseItemsTableProps {
 }
 
 export function PurchaseItemsTable({ isBn, status, lines, setLines }: PurchaseItemsTableProps) {
-  const updateField = (variationId: number, field: keyof PurchaseLine, value: number) => {
+  const updateField = (variationId: number, field: keyof PurchaseLine, value: number | string) => {
     setLines((p) => p.map((x) => (x.variation_id === variationId ? { ...x, [field]: value } : x)));
   };
 
@@ -27,13 +27,14 @@ export function PurchaseItemsTable({ isBn, status, lines, setLines }: PurchaseIt
             <th className="py-3 px-3.5 font-bold">{isBn ? 'ডিসকাউন্ট (%)' : 'Discount (%)'}</th>
             <th className="py-3 px-3.5 font-bold text-right">{isBn ? 'সারির মোট' : 'Line Total'}</th>
             <th className="py-3 px-3.5 font-bold">{isBn ? 'বিক্রয় মূল্য' : 'Sell Price'}</th>
+            <th className="py-3 px-3.5 font-bold">{isBn ? 'লট / বক্স / কোড' : 'Lot / Box / Code'}</th>
             <th className="py-3 px-2.5 w-10"></th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-500/12">
           {lines.length === 0 ? (
             <tr>
-              <td colSpan={8} className="py-10 text-center opacity-50">
+              <td colSpan={9} className="py-10 text-center opacity-50">
                 {isBn
                   ? 'উপরের সার্চ বক্স থেকে পণ্য খুঁজে যোগ করুন অথবা + New Product ব্যবহার করুন।'
                   : 'Search products above or click New Product to add items.'}
@@ -110,6 +111,15 @@ export function PurchaseItemsTable({ isBn, status, lines, setLines }: PurchaseIt
                       step="any"
                       value={l.sell_price}
                       onChange={(e) => updateField(l.variation_id, 'sell_price', Number(e.target.value))}
+                      className="w-28 px-2.5 py-1.5 border border-slate-500/20 bg-slate-500/5 rounded-lg ss-num"
+                    />
+                  </td>
+                  <td className="py-2.5 px-3.5">
+                    <input
+                      type="text"
+                      value={l.lot_number ?? ''}
+                      onChange={(e) => updateField(l.variation_id, 'lot_number', e.target.value)}
+                      placeholder={isBn ? 'ঐচ্ছিক' : 'Lot #'}
                       className="w-28 px-2.5 py-1.5 border border-slate-500/20 bg-slate-500/5 rounded-lg ss-num"
                     />
                   </td>

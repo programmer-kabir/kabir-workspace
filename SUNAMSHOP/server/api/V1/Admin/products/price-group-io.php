@@ -3,13 +3,12 @@
 declare(strict_types=1);
 
 $authUser   = AuthMiddleware::requireAuth('admin');
-PermissionMiddleware::requirePermission($authUser, 'selling_price_group.view');
-
 $pdo        = Database::connection();
 $businessId = (int) $authUser['business_id'];
 $method     = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
 if ($method === 'GET' && isset($_GET['export'])) {
+    PermissionMiddleware::requireAnyPermission($authUser, ['selling_price_group.view', 'product.view']);
     $groups = $pdo->prepare('SELECT id, name FROM selling_price_groups WHERE business_id = :biz ORDER BY id ASC');
     $groups->execute([':biz' => $businessId]);
     $groupList = $groups->fetchAll();
@@ -29,7 +28,14 @@ if ($method === 'GET' && isset($_GET['export'])) {
     $vars->execute([':biz' => $businessId]);
 
     $priceMap = [];
-    foreach ($pdo->query('SELECT variation_id, price_group_id, price_inc_tax FROM variation_group_prices')->fetchAll() as $gp) {
+    $gpStmt = $pdo->prepare(
+        'SELECT vgp.variation_id, vgp.price_group_id, vgp.price_inc_tax
+         FROM variation_group_prices vgp
+         INNER JOIN selling_price_groups spg ON spg.id = vgp.price_group_id
+         WHERE spg.business_id = :biz'
+    );
+    $gpStmt->execute([':biz' => $businessId]);
+    foreach ($gpStmt->fetchAll() as $gp) {
         $priceMap[(int) $gp['variation_id']][(int) $gp['price_group_id']] = $gp['price_inc_tax'];
     }
 
@@ -46,6 +52,7 @@ if ($method === 'GET' && isset($_GET['export'])) {
 }
 
 if ($method === 'POST') {
+    PermissionMiddleware::requireAnyPermission($authUser, ['selling_price_group.create', 'selling_price_group.update', 'selling_price_group.manage', 'product.update']);
     $rows = CsvHelper::parseUploadedRows();
     $groups = $pdo->prepare('SELECT id, name FROM selling_price_groups WHERE business_id = :biz');
     $groups->execute([':biz' => $businessId]);

@@ -163,7 +163,7 @@ export function SaleMetaSection({
                 searchable={true}
                 options={customers.map((c) => ({
                   value: String(c.id),
-                  label: c.is_approved_investor ? `${c.name} ★ (Investor 2%)` : c.name,
+                  label: c.is_approved_investor ? `${c.name} ★ (Investor)` : c.name,
                   hint: c.mobile ?? undefined,
                 }))}
               />
@@ -177,14 +177,23 @@ export function SaleMetaSection({
               <UserPlus className="w-4 h-4" />
             </button>
           </div>
+          {(() => {
+            const sel = customers.find((c) => Number(c.id) === Number(contactId));
+            const adv = Number(sel?.advance_balance ?? 0);
+            return adv > 0 ? (
+              <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/12 text-emerald-700 text-[10.5px] font-bold ss-num">
+                {isBn ? 'অ্যাডভান্স ব্যালেন্স:' : 'Advance:'} {formatBDT(adv)}
+              </div>
+            ) : null;
+          })()}
         </div>
 
         <div>
           <label className="block font-semibold opacity-75 mb-1.5">
-            {isBn ? 'বিক্রয়ের তারিখ *' : 'Sale Date *'}
+            {isBn ? 'বিক্রয়ের তারিখ ও সময় *' : 'Sale Date & Time *'}
           </label>
           <input
-            type="date"
+            type="datetime-local"
             value={txDate}
             onChange={(e) => setTxDate(e.target.value)}
             className="w-full px-3 py-2 border border-slate-500/20 bg-slate-500/5 rounded-xl ss-num"

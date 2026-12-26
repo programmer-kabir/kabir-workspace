@@ -106,6 +106,8 @@
     "subscription": "Package Subscription",
     "stock_repair": "Stock Repair",
     "investors": "Investors (100 Shares)",
+    "profit_distribution": "Profit Distribution",
+    "company_agreement": "Company Agreement",
     "user_guides": "User Guides"
   },
   "auth": {

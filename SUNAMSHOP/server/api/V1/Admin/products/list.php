@@ -17,6 +17,9 @@ $locationId = isset($_GET['location_id']) && $_GET['location_id'] !== '' ? (int)
 $categoryId = isset($_GET['category_id']) && $_GET['category_id'] !== '' ? (int) $_GET['category_id'] : 0;
 $brandId    = isset($_GET['brand_id']) && $_GET['brand_id'] !== '' ? (int) $_GET['brand_id'] : 0;
 $unitId     = isset($_GET['unit_id']) && $_GET['unit_id'] !== '' ? (int) $_GET['unit_id'] : 0;
+$taxId      = isset($_GET['tax_id']) && $_GET['tax_id'] !== '' ? (int) $_GET['tax_id'] : 0;
+$activeState = trim((string) ($_GET['active_state'] ?? ''));
+$notForSelling = isset($_GET['not_for_selling']) && $_GET['not_for_selling'] !== '' ? (string) $_GET['not_for_selling'] : '';
 $type       = trim((string) ($_GET['type'] ?? ''));
 
 $sql = 'SELECT p.*,
@@ -68,6 +71,20 @@ if ($unitId > 0) {
 if ($type !== '') {
     $sql .= ' AND p.type = :ptype';
     $params[':ptype'] = $type;
+}
+if ($taxId > 0) {
+    $sql .= ' AND p.tax_id = :tax_f';
+    $params[':tax_f'] = $taxId;
+}
+if ($activeState === 'active') {
+    $sql .= ' AND COALESCE(p.is_inactive, 0) = 0';
+} elseif ($activeState === 'inactive') {
+    $sql .= ' AND COALESCE(p.is_inactive, 0) = 1';
+}
+if ($notForSelling === '1') {
+    $sql .= ' AND COALESCE(p.not_for_selling, 0) = 1';
+} elseif ($notForSelling === '0') {
+    $sql .= ' AND COALESCE(p.not_for_selling, 0) = 0';
 }
 if ($search !== '') {
     $sql .= ' AND (p.name LIKE :s1 OR p.sku LIKE :s2)';

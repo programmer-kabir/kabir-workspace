@@ -88,10 +88,7 @@ $result = Database::transaction(function (PDO $db) use ($authUser, $input, $id):
         if (strtolower($methodName) === 'advance') {
             BusinessRules::consumeContactAdvance($db, $businessId, (int) $sale['contact_id'], $amt);
         }
-        $paidOn     = trim((string) ($input['paid_on'] ?? date('Y-m-d H:i:s')));
-        if (strlen($paidOn) === 10) {
-            $paidOn .= ' ' . date('H:i:s');
-        }
+        $paidOn     = BusinessRules::normalizeDateTime((string) ($input['paid_on'] ?? ''));
         $payRef = StockService::nextReference($db, $businessId, 'sell_payment', 'SP');
 
         $db->prepare(

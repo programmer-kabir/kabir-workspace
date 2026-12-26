@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 class ImageService
 {
-    private static function publicRoot(): string
+    public static function publicRoot(): string
     {
         $base = dirname(__DIR__, 2);
         if (is_dir($base . '/public_html')) {
@@ -141,6 +141,19 @@ class ImageService
             imagealphablending($src, true);
             imagesavealpha($src, true);
             @imagewebp($src, $destPath, $quality);
+        }
+    }
+
+    public static function deleteRelativeFile(?string $relativePath): void
+    {
+        $rel = ltrim(str_replace('\\', '/', trim((string) $relativePath)), '/');
+        if ($rel === '' || str_contains($rel, '..') || !str_starts_with($rel, 'uploads/')) {
+            return;
+        }
+        $root = realpath(self::publicRoot());
+        $full = realpath(self::publicRoot() . '/' . $rel);
+        if ($root !== false && $full !== false && str_starts_with($full, $root . DIRECTORY_SEPARATOR) && is_file($full)) {
+            @unlink($full);
         }
     }
 

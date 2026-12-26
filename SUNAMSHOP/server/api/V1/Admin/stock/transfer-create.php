@@ -26,10 +26,7 @@ if ($fromLoc <= 0 || $toLoc <= 0 || $fromLoc === $toLoc || empty($items)) {
 BusinessRules::enforceLocationAccess($authUser, $fromLoc);
 BusinessRules::enforceLocationAccess($authUser, $toLoc);
 
-$txDate = trim((string) ($input['transaction_date'] ?? date('Y-m-d H:i:s')));
-if (strlen($txDate) === 10) {
-    $txDate .= ' ' . date('H:i:s');
-}
+$txDate = BusinessRules::normalizeDateTime((string) ($input['transaction_date'] ?? ''));
 
 $subTotal = 0.0;
 $parsed = [];

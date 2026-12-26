@@ -29,10 +29,25 @@ try {
                AND type IN ('sell', 'purchase', 'sell_return', 'purchase_return', 'stock_adjustment')"
         )->execute([':biz' => $businessId]);
 
+        $bStmt = $db->prepare('SELECT id, brochure_path FROM products WHERE business_id = :biz');
+        $bStmt->execute([':biz' => $businessId]);
+        $prodRows = $bStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+        $db->prepare('DELETE FROM combo_product_items WHERE business_id = :biz')
+            ->execute([':biz' => $businessId]);
+
         // Delete all products for this business
         $stmt = $db->prepare('DELETE FROM products WHERE business_id = :biz');
         $stmt->execute([':biz' => $businessId]);
-        return $stmt->rowCount();
+        $deletedCount = $stmt->rowCount();
+
+        foreach ($prodRows as $pr) {
+            ImageService::deleteProductFolder((int) $pr['id']);
+            if (!empty($pr['brochure_path'])) {
+                ImageService::deleteRelativeFile((string) $pr['brochure_path']);
+            }
+        }
+        return $deletedCount;
     });
 
     Response::json([

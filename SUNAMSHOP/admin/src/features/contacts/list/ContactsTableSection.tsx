@@ -29,6 +29,8 @@ interface ContactsTableSectionProps {
   selectedIds: number[];
   setSelectedIds: React.Dispatch<React.SetStateAction<number[]>>;
   onToggleSelect: (id: number) => void;
+  onPay: (c: ContactRow) => void;
+  onToggleActive: (c: ContactRow) => void;
   onEdit: (c: ContactRow) => void;
   onDelete: (id: number) => void;
 }
@@ -54,13 +56,19 @@ export function ContactsTableSection({
   selectedIds,
   setSelectedIds,
   onToggleSelect,
+  onPay,
+  onToggleActive,
   onEdit,
   onDelete,
 }: ContactsTableSectionProps) {
   const contactColumns = getContactColumns(isSupplier, isBn);
+  const visibleColCount = 1 + contactColumns.filter((col) => isColVisible(col.key)).length;
   const footerLeadSpan =
-    1 +
-    ['contact', 'mobile', ...(!isSupplier ? ['group', 'credit_limit'] : [])].filter(isColVisible).length;
+    1 + ['contact', 'mobile', ...(!isSupplier ? ['group', 'credit_limit'] : [])].filter(isColVisible).length;
+  const footerTailSpan = Math.max(
+    0,
+    visibleColCount - footerLeadSpan - (isColVisible('opening') ? 1 : 0) - (isColVisible('due') ? 1 : 0)
+  );
 
   return (
     <div className="bg-white rounded-2xl border border-slate-500/15 shadow-2xs p-5 space-y-4">
@@ -119,6 +127,15 @@ export function ContactsTableSection({
                       : 'Status & Due'}
                 </th>
               )}
+              {isColVisible('tax_number') && <th className="py-3.5 px-3.5 font-bold">{isBn ? 'ট্যাক্স নম্বর' : 'Tax No.'}</th>}
+              {isColVisible('pay_term') && <th className="py-3.5 px-3.5 font-bold">{isBn ? 'পে টার্ম' : 'Pay Term'}</th>}
+              {isColVisible('added_on') && <th className="py-3.5 px-3.5 font-bold">{isBn ? 'যুক্ত তারিখ' : 'Added On'}</th>}
+              {isColVisible('return_due') && <th className="py-3.5 px-3.5 font-bold text-right">{isBn ? 'রিটার্ন বাকি' : 'Return Due'}</th>}
+              {Array.from({ length: 10 }, (_, i) => i + 1).map((num) =>
+                isColVisible(`cf_${num}`) ? (
+                  <th key={num} className="py-3.5 px-3.5 font-bold">CF {num}</th>
+                ) : null
+              )}
               {isColVisible('actions') && (
                 <th className="py-3.5 px-4 font-bold text-right no-print">
                   {isBn ? 'অ্যাকশন' : 'Actions'}
@@ -130,13 +147,13 @@ export function ContactsTableSection({
           <tbody className="divide-y divide-slate-500/12">
             {isLoading ? (
               <tr>
-                <td colSpan={8} className="py-12 text-center opacity-55">
+                <td colSpan={visibleColCount} className="py-12 text-center opacity-55">
                   {isBn ? 'তালিকা লোড হচ্ছে...' : 'Loading contacts...'}
                 </td>
               </tr>
             ) : pagedContacts.length === 0 ? (
               <tr>
-                <td colSpan={8} className="py-12 text-center opacity-55">
+                <td colSpan={visibleColCount} className="py-12 text-center opacity-55">
                   {isBn ? 'কোনো তথ্য পাওয়া যায়নি।' : 'No contacts found.'}
                 </td>
               </tr>
@@ -151,6 +168,8 @@ export function ContactsTableSection({
                   selected={selectedIds.includes(c.id)}
                   onToggleSelect={onToggleSelect}
                   isColVisible={isColVisible}
+                  onPay={onPay}
+                  onToggleActive={onToggleActive}
                   onEdit={onEdit}
                   onDelete={onDelete}
                 />
@@ -176,7 +195,7 @@ export function ContactsTableSection({
                     {formatBDT(summary.totalDue)}
                   </td>
                 )}
-                {isColVisible('actions') && <td />}
+                {footerTailSpan > 0 && <td colSpan={footerTailSpan} />}
               </tr>
             </tfoot>
           )}

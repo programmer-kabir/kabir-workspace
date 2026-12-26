@@ -32,7 +32,16 @@ export function ProductsListPage() {
   const [stockSort, setStockSort] = useState<'default' | 'value_desc' | 'profit_desc' | 'sold_desc' | 'stock_asc'>('default');
   const [search, setSearch] = useState('');
   const [showFilters, setShowFilters] = useState(false);
-  const [filters, setFilters] = useState({ location_id: '', category_id: '', brand_id: '', unit_id: '', type: '' });
+  const [filters, setFilters] = useState({
+    location_id: '',
+    category_id: '',
+    brand_id: '',
+    unit_id: '',
+    type: '',
+    tax_id: '',
+    active_state: '',
+    not_for_selling: '',
+  });
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [bulkLocId, setBulkLocId] = useState('');
   const [msg, setMsg] = useState<string | null>(null);

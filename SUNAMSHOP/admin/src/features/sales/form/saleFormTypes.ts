@@ -33,6 +33,8 @@ export interface SaleCustomerItem {
   id: number;
   name: string;
   mobile: string | null;
+  advance_balance?: string | number;
+  is_default?: number | boolean;
   is_approved_investor?: boolean;
 }
 

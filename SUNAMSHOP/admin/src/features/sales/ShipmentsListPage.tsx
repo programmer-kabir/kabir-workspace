@@ -24,6 +24,10 @@ export function ShipmentsListPage() {
 
   const [showFilter, setShowFilter] = useState(false);
   const [locationId, setLocationId] = useState('');
+  const [contactId, setContactId] = useState('');
+  const [createdBy, setCreatedBy] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [shipStatus, setShipStatus] = useState('');
   const [payStatus, setPayStatus] = useState('');
   const [search, setSearch] = useState('');
@@ -40,13 +44,27 @@ export function ShipmentsListPage() {
 
   const qs = new URLSearchParams();
   if (locationId) qs.set('location_id', locationId);
+  if (contactId) qs.set('contact_id', contactId);
+  if (createdBy) qs.set('created_by', createdBy);
+  if (startDate) qs.set('start_date', startDate);
+  if (endDate) qs.set('end_date', endDate);
   if (shipStatus) qs.set('shipping_status', shipStatus);
   if (payStatus) qs.set('payment_status', payStatus);
   if (search) qs.set('search', search);
 
   const { data, isLoading } = useQuery({
-    queryKey: ['admin-shipments', locationId, shipStatus, payStatus, search],
+    queryKey: ['admin-shipments', locationId, contactId, createdBy, startDate, endDate, shipStatus, payStatus, search],
     queryFn: () => apiRequest<{ shipments: ShipmentRow[] }>(`/sales/shipments?${qs.toString()}`),
+  });
+
+  const { data: contactMeta } = useQuery({
+    queryKey: ['admin-ship-contacts-meta'],
+    queryFn: () =>
+      apiRequest<{
+        contacts: { id: number; name: string }[];
+        staff_users?: { id: number; name: string }[];
+      }>('/contacts/list?type=customer'),
+    enabled: showFilter,
   });
 
   const rows = data?.shipments ?? [];
@@ -59,7 +77,7 @@ export function ShipmentsListPage() {
     return { total, pending, inTransit, delivered };
   }, [rows]);
 
-  const activeFilterCount = [locationId, shipStatus, payStatus].filter(Boolean).length;
+  const activeFilterCount = [locationId, contactId, createdBy, startDate, endDate, shipStatus, payStatus].filter(Boolean).length;
 
   const handlePrint = async (id: number) => {
     const res = await apiRequest<{ invoices: PrintableSaleDetail[] }>('/sales/print-bulk', {
@@ -144,6 +162,28 @@ export function ShipmentsListPage() {
           setLocationId(val);
           setPage(1);
         }}
+        customers={contactMeta?.contacts ?? []}
+        contactId={contactId}
+        onContactChange={(val) => {
+          setContactId(val);
+          setPage(1);
+        }}
+        users={contactMeta?.staff_users ?? []}
+        createdBy={createdBy}
+        onCreatedByChange={(val) => {
+          setCreatedBy(val);
+          setPage(1);
+        }}
+        startDate={startDate}
+        onStartDateChange={(val) => {
+          setStartDate(val);
+          setPage(1);
+        }}
+        endDate={endDate}
+        onEndDateChange={(val) => {
+          setEndDate(val);
+          setPage(1);
+        }}
         shipStatus={shipStatus}
         onShipStatusChange={(val) => {
           setShipStatus(val);
@@ -157,6 +197,10 @@ export function ShipmentsListPage() {
         activeFilterCount={activeFilterCount}
         onResetFilters={() => {
           setLocationId('');
+          setContactId('');
+          setCreatedBy('');
+          setStartDate('');
+          setEndDate('');
           setShipStatus('');
           setPayStatus('');
           setPage(1);

@@ -165,9 +165,9 @@ $result = Database::transaction(function (PDO $db) use (
 
 if (class_exists('NotificationService')) {
     $custName = trim((string) ($authUser['name'] ?? $authUser['first_name'] ?? 'Customer'));
-    $custMob  = trim((string) ($authUser['mobile'] ?? ''));
+    $custMob  = trim((string) ($authUser['phone'] ?? $authUser['mobile'] ?? ''));
     $itemCnt  = count($items);
-    $payLabel = ucfirst(str_replace('_', ' ', (string) ($preferredMethod ?? 'cash')));
+    $payLabel = ucfirst(str_replace('_', ' ', $payMethod !== '' ? $payMethod : 'cash'));
     $amtStr   = number_format((float) $result['final_total'], 0);
     $whoStr   = $custMob !== '' ? "{$custName} ({$custMob})" : $custName;
 

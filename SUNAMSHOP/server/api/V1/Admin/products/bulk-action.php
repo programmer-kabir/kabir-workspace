@@ -23,9 +23,24 @@ $placeholders = implode(',', array_fill(0, count($productIds), '?'));
 
 if ($action === 'delete') {
     PermissionMiddleware::requirePermission($authUser, 'product.delete');
+    $bStmt = $pdo->prepare("SELECT id, brochure_path FROM products WHERE business_id = ? AND id IN ({$placeholders})");
+    $bStmt->execute(array_merge([$businessId], $productIds));
+    $toDelete = $bStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
     $stmt = $pdo->prepare("DELETE FROM products WHERE business_id = ? AND id IN ({$placeholders})");
     $stmt->execute(array_merge([$businessId], $productIds));
-    Response::json(['affected' => $stmt->rowCount()]);
+    $affected = $stmt->rowCount();
+
+    $pdo->prepare("DELETE FROM combo_product_items WHERE business_id = ? AND (product_id IN ({$placeholders}) OR component_product_id IN ({$placeholders}))")
+        ->execute(array_merge([$businessId], $productIds, $productIds));
+
+    foreach ($toDelete as $d) {
+        ImageService::deleteProductFolder((int) $d['id']);
+        if (!empty($d['brochure_path'])) {
+            ImageService::deleteRelativeFile((string) $d['brochure_path']);
+        }
+    }
+    Response::json(['affected' => $affected]);
 }
 
 if ($action === 'deactivate' || $action === 'activate') {

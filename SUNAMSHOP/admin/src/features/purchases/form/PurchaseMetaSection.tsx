@@ -1,4 +1,5 @@
-import { ArrowLeft, ShoppingBag, UserPlus } from 'lucide-react';
+import { ArrowLeft, Building2, ShoppingBag, UserPlus } from 'lucide-react';
+import { formatBDT } from '../../../lib/formatters';
 import { SelectField } from '../../../components/ui/SelectField';
 import type { PurchaseLocation, PurchaseSupplier } from './purchaseFormTypes';
 
@@ -43,6 +44,20 @@ export function PurchaseMetaSection({
   onBack,
   onOpenSupModal,
 }: PurchaseMetaSectionProps) {
+  const selectedSup = suppliers.find((s) => String(s.id) === supplierId);
+  const supAddress = selectedSup
+    ? [
+        selectedSup.address_line_1,
+        selectedSup.address_line_2,
+        selectedSup.city,
+        selectedSup.state,
+        selectedSup.country,
+        selectedSup.zip_code,
+      ]
+        .filter(Boolean)
+        .join(', ')
+    : '';
+
   return (
     <>
       {/* Header Card */}
@@ -148,10 +163,10 @@ export function PurchaseMetaSection({
 
         <div>
           <label className="block font-semibold opacity-75 mb-1.5">
-            {isBn ? 'তারিখ *' : 'Purchase Date *'}
+            {isBn ? 'তারিখ ও সময় *' : 'Purchase Date & Time *'}
           </label>
           <input
-            type="date"
+            type="datetime-local"
             value={txDate}
             onChange={(e) => setTxDate(e.target.value)}
             className="w-full px-3 py-2 text-xs border border-slate-500/20 bg-slate-500/5 rounded-xl ss-num"
@@ -170,6 +185,41 @@ export function PurchaseMetaSection({
             className="w-full px-3 py-2 text-xs border border-slate-500/20 bg-slate-500/5 rounded-xl ss-num"
           />
         </div>
+
+        {selectedSup && (
+          <div className="md:col-span-3 lg:col-span-3 rounded-xl border border-amber-500/20 bg-amber-500/[0.06] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div className="flex items-start gap-2 min-w-0">
+              <Building2 className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <div className="font-bold truncate">
+                  {selectedSup.supplier_business_name || selectedSup.name}
+                  {selectedSup.contact_id ? ` (${selectedSup.contact_id})` : ''}
+                </div>
+                <div className="opacity-70 truncate">
+                  {[
+                    selectedSup.mobile,
+                    selectedSup.tax_number ? `Tax: ${selectedSup.tax_number}` : '',
+                    supAddress,
+                  ]
+                    .filter(Boolean)
+                    .join(' • ') || (isBn ? 'কোনো অতিরিক্ত তথ্য নেই' : 'No extra contact info')}
+                </div>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2 shrink-0 ss-num font-semibold">
+              {Number(selectedSup.purchase_due || 0) > 0 && (
+                <span className="px-2 py-0.5 rounded-lg bg-rose-500/12 text-rose-700">
+                  {isBn ? 'বাকি:' : 'Due:'} {formatBDT(Number(selectedSup.purchase_due || 0))}
+                </span>
+              )}
+              {Number(selectedSup.advance_balance || 0) > 0 && (
+                <span className="px-2 py-0.5 rounded-lg bg-emerald-500/12 text-emerald-700">
+                  {isBn ? 'অ্যাডভান্স:' : 'Adv:'} {formatBDT(Number(selectedSup.advance_balance || 0))}
+                </span>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </>
   );

@@ -52,11 +52,10 @@ export function PurchaseQuickModals({
         <form onSubmit={(e) => void onCreateSupplier(e)} className="space-y-3.5 text-xs">
           <div>
             <label className="block font-semibold opacity-75 mb-1">
-              {isBn ? 'নাম *' : 'Supplier Name *'}
+              {isBn ? 'নাম' : 'Supplier Name'}
             </label>
             <input
               type="text"
-              required
               value={newSupName}
               onChange={(e) => setNewSupName(e.target.value)}
               className="w-full px-3 py-2 border border-slate-500/20 bg-slate-500/5 rounded-xl"
@@ -64,10 +63,11 @@ export function PurchaseQuickModals({
           </div>
           <div>
             <label className="block font-semibold opacity-75 mb-1">
-              {isBn ? 'মোবাইল নম্বর' : 'Mobile'}
+              {isBn ? 'মোবাইল নম্বর *' : 'Mobile *'}
             </label>
             <input
               type="text"
+              required
               value={newSupMobile}
               onChange={(e) => setNewSupMobile(e.target.value)}
               className="w-full px-3 py-2 border border-slate-500/20 bg-slate-500/5 rounded-xl ss-num"

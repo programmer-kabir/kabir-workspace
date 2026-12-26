@@ -86,7 +86,7 @@ export function PosCheckoutModal({
           )}
           {investorDiscountAmt > 0 && (
             <div className="flex justify-between items-center text-[11px] text-emerald-300 font-semibold">
-              <span>Extra Investor Discount (2%)</span>
+              <span>Extra Investor Discount</span>
               <span className="ss-num">-{formatBDT(investorDiscountAmt)}</span>
             </div>
           )}

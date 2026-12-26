@@ -15,11 +15,17 @@ $q          = trim((string) ($_GET['q'] ?? ''));
 
 $sql = 'SELECT p.id AS product_id, p.name AS product_name, p.sku,
                v.id AS variation_id, v.name AS variation_name, v.sub_sku,
-               v.default_sell_price, v.sell_price_inc_tax
+               v.default_sell_price, v.sell_price_inc_tax,
+               COALESCE((
+                   SELECT GROUP_CONCAT(DISTINCT NULLIF(pl.lot_number, "") SEPARATOR ", ")
+                   FROM purchase_lines pl
+                   INNER JOIN transactions tx_l ON tx_l.id = pl.transaction_id
+                   WHERE pl.variation_id = v.id AND tx_l.business_id = :biz_lot
+               ), "") AS lot_numbers
         FROM products p
         INNER JOIN variations v ON v.product_id = p.id
         WHERE p.business_id = :biz';
-$params = [':biz' => $businessId];
+$params = [':biz' => $businessId, ':biz_lot' => $businessId];
 
 if ($q !== '') {
     $sql .= ' AND (p.name LIKE :q1 OR p.sku LIKE :q2 OR v.sub_sku LIKE :q3)';
@@ -40,7 +46,14 @@ $spgStmt->execute([':biz' => $businessId]);
 $priceGroups = $spgStmt->fetchAll();
 
 $gpMap = [];
-foreach ($pdo->query('SELECT variation_id, price_group_id, price_inc_tax FROM variation_group_prices')->fetchAll() as $gp) {
+$gpStmt = $pdo->prepare(
+    'SELECT vgp.variation_id, vgp.price_group_id, vgp.price_inc_tax
+     FROM variation_group_prices vgp
+     INNER JOIN selling_price_groups spg ON spg.id = vgp.price_group_id
+     WHERE spg.business_id = :biz'
+);
+$gpStmt->execute([':biz' => $businessId]);
+foreach ($gpStmt->fetchAll() as $gp) {
     $gpMap[(int) $gp['variation_id']][(int) $gp['price_group_id']] = (float) $gp['price_inc_tax'];
 }
 

@@ -33,6 +33,9 @@ export function DraftOrQuotationBoard({ mode }: { mode: 'draft' | 'quotation' })
 
   const [showFilter, setShowFilter] = useState(false);
   const [locationId, setLocationId] = useState('');
+  const [contactId, setContactId] = useState('');
+  const [createdBy, setCreatedBy] = useState('');
+  const [productId, setProductId] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [search, setSearch] = useState('');
@@ -51,16 +54,35 @@ export function DraftOrQuotationBoard({ mode }: { mode: 'draft' | 'quotation' })
 
   const qs = new URLSearchParams();
   if (locationId) qs.set('location_id', locationId);
+  if (contactId) qs.set('contact_id', contactId);
+  if (createdBy) qs.set('created_by', createdBy);
+  if (productId) qs.set('product_id', productId);
   if (startDate) qs.set('start_date', startDate);
   if (endDate) qs.set('end_date', endDate);
   if (search) qs.set('search', search);
 
   const { data, isLoading } = useQuery({
-    queryKey: ['admin-sales-dq', mode, locationId, startDate, endDate, search],
+    queryKey: ['admin-sales-dq', mode, locationId, contactId, createdBy, productId, startDate, endDate, search],
     queryFn: () =>
       apiRequest<{ drafts?: DraftQuotationRow[]; quotations?: DraftQuotationRow[] }>(
         `${endpoint}?${qs.toString()}`
       ),
+  });
+
+  const { data: contactMeta } = useQuery({
+    queryKey: ['admin-dq-contacts-meta'],
+    queryFn: () =>
+      apiRequest<{
+        contacts: { id: number; name: string }[];
+        staff_users?: { id: number; name: string }[];
+      }>('/contacts/list?type=customer'),
+    enabled: showFilter,
+  });
+
+  const { data: prodMeta } = useQuery({
+    queryKey: ['admin-dq-products-meta'],
+    queryFn: () => apiRequest<{ products: { id: number; name: string; sku?: string }[] }>('/products/list'),
+    enabled: showFilter,
   });
 
   const rows = (isDraft ? data?.drafts : data?.quotations) ?? [];
@@ -73,7 +95,7 @@ export function DraftOrQuotationBoard({ mode }: { mode: 'draft' | 'quotation' })
     return { count, totalAmount, totalItems, avgAmount };
   }, [rows]);
 
-  const activeFilterCount = [locationId, startDate, endDate].filter(Boolean).length;
+  const activeFilterCount = [locationId, contactId, createdBy, productId, startDate, endDate].filter(Boolean).length;
 
   const convertToFinal = async (id: number) => {
     setBusyId(id);
@@ -221,6 +243,15 @@ export function DraftOrQuotationBoard({ mode }: { mode: 'draft' | 'quotation' })
           locations={locations}
           locationId={locationId}
           setLocationId={setLocationId}
+          customers={contactMeta?.contacts ?? []}
+          contactId={contactId}
+          setContactId={setContactId}
+          users={contactMeta?.staff_users ?? []}
+          createdBy={createdBy}
+          setCreatedBy={setCreatedBy}
+          products={prodMeta?.products ?? []}
+          productId={productId}
+          setProductId={setProductId}
           startDate={startDate}
           setStartDate={setStartDate}
           endDate={endDate}

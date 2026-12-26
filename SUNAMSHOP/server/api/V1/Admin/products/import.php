@@ -31,12 +31,13 @@ $defLoc  = (int) ($pdo->query("SELECT id FROM business_locations WHERE business_
 $imported = 0;
 $skipped  = 0;
 
-Database::transaction(function (PDO $db) use ($rows, $businessId, $defUnit, $defLoc, &$imported, &$skipped): void {
-    $cntStmt = $db->prepare('SELECT COUNT(*) FROM products WHERE business_id = :biz');
-    $cntStmt->execute([':biz' => $businessId]);
-    $seq = (int) $cntStmt->fetchColumn();
+Database::transaction(function (PDO $db) use ($rows, $businessId, $authUser, $defUnit, $defLoc, &$imported, &$skipped): void {
+    $maxStmt = $db->prepare('SELECT COALESCE(MAX(id), 0) FROM products WHERE business_id = :biz');
+    $maxStmt->execute([':biz' => $businessId]);
+    $seq = (int) $maxStmt->fetchColumn();
 
     $dupStmt = $db->prepare('SELECT id FROM products WHERE business_id = :biz AND sku = :sku LIMIT 1');
+    $allowedBarcodes = ['C128', 'C39', 'EAN-13', 'EAN-8', 'UPC-A', 'UPC-E'];
 
     foreach ($rows as $r) {
         $name = trim((string) ($r['name'] ?? ''));
@@ -44,13 +45,19 @@ Database::transaction(function (PDO $db) use ($rows, $businessId, $defUnit, $def
             $skipped++;
             continue;
         }
-        $seq++;
-        $sku = trim((string) ($r['sku'] ?? '')) ?: str_pad((string) ($seq + 1000), 4, '0', STR_PAD_LEFT);
-
-        $dupStmt->execute([':biz' => $businessId, ':sku' => $sku]);
-        if ($dupStmt->fetch()) {
-            $skipped++;
-            continue;
+        $sku = trim((string) ($r['sku'] ?? ''));
+        if ($sku === '') {
+            do {
+                $seq++;
+                $sku = str_pad((string) ($seq + 1000), 4, '0', STR_PAD_LEFT);
+                $dupStmt->execute([':biz' => $businessId, ':sku' => $sku]);
+            } while ($dupStmt->fetch());
+        } else {
+            $dupStmt->execute([':biz' => $businessId, ':sku' => $sku]);
+            if ($dupStmt->fetch()) {
+                $skipped++;
+                continue;
+            }
         }
 
         // Match or create Unit
@@ -110,27 +117,43 @@ Database::transaction(function (PDO $db) use ($rows, $businessId, $defUnit, $def
             }
         }
 
-        $dpp     = (float) ($r['purchase_price'] ?? 0);
-        $margin  = (float) ($r['profit_percent'] ?? 25);
-        $dsp     = ($r['selling_price'] ?? '') !== '' ? (float) $r['selling_price'] : $dpp * (1 + $margin / 100);
-        $openQty = (float) ($r['opening_stock'] ?? 0);
+        $dpp         = (float) ($r['purchase_price'] ?? 0);
+        $margin      = (float) ($r['profit_percent'] ?? 25);
+        $dsp         = ($r['selling_price'] ?? '') !== '' ? (float) $r['selling_price'] : $dpp * (1 + $margin / 100);
+        $openQty     = max(0.0, (float) ($r['opening_stock'] ?? 0));
+        $enableStock = !in_array(strtolower(trim((string) ($r['manage_stock'] ?? '1'))), ['0', 'false', 'no'], true) ? 1 : 0;
+        $rawBarcode  = strtoupper(trim((string) ($r['barcode_type'] ?? 'C128')));
+        $barcodeType = in_array($rawBarcode, $allowedBarcodes, true) ? $rawBarcode : 'C128';
+        $rawPType    = strtolower(trim((string) ($r['product_type'] ?? 'single')));
+        $productType = in_array($rawPType, ['single', 'variable', 'combo'], true) ? $rawPType : 'single';
+        $customFields = [];
+        for ($cf = 1; $cf <= 4; $cf++) {
+            $cfVal = trim((string) ($r['custom_field_' . $cf] ?? ''));
+            if ($cfVal !== '') {
+                $customFields['custom_field_' . $cf] = $cfVal;
+            }
+        }
+        $customJson = !empty($customFields) ? json_encode($customFields, JSON_UNESCAPED_UNICODE) : null;
 
         $db->prepare(
-            'INSERT INTO products (business_id, name, type, unit_id, brand_id, category_id, sub_category_id, tax_type, enable_stock, alert_quantity, sku, not_for_selling, description)
-             VALUES (:biz, :name, "single", :unit, :brand, :cat, :subcat, :ttype, :estock, :alert, :sku, :nfs, :desc)'
+            'INSERT INTO products (business_id, name, type, unit_id, brand_id, category_id, sub_category_id, tax_type, enable_stock, alert_quantity, sku, barcode_type, not_for_selling, description, custom_fields_json)
+             VALUES (:biz, :name, :ptype, :unit, :brand, :cat, :subcat, :ttype, :estock, :alert, :sku, :btype, :nfs, :desc, :cfjson)'
         )->execute([
             ':biz'    => $businessId,
             ':name'   => $name,
+            ':ptype'  => $productType,
             ':unit'   => $unitId,
             ':brand'  => $brandId,
             ':cat'    => $catId,
             ':subcat' => $subCatId,
-            ':ttype'  => ($r['tax_type'] ?? 'exclusive') === 'inclusive' ? 'inclusive' : 'exclusive',
-            ':estock' => ($r['manage_stock'] ?? '1') !== '0' ? 1 : 0,
+            ':ttype'  => strtolower(trim((string) ($r['tax_type'] ?? 'exclusive'))) === 'inclusive' ? 'inclusive' : 'exclusive',
+            ':estock' => $enableStock,
             ':alert'  => (float) ($r['alert_quantity'] ?? 0),
             ':sku'    => $sku,
+            ':btype'  => $barcodeType,
             ':nfs'    => !empty($r['not_for_selling']) ? 1 : 0,
             ':desc'   => $r['description'] ?? '',
+            ':cfjson' => $customJson,
         ]);
         $pid = (int) $db->lastInsertId();
 
@@ -148,10 +171,36 @@ Database::transaction(function (PDO $db) use ($rows, $businessId, $defUnit, $def
         ]);
         $vid = (int) $db->lastInsertId();
 
+        $qtyForLoc = $enableStock ? $openQty : 0.0;
         $db->prepare(
             'INSERT INTO variation_location_details (product_id, variation_id, location_id, qty_available)
              VALUES (:pid, :vid, :lid, :qty)'
-        )->execute([':pid' => $pid, ':vid' => $vid, ':lid' => $defLoc, ':qty' => $openQty]);
+        )->execute([':pid' => $pid, ':vid' => $vid, ':lid' => $defLoc, ':qty' => $qtyForLoc]);
+
+        if ($qtyForLoc > 0) {
+            $db->prepare(
+                'INSERT INTO transactions (business_id, location_id, type, status, payment_status, transaction_date, total_before_tax, final_total, created_by)
+                 VALUES (:biz, :lid, "opening_stock", "received", "paid", NOW(), :tot1, :tot2, :uid)'
+            )->execute([
+                ':biz'  => $businessId,
+                ':lid'  => $defLoc,
+                ':tot1' => $qtyForLoc * $dpp,
+                ':tot2' => $qtyForLoc * $dpp,
+                ':uid'  => $authUser['id'],
+            ]);
+            $txId = (int) $db->lastInsertId();
+            $db->prepare(
+                'INSERT INTO purchase_lines (transaction_id, product_id, variation_id, quantity, purchase_price, purchase_price_inc_tax)
+                 VALUES (:tx, :pid, :vid, :qty, :pp, :pp_inc)'
+            )->execute([
+                ':tx'     => $txId,
+                ':pid'    => $pid,
+                ':vid'    => $vid,
+                ':qty'    => $qtyForLoc,
+                ':pp'     => $dpp,
+                ':pp_inc' => $dpp,
+            ]);
+        }
 
         $imported++;
     }

@@ -37,6 +37,14 @@ if ($method === 'PUT' || $method === 'POST') {
         Response::error('Valid sale ID and shipping status are required.', 422);
     }
 
+    $chk = $pdo->prepare('SELECT id, location_id FROM transactions WHERE id = :id AND business_id = :biz AND type = "sell" LIMIT 1');
+    $chk->execute([':id' => $id, ':biz' => $businessId]);
+    $txRow = $chk->fetch(PDO::FETCH_ASSOC);
+    if (!$txRow) {
+        Response::error('Shipment not found.', 404);
+    }
+    BusinessRules::enforceLocationAccess($authUser, (int) $txRow['location_id']);
+
     $stmt = $pdo->prepare(
         'UPDATE transactions SET
             shipping_status = :st,
@@ -51,14 +59,6 @@ if ($method === 'PUT' || $method === 'POST') {
         ':id'  => $id,
         ':biz' => $businessId,
     ]);
-
-    if ($stmt->rowCount() === 0) {
-        $chk = $pdo->prepare('SELECT id FROM transactions WHERE id = :id AND business_id = :biz LIMIT 1');
-        $chk->execute([':id' => $id, ':biz' => $businessId]);
-        if (!$chk->fetch()) {
-            Response::error('Shipment not found.', 404);
-        }
-    }
 
     Response::json(['message' => 'Shipment status updated.', 'shipping_status' => $st]);
 }

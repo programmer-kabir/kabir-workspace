@@ -894,7 +894,7 @@ final class InvestorService
 
         imagettftext($card, 26, 0, 48, 58, $white, $fontBold, 'SUNAMSHOP.COM');
         imagettftext($card, 14, 0, 48, 92, $gold, $fontRegular, 'SUPPLYLINK BANGLADESH LTD.  |  FOUNDER INVESTOR CARD');
-        imagettftext($card, 18, 0, 710, 68, $emerald, $fontBold, '2% LIFETIME DISCOUNT');
+        imagettftext($card, 18, 0, 700, 68, $emerald, $fontBold, 'VERIFIED INVESTOR');
 
         imagettftext($card, 14, 0, 48, 185, $muted, $fontRegular, 'FOUNDER SLOT ID');
         imagettftext($card, 34, 0, 48, 232, $gold, $fontBold, (string) $investor['slot_code']);
@@ -909,7 +909,7 @@ final class InvestorService
         imagettftext($card, 14, 0, 48, 470, $muted, $fontRegular, 'MOBILE & STATUS');
         imagettftext($card, 16, 0, 48, 504, $emerald, $fontBold, (string) $investor['phone'] . '  •  VERIFIED & ACTIVE');
 
-        imagettftext($card, 12, 0, 48, 560, $muted, $fontRegular, 'Scan QR code at Sunamshop.com counter to verify 2% flat discount eligibility.');
+        imagettftext($card, 12, 0, 48, 560, $muted, $fontRegular, 'Scan QR code at Sunamshop.com counter to verify founder investor membership.');
 
         $qrX = 685;
         $qrY = 175;

@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
-import { Search } from 'lucide-react';
+import { ScanBarcode, Search } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
 
 export interface SearchProductItem {
@@ -31,16 +31,19 @@ export function ProductSearchBox({
   locationId,
   disabled = false,
   placeholder,
+  showScanButton = true,
   onSelect,
 }: {
   locationId: number;
   disabled?: boolean;
   placeholder?: string;
+  showScanButton?: boolean;
   onSelect: (item: SearchProductItem) => void;
 }) {
   const { i18n } = useTranslation();
   const isBn = i18n.language === 'bn';
   const [q, setQ] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
 
   const resolvedPlaceholder =
     placeholder ??
@@ -59,17 +62,48 @@ export function ProductSearchBox({
 
   const items = data?.items ?? [];
 
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Enter') return;
+    const raw = q.trim().toLowerCase();
+    if (!raw || items.length === 0) return;
+    const exact = items.find(
+      (it) =>
+        (it.sub_sku ?? '').toLowerCase() === raw ||
+        (it.sku ?? '').toLowerCase() === raw
+    );
+    const pick = exact ?? (items.length === 1 ? items[0] : undefined);
+    if (pick) {
+      e.preventDefault();
+      onSelect(pick);
+      setQ('');
+    }
+  };
+
   return (
     <div className="relative">
       <Search className="w-4 h-4 opacity-45 absolute left-3.5 top-2.5 pointer-events-none" />
       <input
+        ref={inputRef}
         type="text"
         value={q}
         disabled={disabled}
         onChange={(e) => setQ(e.target.value)}
+        onKeyDown={handleKeyDown}
         placeholder={resolvedPlaceholder}
-        className="w-full pl-10 pr-3.5 py-2.5 text-xs sm:text-sm border border-slate-500/20 bg-slate-500/5 rounded-xl disabled:opacity-50 focus:bg-transparent focus:outline-none focus:ring-2 focus:ring-blue-500/35 transition-all"
+        className={`w-full pl-10 ${showScanButton ? 'pr-28' : 'pr-3.5'} py-2.5 text-xs sm:text-sm border border-slate-500/20 bg-slate-500/5 rounded-xl disabled:opacity-50 focus:bg-transparent focus:outline-none focus:ring-2 focus:ring-blue-500/35 transition-all`}
       />
+      {showScanButton && (
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => inputRef.current?.focus()}
+          title={isBn ? 'বারকোড স্ক্যান করতে ক্লিক করুন' : 'Focus to scan barcode'}
+          className="absolute right-1.5 top-1.5 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-500/10 hover:bg-slate-500/18 text-[11px] font-semibold text-slate-700 disabled:opacity-40 cursor-pointer transition-colors"
+        >
+          <ScanBarcode className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline">{isBn ? 'স্ক্যান' : 'Scan'}</span>
+        </button>
+      )}
       {q.trim().length > 0 && items.length > 0 && (
         <div
           style={{ backgroundColor: 'var(--ss-card-bg)' }}

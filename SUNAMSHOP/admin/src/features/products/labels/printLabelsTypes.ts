@@ -7,6 +7,7 @@ export interface LabelCandidate {
   sub_sku: string;
   default_sell_price: string;
   sell_price_inc_tax: string;
+  lot_numbers?: string;
   group_prices: Record<number, number>;
 }
 

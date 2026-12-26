@@ -18,6 +18,9 @@ interface AddPurchaseReturnItemsCardProps {
   lines: PurchaseReturnLine[];
   setLines: Dispatch<SetStateAction<PurchaseReturnLine[]>>;
   onAddItem: (item: SearchProductItem) => void;
+  taxRates?: { id: number; name: string; amount: string }[];
+  taxId?: string;
+  setTaxId?: (v: string) => void;
   taxAmount: string;
   setTaxAmount: (v: string) => void;
   total: number;
@@ -34,6 +37,9 @@ export function AddPurchaseReturnItemsCard({
   lines,
   setLines,
   onAddItem,
+  taxRates = [],
+  taxId = '',
+  setTaxId,
   taxAmount,
   setTaxAmount,
   total,
@@ -92,6 +98,7 @@ export function AddPurchaseReturnItemsCard({
               <th className="py-3 px-3.5 font-bold">{isBn ? 'পণ্য' : 'Product'}</th>
               <th className="py-3 px-3.5 font-bold w-28">{isBn ? 'পরিমাণ' : 'Quantity'}</th>
               <th className="py-3 px-3.5 font-bold w-32">{isBn ? 'একক মূল্য' : 'Unit Cost'}</th>
+              <th className="py-3 px-3.5 font-bold w-32">{isBn ? 'লট নং' : 'Lot Number'}</th>
               <th className="py-3 px-3.5 font-bold text-right">{isBn ? 'সাবটোটাল' : 'Subtotal'}</th>
               <th className="py-3 px-2.5 w-10"></th>
             </tr>
@@ -99,7 +106,7 @@ export function AddPurchaseReturnItemsCard({
           <tbody className="divide-y divide-slate-500/12">
             {lines.length === 0 ? (
               <tr>
-                <td colSpan={5} className="py-8 text-center opacity-50">
+                <td colSpan={6} className="py-8 text-center opacity-50">
                   {isBn ? 'উপরের সার্চ বক্স থেকে পণ্য নির্বাচন করুন' : 'Search and select products above'}
                 </td>
               </tr>
@@ -167,6 +174,23 @@ export function AddPurchaseReturnItemsCard({
                         className="w-28 px-2.5 py-1.5 border border-slate-500/20 bg-slate-500/5 rounded-lg ss-num"
                       />
                     </td>
+                    <td className="py-2.5 px-3.5">
+                      <input
+                        type="text"
+                        value={l.lot_number ?? ''}
+                        onChange={(e) =>
+                          setLines((p) =>
+                            p.map((x) =>
+                              x.variation_id === l.variation_id
+                                ? { ...x, lot_number: e.target.value }
+                                : x
+                            )
+                          )
+                        }
+                        placeholder={isBn ? 'ঐচ্ছিক' : 'Lot #'}
+                        className="w-28 px-2.5 py-1.5 border border-slate-500/20 bg-slate-500/5 rounded-lg ss-num"
+                      />
+                    </td>
                     <td className="py-2.5 px-3.5 text-right font-bold ss-num">
                       {formatBDT(l.quantity * l.unit_price)}
                     </td>
@@ -190,16 +214,30 @@ export function AddPurchaseReturnItemsCard({
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-slate-500/12">
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <label className="font-semibold opacity-75">
             {isBn ? 'ক্রয়ের ট্যাক্স:' : 'Purchase Tax:'}
           </label>
+          {setTaxId && (
+            <select
+              value={taxId}
+              onChange={(e) => setTaxId(e.target.value)}
+              className="px-2.5 py-1.5 border border-slate-500/20 bg-slate-500/5 rounded-xl text-xs font-semibold"
+            >
+              <option value="">{isBn ? 'কাস্টম / কোনোটি নয়' : 'Custom / None'}</option>
+              {taxRates.map((t) => (
+                <option key={t.id} value={String(t.id)}>
+                  {t.name} ({t.amount}%)
+                </option>
+              ))}
+            </select>
+          )}
           <input
             type="number"
             step="any"
             value={taxAmount}
             onChange={(e) => setTaxAmount(e.target.value)}
-            className="w-32 px-3 py-1.5 border border-slate-500/20 bg-slate-500/5 rounded-xl ss-num"
+            className="w-28 px-3 py-1.5 border border-slate-500/20 bg-slate-500/5 rounded-xl ss-num"
           />
         </div>
 

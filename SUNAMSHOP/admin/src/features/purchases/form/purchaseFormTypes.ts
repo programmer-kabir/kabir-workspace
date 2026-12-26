@@ -1,3 +1,5 @@
+export { PAYMENT_METHODS } from '../../../lib/sales-constants';
+
 export interface PurchaseLine {
   product_id: number;
   variation_id: number;
@@ -8,6 +10,7 @@ export interface PurchaseLine {
   purchase_price: number;
   discount_percent: number;
   sell_price: number;
+  lot_number?: string;
 }
 
 export interface PurchaseLocation {
@@ -18,8 +21,18 @@ export interface PurchaseLocation {
 
 export interface PurchaseSupplier {
   id: number;
+  contact_id?: string;
   name: string;
   supplier_business_name: string | null;
+  mobile?: string | null;
+  tax_number?: string | null;
+  address_line_1?: string | null;
+  address_line_2?: string | null;
+  city?: string | null;
+  state?: string | null;
+  country?: string | null;
+  zip_code?: string | null;
+  purchase_due?: string | number;
   advance_balance: string;
   return_credit?: string | number;
 }
@@ -42,18 +55,6 @@ export interface PurchaseCatalogCategory {
   name: string;
   parent_id: number;
 }
-
-export const PAYMENT_METHODS: [string, string][] = [
-  ['cash', 'নগদ (Cash)'],
-  ['advance', 'Advance'],
-  ['card', 'কার্ড (Card)'],
-  ['cheque', 'চেক (Cheque)'],
-  ['bank_transfer', 'ব্যাংক ট্রান্সফার'],
-  ['other', 'অন্যান্য'],
-  ['custom_pay_1', 'Custom Payment 1'],
-  ['custom_pay_2', 'Custom Payment 2'],
-  ['custom_pay_3', 'Custom Payment 3'],
-];
 
 export function filterBulkPurchaseLines(
   prods: PurchaseCatalogProduct[],

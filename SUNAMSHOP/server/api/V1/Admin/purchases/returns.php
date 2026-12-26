@@ -54,7 +54,7 @@ if ($method === 'DELETE') {
     PermissionMiddleware::requirePermission($authUser, 'purchase.delete');
     $id = (int) ($_GET['id'] ?? 0);
 
-    Database::transaction(function (PDO $db) use ($id, $businessId): void {
+    Database::transaction(function (PDO $db) use ($id, $businessId, $authUser): void {
         $stmt = $db->prepare('SELECT * FROM transactions WHERE id = :id AND business_id = :biz AND type = "purchase_return" LIMIT 1 FOR UPDATE');
         $stmt->execute([':id' => $id, ':biz' => $businessId]);
         $tx = $stmt->fetch();
@@ -62,9 +62,26 @@ if ($method === 'DELETE') {
             Response::error('Purchase return not found.', 404);
         }
 
+        BusinessRules::enforceLocationAccess($authUser, (int) $tx['location_id']);
+        BusinessRules::enforceTransactionEditDays($db, $businessId, (string) $tx['transaction_date']);
+
+        $payChk = $db->prepare('SELECT COUNT(*) FROM transaction_payments WHERE transaction_id = :tx');
+        $payChk->execute([':tx' => $id]);
+        if ((int) $payChk->fetchColumn() > 0) {
+            Response::error('Cannot delete a purchase return that has settled payments or credits.', 422);
+        }
+
         $lines = $db->prepare('SELECT product_id, variation_id, quantity FROM purchase_lines WHERE transaction_id = :tx');
         $lines->execute([':tx' => $id]);
         foreach ($lines->fetchAll() as $l) {
+            StockService::releaseFifoLines(
+                $db,
+                $businessId,
+                (int) $tx['location_id'],
+                (int) $l['variation_id'],
+                (float) $l['quantity'],
+                'quantity_returned'
+            );
             StockService::adjustLocationStock(
                 $db,
                 (int) $l['product_id'],
@@ -75,7 +92,7 @@ if ($method === 'DELETE') {
             );
         }
 
-        $db->prepare('DELETE FROM transactions WHERE id = :id')->execute([':id' => $id]);
+        $db->prepare('DELETE FROM transactions WHERE id = :id AND business_id = :biz')->execute([':id' => $id, ':biz' => $businessId]);
     });
 
     Response::json(['message' => 'Purchase return deleted.']);

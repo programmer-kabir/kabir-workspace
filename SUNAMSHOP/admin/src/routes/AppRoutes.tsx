@@ -13,6 +13,7 @@ const DownloadAppPage = lazyPage(() => import('../features/support/DownloadAppPa
 const UserGuidesPage = lazyPage(() => import('../features/support/UserGuidesPage'), 'UserGuidesPage');
 const InvestorsListPage = lazyPage(() => import('../features/investors/InvestorsListPage'), 'InvestorsListPage');
 const ProfitDistributionPage = lazyPage(() => import('../features/investors/ProfitDistributionPage'), 'ProfitDistributionPage');
+const CompanyAgreementPage = lazyPage(() => import('../features/investors/CompanyAgreementPage'), 'CompanyAgreementPage');
 
 export function AppRoutes() {
   return (
@@ -52,6 +53,14 @@ export function AppRoutes() {
             element={
               <RequirePermission permission="investor.view">
                 <ProfitDistributionPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="investors/agreement"
+            element={
+              <RequirePermission permission={['agreement.view', 'agreement.manage']}>
+                <CompanyAgreementPage />
               </RequirePermission>
             }
           />

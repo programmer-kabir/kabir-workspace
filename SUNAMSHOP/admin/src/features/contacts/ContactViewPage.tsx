@@ -10,6 +10,7 @@ import type { ContactRow } from './ContactsListPage';
 import { ContactLedgerTab } from './view/ContactLedgerTab';
 import { ContactPaymentsTab } from './view/ContactPaymentsTab';
 import { ContactTransactionsTab } from './view/ContactTransactionsTab';
+import { ContactDocumentsTab } from './view/ContactDocumentsTab';
 import { ContactViewHeaderAndKpis } from './view/ContactViewHeaderAndKpis';
 import {
   buildLedgerStatement,
@@ -27,7 +28,11 @@ export function ContactViewPage() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [tab, setTab] = useState<'ledger' | 'tx' | 'payments'>('ledger');
+  const initialTab = (() => {
+    const t = searchParams.get('tab');
+    return t === 'tx' || t === 'payments' || t === 'documents' ? t : 'ledger';
+  })();
+  const [tab, setTab] = useState<'ledger' | 'tx' | 'payments' | 'documents'>(initialTab);
   const [txStatusFilter, setTxStatusFilter] = useState<'all' | 'final' | 'draft' | 'quotation'>('all');
   const [txSearch, setTxSearch] = useState('');
   const [paySearch, setPaySearch] = useState('');
@@ -41,23 +46,42 @@ export function ContactViewPage() {
     queryFn: () =>
       apiRequest<{
         contact: ContactRow;
+        documents_count?: number;
+        ledger_truncated?: boolean;
         ledger: ContactLedgerSummary;
         transactions: ContactTxRow[];
         payments: ContactPayRow[];
       }>(`/contacts/show?id=${id}`),
+    enabled: Boolean(id),
   });
 
   const c = data?.contact;
   const isSupplier = c?.type === 'supplier';
 
+  const selectTab = (next: 'ledger' | 'tx' | 'payments' | 'documents') => {
+    setTab(next);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set('tab', next);
+    navigate(`${location.pathname}?${nextParams.toString()}`, { replace: true });
+  };
+
+  useEffect(() => {
+    const t = searchParams.get('tab');
+    if (t === 'ledger' || t === 'tx' || t === 'payments' || t === 'documents') {
+      setTab(t);
+    }
+  }, [searchParams]);
+
   useEffect(() => {
     if (!c) return;
     const expectedPath = `/contacts/${c.type === 'supplier' ? 'suppliers' : 'customers'}`;
-    const expectedSearch = `?details=${c.id}`;
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set('details', String(c.id));
+    const expectedSearch = `?${nextParams.toString()}`;
     if (location.pathname !== expectedPath || location.search !== expectedSearch) {
       navigate(`${expectedPath}${expectedSearch}`, { replace: true });
     }
-  }, [c, location.pathname, location.search, navigate]);
+  }, [c, location.pathname, location.search, navigate, searchParams]);
 
   const ledgerStatement = useMemo(() => {
     if (!data || !c) return [];
@@ -127,15 +151,23 @@ export function ContactViewPage() {
         contact={c}
         isSupplier={isSupplier}
         ledger={data.ledger}
-        onBack={() => navigate(isSupplier ? '/contacts?type=supplier' : '/contacts?type=customer')}
+        onBack={() => navigate(isSupplier ? '/contacts/suppliers' : '/contacts/customers')}
       />
+
+      {data.ledger_truncated && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-800">
+          {isBn
+            ? 'সতর্কতা: এই কন্টাক্টের ২০০টির বেশি লেনদেন বা পেমেন্ট রয়েছে। উপরের KPI কার্ডে সম্পূর্ণ হিসাব দেখানো হচ্ছে, তবে নিচের খতিয়ান/তালিকায় সর্বশেষ ২০০টি এন্ট্রি দেখানো হয়েছে।'
+            : 'Note: This contact has more than 200 transactions or payments. KPI totals reflect full history, while the ledger/tables below show the latest 200 entries.'}
+        </div>
+      )}
 
       <div className="bg-white rounded-2xl border border-slate-500/15 shadow-2xs p-5 space-y-4">
         <div className="no-print flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-500/12">
           <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-500/8 border border-slate-500/15 text-xs font-semibold">
             <button
               type="button"
-              onClick={() => setTab('ledger')}
+              onClick={() => selectTab('ledger')}
               style={tab === 'ledger' ? { backgroundColor: 'var(--ss-accent)', color: 'var(--ss-sidebar-active-text)' } : undefined}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg transition-all cursor-pointer ${
                 tab === 'ledger' ? 'shadow-2xs' : 'opacity-75 hover:opacity-100'
@@ -147,7 +179,7 @@ export function ContactViewPage() {
 
             <button
               type="button"
-              onClick={() => setTab('tx')}
+              onClick={() => selectTab('tx')}
               style={tab === 'tx' ? { backgroundColor: 'var(--ss-accent)', color: 'var(--ss-sidebar-active-text)' } : undefined}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg transition-all cursor-pointer ${
                 tab === 'tx' ? 'shadow-2xs' : 'opacity-75 hover:opacity-100'
@@ -162,7 +194,7 @@ export function ContactViewPage() {
 
             <button
               type="button"
-              onClick={() => setTab('payments')}
+              onClick={() => selectTab('payments')}
               style={tab === 'payments' ? { backgroundColor: 'var(--ss-accent)', color: 'var(--ss-sidebar-active-text)' } : undefined}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg transition-all cursor-pointer ${
                 tab === 'payments' ? 'shadow-2xs' : 'opacity-75 hover:opacity-100'
@@ -172,6 +204,21 @@ export function ContactViewPage() {
               <span>{isBn ? 'পেমেন্ট (Payments)' : 'Payments'}</span>
               <span className={`px-1.5 py-0.2 rounded-full text-[10px] ss-num ${tab === 'payments' ? 'bg-black/15' : 'bg-slate-500/15'}`}>
                 {data.payments.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => selectTab('documents')}
+              style={tab === 'documents' ? { backgroundColor: 'var(--ss-accent)', color: 'var(--ss-sidebar-active-text)' } : undefined}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg transition-all cursor-pointer ${
+                tab === 'documents' ? 'shadow-2xs' : 'opacity-75 hover:opacity-100'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>{isBn ? 'ডকুমেন্ট ও নোট' : 'Documents & Note'}</span>
+              <span className={`px-1.5 py-0.2 rounded-full text-[10px] ss-num ${tab === 'documents' ? 'bg-black/15' : 'bg-slate-500/15'}`}>
+                {data.documents_count ?? 0}
               </span>
             </button>
           </div>
@@ -235,6 +282,8 @@ export function ContactViewPage() {
             onPageSizeChange={payTable.setPageSize}
           />
         )}
+
+        {tab === 'documents' && <ContactDocumentsTab isBn={isBn} contactId={c.id} />}
       </div>
 
       <ReceiptPrintModal

@@ -16,3 +16,23 @@ export interface VariationRow {
   default_sell_price: string;
   opening_stock: string;
 }
+
+export interface ComboItemRow {
+  component_product_id: number;
+  component_variation_id: number;
+  product_name: string;
+  variation_name?: string;
+  sku: string;
+  quantity: string;
+  unit_purchase_price: number;
+  unit_sell_price: number;
+}
+
+export const BARCODE_TYPES = [
+  ['C128', 'Code 128 (C128)'],
+  ['C39', 'Code 39 (C39)'],
+  ['EAN-13', 'EAN-13'],
+  ['EAN-8', 'EAN-8'],
+  ['UPC-A', 'UPC-A'],
+  ['UPC-E', 'UPC-E'],
+] as const;

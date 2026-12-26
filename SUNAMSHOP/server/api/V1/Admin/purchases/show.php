@@ -31,7 +31,7 @@ if (!$purchase) {
 }
 
 $linesStmt = $pdo->prepare(
-    'SELECT pl.*, p.name AS product_name, p.sku, v.sub_sku, u.short_name AS unit_short_name
+    'SELECT pl.*, p.name AS product_name, p.sku, v.sub_sku, v.default_sell_price, v.sell_price_inc_tax, u.short_name AS unit_short_name
      FROM purchase_lines pl
      INNER JOIN products p ON p.id = pl.product_id
      INNER JOIN variations v ON v.id = pl.variation_id

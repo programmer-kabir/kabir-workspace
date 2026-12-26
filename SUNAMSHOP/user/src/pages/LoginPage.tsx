@@ -170,10 +170,10 @@ export function LoginPage() {
               </div>
               <div>
                 <div className="text-xs font-bold text-slate-900">
-                  {bn ? 'ইনভেস্টর স্লট ও ২% অটো ছাড়' : 'Investor Slot & Auto 2% Off'}
+                  {bn ? 'ইনভেস্টর স্লট ও লভ্যাংশ ট্র্যাকিং' : 'Investor Slot & Dividend Tracking'}
                 </div>
                 <div className="text-[11px] text-slate-500">
-                  {bn ? 'অনুমোদিত ইনভেস্টরে প্রতিটি বিলে অতিরিক্ত ২% ছাড়' : 'Extra 2% off every purchase automatically'}
+                  {bn ? 'আপনার শেয়ার, লভ্যাংশ ও শপার বোনাস লাইভ দেখুন' : 'Track your slot, dividends & shopper bonus live'}
                 </div>
               </div>
             </div>
@@ -296,7 +296,7 @@ export function LoginPage() {
             <div className="rounded-2xl border border-emerald-100/80 bg-emerald-50/50 p-2.5 text-center">
               <Landmark className="mx-auto h-4 w-4 text-emerald-600" />
               <div className="mt-1 text-[10px] font-bold leading-tight text-slate-800">
-                {bn ? 'শেয়ার ২% ছাড়' : '2% Share Off'}
+                {bn ? 'শেয়ার মুনাফা' : 'Profit Share'}
               </div>
             </div>
           </div>

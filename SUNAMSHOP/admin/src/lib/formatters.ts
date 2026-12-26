@@ -62,6 +62,40 @@ function parseSqlDate(value: string | Date | null | undefined): Date | null {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
+export function toLocalDateInput(value?: string | Date | null): string {
+  const d = value ? parseSqlDate(value) ?? new Date() : new Date();
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    timeZone: 'Asia/Dhaka',
+  }).formatToParts(d);
+  const y = parts.find((p) => p.type === 'year')?.value ?? '1970';
+  const m = parts.find((p) => p.type === 'month')?.value ?? '01';
+  const day = parts.find((p) => p.type === 'day')?.value ?? '01';
+  return `${y}-${m}-${day}`;
+}
+
+export function toLocalDateTimeInput(value?: string | Date | null): string {
+  const d = value ? parseSqlDate(value) ?? new Date() : new Date();
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    timeZone: 'Asia/Dhaka',
+  }).formatToParts(d);
+  const y = parts.find((p) => p.type === 'year')?.value ?? '1970';
+  const m = parts.find((p) => p.type === 'month')?.value ?? '01';
+  const day = parts.find((p) => p.type === 'day')?.value ?? '01';
+  const rawH = parts.find((p) => p.type === 'hour')?.value ?? '00';
+  const h = rawH === '24' ? '00' : rawH;
+  const min = parts.find((p) => p.type === 'minute')?.value ?? '00';
+  return `${y}-${m}-${day}T${h}:${min}`;
+}
+
 export function formatBDDate(value: string | Date | null | undefined): string {
   const d = parseSqlDate(value);
   if (!d) return value ? String(value) : '-';

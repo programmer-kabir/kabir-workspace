@@ -17,6 +17,10 @@ interface UsePosActionsParams {
   discValue: string;
   taxId: string;
   shippingCharges: string;
+  shippingStatus: string;
+  setShippingStatus: (v: string) => void;
+  suspendedId: number | null;
+  setSuspendedId: (id: number | null) => void;
   saleNote: string;
   payments: PaymentLineDraft[];
   setPayments: React.Dispatch<React.SetStateAction<PaymentLineDraft[]>>;
@@ -51,6 +55,10 @@ export function usePosActions(params: UsePosActionsParams) {
     discValue,
     taxId,
     shippingCharges,
+    shippingStatus,
+    setShippingStatus,
+    suspendedId,
+    setSuspendedId,
     saleNote,
     payments,
     setPayments,
@@ -183,6 +191,7 @@ export function usePosActions(params: UsePosActionsParams) {
       const res = await apiRequest<{ id: number; invoice_no: string }>('/pos/create', {
         method: 'POST',
         body: JSON.stringify({
+          ...(suspendedId ? { id: suspendedId } : {}),
           location_id: locationId,
           contact_id: contactId,
           selling_price_group_id: priceGroupId || null,
@@ -192,6 +201,7 @@ export function usePosActions(params: UsePosActionsParams) {
           discount_amount: Math.max(0, Number(discValue || 0)),
           tax_id: taxId ? Number(taxId) : null,
           shipping_charges: Math.max(0, Number(shippingCharges || 0)),
+          shipping_status: shippingStatus || null,
           additional_notes: saleNote,
           save_mode: opts.saveMode ?? 'paid',
           items: cart.map((l) => ({
@@ -214,6 +224,8 @@ export function usePosActions(params: UsePosActionsParams) {
       setDiscValue('0');
       setTaxId('');
       setShippingCharges('0');
+      setShippingStatus('');
+      setSuspendedId(null);
       setSaleNote('');
       setPayments([{ amount: '0', method: 'cash', note: '' }]);
       await qc.invalidateQueries({ queryKey: ['admin-register-status'] });

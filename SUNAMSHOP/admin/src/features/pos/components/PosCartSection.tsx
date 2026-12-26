@@ -43,7 +43,7 @@ export function PosCartSection({
               searchable={true}
               options={customers.map((c) => ({
                 value: String(c.id),
-                label: c.is_approved_investor ? `${c.name} ★ (Investor 2%)` : c.name,
+                label: c.is_approved_investor ? `${c.name} ★ (Investor)` : c.name,
                 hint: c.mobile ?? undefined,
               }))}
             />

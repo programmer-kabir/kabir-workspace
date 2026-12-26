@@ -7,7 +7,8 @@ declare(strict_types=1);
  */
 final class SalesService
 {
-    public const INVESTOR_DISCOUNT_PERCENT = 2.0;
+    // Turned off per official agreement Clause 9 (profit sharing + shopper bonus replace flat 2% discount)
+    public const INVESTOR_DISCOUNT_PERCENT = 0.0;
 
     public const DELIVERY_STATUSES = [
         'ordered',
@@ -191,7 +192,7 @@ final class SalesService
         PDO $db,
         int $businessId,
         int $userId,
-        int $transactionId,
+        ?int $transactionId,
         float $amount,
         string $payMethod,
         string $txType
@@ -218,7 +219,7 @@ final class SalesService
             ':method' => $payMethod !== '' ? $payMethod : 'cash',
             ':dir'    => $dir,
             ':ttype'  => $txType,
-            ':txid'   => $transactionId,
+            ':txid'   => ($transactionId !== null && $transactionId > 0) ? $transactionId : null,
         ]);
     }
 
@@ -246,10 +247,14 @@ final class SalesService
         }
         BusinessRules::enforceLocationAccess($authUser, $locationId);
 
-        $conChk = $db->prepare('SELECT id FROM contacts WHERE id = :id AND business_id = :biz LIMIT 1');
+        $conChk = $db->prepare('SELECT id, is_active FROM contacts WHERE id = :id AND business_id = :biz LIMIT 1');
         $conChk->execute([':id' => $contactId, ':biz' => $businessId]);
-        if (!$conChk->fetch()) {
+        $conRow = $conChk->fetch(PDO::FETCH_ASSOC);
+        if (!$conRow) {
             Response::error('Invalid customer.', 422);
+        }
+        if ($existingId === null && isset($conRow['is_active']) && (int) $conRow['is_active'] === 0) {
+            Response::error('Selected customer is inactive. Activate the customer before creating a new sale.', 422);
         }
 
         $rules = BusinessRules::loadRules($db, $businessId);
@@ -258,10 +263,7 @@ final class SalesService
         $status    = in_array($rawStatus, ['final', 'draft', 'quotation', 'proforma'], true) ? $rawStatus : 'final';
         $subType   = trim((string) ($input['sub_type'] ?? ($status === 'proforma' ? 'proforma' : '')));
 
-        $txDate = trim((string) ($input['transaction_date'] ?? date('Y-m-d H:i:s')));
-        if (strlen($txDate) === 10) {
-            $txDate .= ' ' . date('H:i:s');
-        }
+        $txDate = BusinessRules::normalizeDateTime((string) ($input['transaction_date'] ?? ''));
 
         $existingTx = null;
         if ($existingId !== null && $existingId > 0) {
@@ -601,8 +603,36 @@ final class SalesService
             ]);
 
             if ($status === 'final' && $l['enable_stock'] === 1) {
-                StockService::consumeFifoLines($db, $businessId, $locationId, $l['variation_id'], $l['quantity'], 'quantity_sold');
-                StockService::adjustLocationStock($db, $l['product_id'], $l['variation_id'], $locationId, -$l['quantity'], !$rules['allow_overselling']);
+                $ptStmt = $db->prepare('SELECT type FROM products WHERE id = :pid AND business_id = :biz LIMIT 1');
+                $ptStmt->execute([':pid' => $l['product_id'], ':biz' => $businessId]);
+                $pType = (string) ($ptStmt->fetchColumn() ?: 'single');
+
+                if ($pType === 'combo') {
+                    $cStmt = $db->prepare(
+                        'SELECT ci.component_product_id, ci.component_variation_id, ci.quantity AS combo_qty, p.enable_stock
+                         FROM combo_product_items ci
+                         INNER JOIN products p ON p.id = ci.component_product_id AND p.business_id = :biz
+                         WHERE ci.business_id = :biz2 AND ci.product_id = :pid'
+                    );
+                    $cStmt->execute([':biz' => $businessId, ':biz2' => $businessId, ':pid' => $l['product_id']]);
+                    $comps = $cStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+                    if (!empty($comps)) {
+                        foreach ($comps as $comp) {
+                            if ((int) ($comp['enable_stock'] ?? 1) !== 1) {
+                                continue;
+                            }
+                            $deductQty = (float) $l['quantity'] * max(0.0001, (float) ($comp['combo_qty'] ?? 1));
+                            StockService::consumeFifoLines($db, $businessId, $locationId, (int) $comp['component_variation_id'], $deductQty, 'quantity_sold');
+                            StockService::adjustLocationStock($db, (int) $comp['component_product_id'], (int) $comp['component_variation_id'], $locationId, -$deductQty, !$rules['allow_overselling']);
+                        }
+                    } else {
+                        StockService::consumeFifoLines($db, $businessId, $locationId, $l['variation_id'], $l['quantity'], 'quantity_sold');
+                        StockService::adjustLocationStock($db, $l['product_id'], $l['variation_id'], $locationId, -$l['quantity'], !$rules['allow_overselling']);
+                    }
+                } else {
+                    StockService::consumeFifoLines($db, $businessId, $locationId, $l['variation_id'], $l['quantity'], 'quantity_sold');
+                    StockService::adjustLocationStock($db, $l['product_id'], $l['variation_id'], $locationId, -$l['quantity'], !$rules['allow_overselling']);
+                }
             }
         }
 
@@ -615,7 +645,7 @@ final class SalesService
                 if (strtolower((string) $rp['method']) === 'advance') {
                     BusinessRules::consumeContactAdvance($db, $businessId, $contactId, (float) $rp['applied_amount']);
                 }
-                $paidOn = strlen($rp['paid_on']) === 10 ? ($rp['paid_on'] . ' ' . date('H:i:s')) : $rp['paid_on'];
+                $paidOn = BusinessRules::normalizeDateTime((string) $rp['paid_on']);
                 $payRef = $rp['payment_ref_no'] !== '' ? $rp['payment_ref_no'] : StockService::nextReference($db, $businessId, 'sell_payment', 'SP');
                 $payStmt->execute([
                     ':biz'     => $businessId,

@@ -63,7 +63,7 @@ export function OnlineOrderCard({
             )}
             {order.is_approved_investor && (
               <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 border border-emerald-200">
-                ★ Investor (2%)
+                ★ Investor
               </span>
             )}
           </div>
@@ -103,7 +103,7 @@ export function OnlineOrderCard({
             )}
             {(order.investor_discount_amount ?? 0) > 0 && (
               <div className="text-[10px] font-semibold text-emerald-700">
-                Investor {order.investor_discount_percent ?? 2}% off (-{fmtBDT2(order.investor_discount_amount)})
+                Investor {order.investor_discount_percent ?? 0}% off (-{fmtBDT2(order.investor_discount_amount)})
               </div>
             )}
             {order.status === 'final' && order.due_amount > 0 && (

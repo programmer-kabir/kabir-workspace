@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, CheckCircle2, Loader2, Truck } from 'lucide-react';
 import { apiRequest } from '../../../lib/api';
+import { toLocalDateTimeInput } from '../../../lib/formatters';
 import type { SearchProductItem } from '../../../components/ui/ProductSearchBox';
 import { SelectField } from '../../../components/ui/SelectField';
 import type { StockLocationOption, StockTransferLine } from './stockTransfersTypes';
@@ -21,7 +22,7 @@ export function AddStockTransferPage() {
       apiRequest<{ locations: StockLocationOption[] }>('/stock/transfers'),
   });
 
-  const [txDate, setTxDate] = useState(new Date().toISOString().slice(0, 10));
+  const [txDate, setTxDate] = useState(() => toLocalDateTimeInput());
   const [refNo, setRefNo] = useState('');
   const [status, setStatus] = useState('completed');
   const [fromLoc, setFromLoc] = useState('');
@@ -131,10 +132,10 @@ export function AddStockTransferPage() {
         <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-4">
           <div>
             <label className="block font-semibold opacity-75 mb-1.5">
-              {isBn ? 'তারিখ *' : 'Transfer Date *'}
+              {isBn ? 'তারিখ ও সময় *' : 'Transfer Date & Time *'}
             </label>
             <input
-              type="date"
+              type="datetime-local"
               value={txDate}
               onChange={(e) => setTxDate(e.target.value)}
               required

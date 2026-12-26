@@ -91,6 +91,9 @@ export function SaleFormPage() {
           orderTaxAmt={f.orderTaxAmt}
           shippingCharges={f.shippingCharges}
           investorDiscountAmt={f.investorDiscountAmt}
+          advanceBalance={Number(
+            (f.custRes?.contacts ?? []).find((c) => Number(c.id) === Number(f.contactId))?.advance_balance ?? 0
+          )}
           grandTotal={f.grandTotal}
           paidAmount={f.paidAmount}
           setPaidAmount={f.setPaidAmount}
@@ -114,6 +117,10 @@ export function SaleFormPage() {
         setNewCustMobile={f.setNewCustMobile}
         newCustEmail={f.newCustEmail}
         setNewCustEmail={f.setNewCustEmail}
+        newCustAddress={f.newCustAddress}
+        setNewCustAddress={f.setNewCustAddress}
+        newCustMore={f.newCustMore}
+        setNewCustMore={f.setNewCustMore}
         onSubmit={f.handleQuickCustomer}
       />
 

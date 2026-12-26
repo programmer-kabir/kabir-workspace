@@ -40,8 +40,17 @@ export function RolesListPage() {
 
   const { data, isLoading } = useQuery({
     queryKey: ['admin-roles'],
-    queryFn: () => apiRequest<{ roles: RoleRow[] }>('/settings/roles'),
+    queryFn: () =>
+      apiRequest<{
+        roles: RoleRow[];
+        permissions?: Array<{ id: number; name: string; group_name: string; label: string }>;
+      }>('/settings/roles'),
   });
+
+  const groupCount = useMemo(() => {
+    const perms = data?.permissions ?? [];
+    return new Set(perms.map((p) => p.group_name)).size;
+  }, [data?.permissions]);
 
   const deleteMutation = useMutation({
     mutationFn: (id: number) =>
@@ -92,8 +101,8 @@ export function RolesListPage() {
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
               {isBn
-                ? '২৯টি permission group দিয়ে নতুন role (যেমন: Cashier, Manager) তৈরি ও নিয়ন্ত্রণ করুন'
-                : 'Create and control staff roles with 29 granular permission groups'}
+                ? `${groupCount > 0 ? `${groupCount}টি` : 'সব'} permission group দিয়ে নতুন role (যেমন: Cashier, Manager) তৈরি ও নিয়ন্ত্রণ করুন`
+                : `Create and control staff roles with ${groupCount > 0 ? groupCount : 'all'} granular permission groups`}
             </p>
           </div>
         </div>

@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Eye, Pencil, Trash2 } from 'lucide-react';
+import { Banknote, Eye, FileText, Pencil, Power, Receipt, Trash2 } from 'lucide-react';
 import { API_ORIGIN } from '../../../lib/api';
 import { formatBDT } from '../../../lib/formatters';
 import { Can } from '../../../lib/permissions';
@@ -13,6 +13,8 @@ interface ContactTableRowProps {
   selected: boolean;
   onToggleSelect: (id: number) => void;
   isColVisible: (key: string) => boolean;
+  onPay: (c: ContactRow) => void;
+  onToggleActive: (c: ContactRow) => void;
   onEdit: (c: ContactRow) => void;
   onDelete: (id: number) => void;
 }
@@ -42,20 +44,26 @@ export function ContactTableRow({
   selected,
   onToggleSelect,
   isColVisible,
+  onPay,
+  onToggleActive,
   onEdit,
   onDelete,
 }: ContactTableRowProps) {
   const due = isSupplier ? Number(c.purchase_due || 0) : Number(c.sell_due || 0);
+  const returnDue = isSupplier ? Number(c.purchase_return_due || 0) : Number(c.sell_return_due || 0);
   const hasDue = due > 0.009;
   const adv = Number(c.advance_balance || 0);
+  const isActive = Number(c.is_active ?? c.contact_is_active ?? 1) === 1;
   const creditLim = c.credit_limit ? Number(c.credit_limit) : 0;
   const creditPct = creditLim > 0 ? Math.min(100, Math.round((due / creditLim) * 100)) : 0;
   const overLimit = creditLim > 0 && due > creditLim;
   const initial = (c.name || c.first_name || '?').trim().charAt(0).toUpperCase();
   const imgPath = getContactAvatarPath(c);
+  const baseViewUrl = `/contacts/${isSupplier ? 'suppliers' : 'customers'}?details=${c.id}`;
+  const cfObj = (c.custom_fields_json && typeof c.custom_fields_json === 'object' ? c.custom_fields_json : {}) as Record<string, string>;
 
   return (
-    <tr className="even:bg-slate-500/[0.025] hover:bg-slate-500/6 transition-colors">
+    <tr className={`even:bg-slate-500/[0.025] hover:bg-slate-500/6 transition-colors ${!isActive ? 'opacity-60' : ''}`}>
       <td className="py-3 px-3 no-print">
         <input type="checkbox" checked={selected} onChange={() => onToggleSelect(c.id)} />
       </td>
@@ -83,7 +91,7 @@ export function ContactTableRow({
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <Link
-                  to={`/contacts/${isSupplier ? 'suppliers' : 'customers'}?details=${c.id}`}
+                  to={baseViewUrl}
                   style={{ color: 'var(--ss-accent)' }}
                   className="font-bold hover:underline truncate max-w-[200px]"
                 >
@@ -92,6 +100,11 @@ export function ContactTableRow({
                 <code className="px-1.5 py-0.2 rounded bg-slate-500/10 font-mono text-[10px] font-semibold opacity-75">
                   {c.contact_id}
                 </code>
+                {!isActive && (
+                  <span className="px-1.5 py-0.2 rounded bg-slate-200 text-slate-600 text-[9px] font-bold uppercase">
+                    {isBn ? 'নিষ্ক্রিয়' : 'Inactive'}
+                  </span>
+                )}
               </div>
               <div className="text-[11px] opacity-55 truncate max-w-[240px]">
                 {c.supplier_business_name ||
@@ -114,6 +127,9 @@ export function ContactTableRow({
           <div className="font-semibold ss-num">
             {c.mobile || <span className="opacity-40 font-normal">{isBn ? 'নম্বর নেই' : 'No mobile'}</span>}
           </div>
+          {c.alternate_number && (
+            <div className="text-[10.5px] opacity-55 ss-num">{c.alternate_number}</div>
+          )}
           {c.email && <div className="text-[11px] opacity-55 truncate max-w-[160px]">{c.email}</div>}
         </td>
       )}
@@ -191,16 +207,61 @@ export function ContactTableRow({
         </td>
       )}
 
+      {isColVisible('tax_number') && (
+        <td className="py-3 px-3.5 whitespace-nowrap ss-num">{c.tax_number || '—'}</td>
+      )}
+      {isColVisible('pay_term') && (
+        <td className="py-3 px-3.5 whitespace-nowrap ss-num">
+          {c.pay_term_number ? `${c.pay_term_number} ${c.pay_term_type ?? 'days'}` : '—'}
+        </td>
+      )}
+      {isColVisible('added_on') && (
+        <td className="py-3 px-3.5 whitespace-nowrap ss-num">{c.created_at ? c.created_at.slice(0, 10) : '—'}</td>
+      )}
+      {isColVisible('return_due') && (
+        <td className="py-3 px-3.5 text-right whitespace-nowrap ss-num">{formatBDT(returnDue)}</td>
+      )}
+      {Array.from({ length: 10 }, (_, i) => i + 1).map((num) =>
+        isColVisible(`cf_${num}`) ? (
+          <td key={num} className="py-3 px-3.5 whitespace-nowrap">
+            {cfObj[`custom_field_${num}`] || '—'}
+          </td>
+        ) : null
+      )}
+
       {isColVisible('actions') && (
         <td className="py-3 px-4 text-right no-print whitespace-nowrap">
           <div className="inline-flex items-center gap-1">
+            <Can permission={`${permPrefix}.update`}>
+              <button
+                type="button"
+                onClick={() => onPay(c)}
+                className="p-1.5 rounded-lg bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/20 transition-colors cursor-pointer"
+                title={isBn ? 'দ্রুত পেমেন্ট (Pay)' : 'Pay'}
+              >
+                <Banknote className="w-3.5 h-3.5" />
+              </button>
+            </Can>
             <Link
-              to={`/contacts/${isSupplier ? 'suppliers' : 'customers'}?details=${c.id}`}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-500/10 text-sky-600 hover:bg-sky-500/20 font-semibold transition-colors"
-              title={isBn ? 'খতিয়ান দেখুন' : 'View Ledger'}
+              to={baseViewUrl}
+              className="p-1.5 rounded-lg bg-sky-500/10 text-sky-600 hover:bg-sky-500/20 transition-colors"
+              title={isBn ? 'খতিয়ান দেখুন (Ledger)' : 'View / Ledger'}
             >
               <Eye className="w-3.5 h-3.5" />
-              <span className="hidden xl:inline">{isBn ? 'খতিয়ান' : 'Ledger'}</span>
+            </Link>
+            <Link
+              to={`${baseViewUrl}&tab=tx`}
+              className="p-1.5 rounded-lg bg-indigo-500/10 text-indigo-600 hover:bg-indigo-500/20 transition-colors"
+              title={isSupplier ? (isBn ? 'ক্রয়সমূহ' : 'Purchases') : isBn ? 'বিক্রয়সমূহ' : 'Sales'}
+            >
+              <Receipt className="w-3.5 h-3.5" />
+            </Link>
+            <Link
+              to={`${baseViewUrl}&tab=documents`}
+              className="p-1.5 rounded-lg bg-violet-500/10 text-violet-600 hover:bg-violet-500/20 transition-colors"
+              title={isBn ? 'ডকুমেন্ট ও নোট' : 'Documents & Note'}
+            >
+              <FileText className="w-3.5 h-3.5" />
             </Link>
             <Can permission={`${permPrefix}.update`}>
               <button
@@ -211,6 +272,20 @@ export function ContactTableRow({
               >
                 <Pencil className="w-3.5 h-3.5" />
               </button>
+              {!c.is_default && (
+                <button
+                  type="button"
+                  onClick={() => onToggleActive(c)}
+                  className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                    isActive
+                      ? 'bg-amber-500/12 text-amber-700 hover:bg-amber-500/20'
+                      : 'bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/20'
+                  }`}
+                  title={isActive ? (isBn ? 'নিষ্ক্রিয় করুন (Deactivate)' : 'Deactivate') : isBn ? 'সক্রিয় করুন (Activate)' : 'Activate'}
+                >
+                  <Power className="w-3.5 h-3.5" />
+                </button>
+              )}
             </Can>
             <Can permission={`${permPrefix}.delete`}>
               {!c.is_default && (

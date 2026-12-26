@@ -61,10 +61,7 @@ if ($taxId) {
 $taxAmount  = $linesTotal * ($taxRate / 100);
 $finalTotal = $linesTotal + $taxAmount;
 
-$txDate = trim((string) ($input['transaction_date'] ?? date('Y-m-d H:i:s')));
-if (strlen($txDate) === 10) {
-    $txDate .= ' ' . date('H:i:s');
-}
+$txDate = BusinessRules::normalizeDateTime((string) ($input['transaction_date'] ?? ''));
 
 $res = Database::transaction(function (PDO $db) use ($businessId, $authUser, $locationId, $parsedLines, $linesTotal, $taxId, $taxAmount, $finalTotal, $txDate, $input): array {
     $refNo = trim((string) ($input['ref_no'] ?? ''));
@@ -135,10 +132,7 @@ $res = Database::transaction(function (PDO $db) use ($businessId, $authUser, $lo
 
     if ($appliedPay > 0) {
         $payMethod = trim((string) ($input['payment_method'] ?? 'cash'));
-        $paidOn    = trim((string) ($input['paid_on'] ?? $txDate));
-        if (strlen($paidOn) === 10) {
-            $paidOn .= ' ' . date('H:i:s');
-        }
+        $paidOn    = BusinessRules::normalizeDateTime((string) ($input['paid_on'] ?? ''), $txDate);
         $db->prepare(
             'INSERT INTO transaction_payments (business_id, transaction_id, contact_id, amount, method, payment_ref_no, paid_on, note, created_by)
              VALUES (:biz, :tx, :cid, :amt, :method, :ref, :paid_on, :note, :uid)'

@@ -15,6 +15,7 @@ interface SalePaymentSummaryCardProps {
   orderTaxAmt: number;
   shippingCharges: string;
   investorDiscountAmt: number;
+  advanceBalance?: number;
   grandTotal: number;
   paidAmount: string;
   setPaidAmount: (v: string) => void;
@@ -39,6 +40,7 @@ export function SalePaymentSummaryCard({
   orderTaxAmt,
   shippingCharges,
   investorDiscountAmt,
+  advanceBalance = 0,
   grandTotal,
   paidAmount,
   setPaidAmount,
@@ -84,7 +86,7 @@ export function SalePaymentSummaryCard({
         </div>
         {investorDiscountAmt > 0 && (
           <div className="flex justify-between text-emerald-700 font-semibold">
-            <span>{isBn ? 'ইনভেস্টর এক্সট্রা ডিসকাউন্ট (২%)' : 'Investor Extra Discount (2%)'}</span>
+            <span>{isBn ? 'ইনভেস্টর এক্সট্রা ডিসকাউন্ট' : 'Investor Extra Discount'}</span>
             <span className="ss-num">-{formatBDT(investorDiscountAmt)}</span>
           </div>
         )}
@@ -113,10 +115,10 @@ export function SalePaymentSummaryCard({
           </div>
           <div>
             <label className="block font-semibold opacity-75 mb-1">
-              {isBn ? 'পেমেন্টের তারিখ *' : 'Paid On *'}
+              {isBn ? 'পেমেন্টের তারিখ ও সময় *' : 'Paid On *'}
             </label>
             <input
-              type="date"
+              type="datetime-local"
               value={paidOn}
               onChange={(e) => setPaidOn(e.target.value)}
               className="w-full px-3 py-2 border border-slate-500/20 bg-slate-500/5 rounded-xl ss-num"
@@ -143,12 +145,27 @@ export function SalePaymentSummaryCard({
               className="w-full px-3 py-2 border border-slate-500/20 bg-slate-500/5 rounded-xl"
             />
           </div>
-          <div className="sm:col-span-2 flex items-center justify-between px-3 py-2 rounded-xl bg-rose-500/8 border border-rose-500/15">
-            <span className="font-medium text-rose-600">{isBn ? 'বকেয়া (Due):' : 'Balance Due:'}</span>
-            <strong className="text-rose-600 ss-num">
-              {formatBDT(Math.max(0, grandTotal - Number(paidAmount || 0)))}
-            </strong>
-          </div>
+          {advanceBalance > 0 && (
+            <div className="sm:col-span-2 flex items-center justify-between px-3 py-1.5 rounded-xl bg-emerald-500/8 border border-emerald-500/20 text-emerald-700">
+              <span className="font-semibold">{isBn ? 'কাস্টমার অ্যাডভান্স ব্যালেন্স:' : 'Customer Advance Balance:'}</span>
+              <strong className="ss-num">{formatBDT(advanceBalance)}</strong>
+            </div>
+          )}
+          {Number(paidAmount || 0) > grandTotal + 0.009 ? (
+            <div className="sm:col-span-2 flex items-center justify-between px-3 py-2 rounded-xl bg-sky-500/10 border border-sky-500/25">
+              <span className="font-semibold text-sky-700">{isBn ? 'ফেরত টাকা (Change Return):' : 'Change Return:'}</span>
+              <strong className="text-sky-700 ss-num">
+                {formatBDT(Number(paidAmount || 0) - grandTotal)}
+              </strong>
+            </div>
+          ) : (
+            <div className="sm:col-span-2 flex items-center justify-between px-3 py-2 rounded-xl bg-rose-500/8 border border-rose-500/15">
+              <span className="font-medium text-rose-600">{isBn ? 'বকেয়া (Due):' : 'Balance Due:'}</span>
+              <strong className="text-rose-600 ss-num">
+                {formatBDT(Math.max(0, grandTotal - Number(paidAmount || 0)))}
+              </strong>
+            </div>
+          )}
         </div>
       )}
 

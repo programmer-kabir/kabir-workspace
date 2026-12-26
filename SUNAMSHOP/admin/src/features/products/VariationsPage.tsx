@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Sliders } from 'lucide-react';
+import { Plus, Sliders, Trash2 } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
 import { useDataTableState } from '../../components/ui/DataTableToolbar';
 import { Modal } from '../../components/ui/Modal';
@@ -16,7 +16,7 @@ export function VariationsPage() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<{ id: number; name: string; values: { name: string }[] } | null>(null);
   const [name, setName] = useState('');
-  const [valuesText, setValuesText] = useState('');
+  const [valueRows, setValueRows] = useState<string[]>(['']);
 
   const { pageSize, setPageSize, page, setPage, paginateRows } = useDataTableState(25);
 
@@ -36,16 +36,14 @@ export function VariationsPage() {
   const openModal = (row?: { id: number; name: string; values: { name: string }[] }) => {
     setEditing(row ?? null);
     setName(row?.name ?? '');
-    setValuesText((row?.values ?? []).map((v) => v.name).join(', '));
+    const vals = (row?.values ?? []).map((v) => v.name);
+    setValueRows(vals.length > 0 ? vals : ['']);
     setOpen(true);
   };
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    const values = valuesText
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
+    const values = valueRows.map((s) => s.trim()).filter(Boolean);
     await apiRequest(editing ? `/products/variations?id=${editing.id}` : '/products/variations', {
       method: editing ? 'PUT' : 'POST',
       body: JSON.stringify({ name, values }),
@@ -156,11 +154,45 @@ export function VariationsPage() {
       >
         <form onSubmit={(e) => void save(e)} className="space-y-3.5 text-xs">
           <ModalInput label={isBn ? 'ভ্যারিয়েশন নাম *' : 'Variation Name *'} value={name} onChange={setName} required />
-          <ModalInput
-            label={isBn ? 'ভ্যারিয়েশন মান (কমা দিয়ে, যেমন: S, M, L)' : 'Values (comma separated, e.g. S, M, L)'}
-            value={valuesText}
-            onChange={setValuesText}
-          />
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="font-semibold opacity-75">
+                {isBn ? 'ভ্যারিয়েশন মান (Values) *' : 'Add Variation Values *'}
+              </label>
+              <button
+                type="button"
+                onClick={() => setValueRows((prev) => [...prev, ''])}
+                className="inline-flex items-center gap-1 rounded-lg bg-violet-50 px-2 py-1 text-[11px] font-bold text-violet-700 hover:bg-violet-100 cursor-pointer"
+              >
+                <Plus className="w-3 h-3" />
+                {isBn ? 'আরও যোগ করুন' : 'Add Value'}
+              </button>
+            </div>
+            <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+              {valueRows.map((val, idx) => (
+                <div key={idx} className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={val}
+                    placeholder={isBn ? `মান ${idx + 1} (যেমন: Small / Red)` : `Value ${idx + 1} (e.g., S, Red)`}
+                    onChange={(e) =>
+                      setValueRows((prev) => prev.map((x, i) => (i === idx ? e.target.value : x)))
+                    }
+                    className="flex-1 px-3 py-1.5 border border-slate-300 rounded-xl"
+                  />
+                  {valueRows.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setValueRows((prev) => prev.filter((_, i) => i !== idx))}
+                      className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
           <ModalActions isBn={isBn} onClose={() => setOpen(false)} />
         </form>
       </Modal>

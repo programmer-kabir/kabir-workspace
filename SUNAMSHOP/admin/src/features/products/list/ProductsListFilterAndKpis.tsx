@@ -28,6 +28,9 @@ interface ProductsListFilterAndKpisProps {
     brand_id: string;
     unit_id: string;
     type: string;
+    tax_id: string;
+    active_state: string;
+    not_for_selling: string;
   };
   setFilters: React.Dispatch<
     React.SetStateAction<{
@@ -36,6 +39,9 @@ interface ProductsListFilterAndKpisProps {
       brand_id: string;
       unit_id: string;
       type: string;
+      tax_id: string;
+      active_state: string;
+      not_for_selling: string;
     }>
   >;
   onResetPage: () => void;
@@ -270,6 +276,60 @@ export function ProductsListFilterAndKpis({
                 ]}
               />
             </div>
+
+            <div>
+              <label className="block font-semibold opacity-70 mb-1">
+                {isBn ? 'ট্যাক্স (Tax)' : 'Tax'}
+              </label>
+              <SelectField
+                value={filters.tax_id}
+                onChange={(v) => {
+                  setFilters((p) => ({ ...p, tax_id: v }));
+                  onResetPage();
+                }}
+                searchable={false}
+                options={[
+                  { value: '', label: isBn ? 'সব ট্যাক্স' : 'All Taxes' },
+                  ...(meta.tax_rates ?? []).map((t) => ({
+                    value: String(t.id),
+                    label: `${t.name} (${t.amount}%)`,
+                  })),
+                ]}
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold opacity-70 mb-1">
+                {isBn ? 'অবস্থা (Active State)' : 'Active State'}
+              </label>
+              <SelectField
+                value={filters.active_state}
+                onChange={(v) => {
+                  setFilters((p) => ({ ...p, active_state: v }));
+                  onResetPage();
+                }}
+                searchable={false}
+                options={[
+                  { value: '', label: isBn ? 'সব' : 'All' },
+                  { value: 'active', label: isBn ? 'সক্রিয় (Active)' : 'Active' },
+                  { value: 'inactive', label: isBn ? 'নিষ্ক্রিয় (Inactive)' : 'Inactive' },
+                ]}
+              />
+            </div>
+
+            <div className="flex items-end pb-1">
+              <label className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-500/20 bg-slate-500/5 font-semibold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={filters.not_for_selling === '1'}
+                  onChange={(e) => {
+                    setFilters((p) => ({ ...p, not_for_selling: e.target.checked ? '1' : '' }));
+                    onResetPage();
+                  }}
+                />
+                <span>{isBn ? 'বিক্রয়ের জন্য নয়' : 'Not for selling'}</span>
+              </label>
+            </div>
           </div>
 
           {activeFilterCount > 0 && (
@@ -283,6 +343,9 @@ export function ProductsListFilterAndKpis({
                     brand_id: '',
                     unit_id: '',
                     type: '',
+                    tax_id: '',
+                    active_state: '',
+                    not_for_selling: '',
                   });
                   onResetPage();
                 }}

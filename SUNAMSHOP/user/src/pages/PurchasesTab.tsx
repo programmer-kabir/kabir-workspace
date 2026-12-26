@@ -464,7 +464,7 @@ export function PurchasesTab({ onReorder }: { onReorder?: () => void } = {}) {
                             {(inv.investor_discount_amount ?? 0) > 0 && (
                               <span className="inline-flex items-center gap-0.5 rounded bg-emerald-50 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700">
                                 <Sparkles className="h-2.5 w-2.5" />
-                                2% (-{formatMoney(inv.investor_discount_amount)})
+                                {inv.investor_discount_percent ? `${inv.investor_discount_percent}% ` : ''}(-{formatMoney(inv.investor_discount_amount)})
                               </span>
                             )}
                           </div>

@@ -333,8 +333,8 @@ export function OverviewTab({ onSelectTab }: { onSelectTab: (tab: string) => voi
                 <div className="mt-0.5 text-[10px] font-medium text-indigo-500">
                   {isApprovedInvestor
                     ? lang === 'bn'
-                      ? 'প্রতি বিলে ২% অটো ছাড় চালু'
-                      : 'Auto 2% discount active'
+                      ? 'চুক্তি অনুযায়ী মুনাফা অংশীদারিত্ব সক্রিয়'
+                      : 'Profit-sharing partnership active'
                     : lang === 'bn'
                       ? 'অনুমোদিত ইনভেস্টরে চালু হবে'
                       : 'Unlocks when approved'}

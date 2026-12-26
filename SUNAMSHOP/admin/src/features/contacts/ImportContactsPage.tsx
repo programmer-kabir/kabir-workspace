@@ -4,7 +4,7 @@ export function ImportContactsPage() {
   return (
     <CsvImportPanel
       title="Import Contacts"
-      subtitle="Bulk import suppliers and customers via CSV"
+      subtitle="Bulk import suppliers and customers via CSV (all 27 columns supported)"
       endpoint="/contacts/import"
       templateFilename="import_contacts_template.csv"
       instructions={[
@@ -22,13 +22,19 @@ export function ImportContactsPage() {
         { col: 'credit_limit', note: 'Numeric credit limit' },
         { col: 'email', note: 'Email address' },
         { col: 'mobile', note: 'Mobile number' },
-        { col: 'city', note: 'City' },
-        { col: 'state', note: 'District / Division' },
+        { col: 'alternate_number', note: 'Alternate contact phone number' },
+        { col: 'landline', note: 'Landline / office phone number' },
+        { col: 'city', note: 'City / District' },
+        { col: 'state', note: 'State / Division' },
         { col: 'country', note: 'Country' },
         { col: 'address_line_1', note: 'Street address' },
         { col: 'address_line_2', note: 'Area / Landmark' },
         { col: 'zip_code', note: 'Postal code' },
-        { col: 'custom_field_1..4', note: 'Optional custom fields' },
+        { col: 'dob', note: 'Date of birth (YYYY-MM-DD)' },
+        { col: 'custom_field_1', note: 'Optional custom field 1' },
+        { col: 'custom_field_2', note: 'Optional custom field 2' },
+        { col: 'custom_field_3', note: 'Optional custom field 3' },
+        { col: 'custom_field_4', note: 'Optional custom field 4' },
       ]}
     />
   );

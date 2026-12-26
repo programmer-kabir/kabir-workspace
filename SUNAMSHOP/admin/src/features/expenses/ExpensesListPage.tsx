@@ -26,6 +26,9 @@ export function ExpensesListPage() {
   const [showFilter, setShowFilter] = useState(false);
   const [locationId, setLocationId] = useState('');
   const [categoryId, setCategoryId] = useState('');
+  const [subCategoryId, setSubCategoryId] = useState('');
+  const [contactId, setContactId] = useState('');
+  const [expenseFor, setExpenseFor] = useState('');
   const [paymentStatus, setPaymentStatus] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -39,24 +42,49 @@ export function ExpensesListPage() {
   const qs = new URLSearchParams();
   if (locationId) qs.set('location_id', locationId);
   if (categoryId) qs.set('category_id', categoryId);
+  if (subCategoryId) qs.set('sub_category_id', subCategoryId);
+  if (contactId) qs.set('contact_id', contactId);
+  if (expenseFor) qs.set('expense_for', expenseFor);
   if (paymentStatus) qs.set('payment_status', paymentStatus);
   if (startDate) qs.set('start_date', startDate);
   if (endDate) qs.set('end_date', endDate);
   if (search) qs.set('search', search);
 
   const { data, isLoading } = useQuery({
-    queryKey: ['admin-expenses-list', locationId, categoryId, paymentStatus, startDate, endDate, search],
+    queryKey: ['admin-expenses-list', locationId, categoryId, subCategoryId, contactId, expenseFor, paymentStatus, startDate, endDate, search],
     queryFn: () => apiRequest<{ expenses: ExpenseRow[] }>(`/expenses/list?${qs.toString()}`),
   });
   const { data: catRes } = useQuery({
     queryKey: ['admin-expense-categories'],
     queryFn: () =>
-      apiRequest<{ categories: ExpenseCategoryRow[]; parents: ExpenseCategoryRow[] }>('/expenses/categories'),
+      apiRequest<{
+        categories: ExpenseCategoryRow[];
+        parents: ExpenseCategoryRow[];
+        sub_categories?: ExpenseCategoryRow[];
+      }>('/expenses/categories'),
+  });
+  const { data: expContactMeta } = useQuery({
+    queryKey: ['admin-exp-contacts-meta'],
+    queryFn: () =>
+      apiRequest<{
+        contacts: { id: number; name: string }[];
+        staff_users?: { id: number; name: string }[];
+      }>('/contacts/list'),
+    enabled: showFilter,
   });
 
   const rows = useMemo(() => data?.expenses ?? [], [data]);
   const pagedRows = paginateRows(rows);
-  const activeFiltersCount = [locationId, categoryId, paymentStatus, startDate, endDate].filter(Boolean).length;
+  const activeFiltersCount = [
+    locationId,
+    categoryId,
+    subCategoryId,
+    contactId,
+    expenseFor,
+    paymentStatus,
+    startDate,
+    endDate,
+  ].filter(Boolean).length;
 
   const stats = useMemo(() => {
     let totalAmount = 0;
@@ -73,6 +101,9 @@ export function ExpensesListPage() {
   const resetFilters = () => {
     setLocationId('');
     setCategoryId('');
+    setSubCategoryId('');
+    setContactId('');
+    setExpenseFor('');
     setPaymentStatus('');
     setStartDate('');
     setEndDate('');
@@ -163,6 +194,9 @@ export function ExpensesListPage() {
           onReset={resetFilters}
           locations={locations}
           parents={catRes?.parents ?? []}
+          subCategories={catRes?.sub_categories ?? []}
+          contacts={expContactMeta?.contacts ?? []}
+          staffUsers={expContactMeta?.staff_users ?? []}
           locationId={locationId}
           onLocationChange={(val) => {
             setLocationId(val);
@@ -171,6 +205,22 @@ export function ExpensesListPage() {
           categoryId={categoryId}
           onCategoryChange={(val) => {
             setCategoryId(val);
+            setSubCategoryId('');
+            setPage(1);
+          }}
+          subCategoryId={subCategoryId}
+          onSubCategoryChange={(val) => {
+            setSubCategoryId(val);
+            setPage(1);
+          }}
+          contactId={contactId}
+          onContactChange={(val) => {
+            setContactId(val);
+            setPage(1);
+          }}
+          expenseFor={expenseFor}
+          onExpenseForChange={(val) => {
+            setExpenseFor(val);
             setPage(1);
           }}
           paymentStatus={paymentStatus}

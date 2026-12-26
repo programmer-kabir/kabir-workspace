@@ -1,10 +1,30 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
-import { FileSpreadsheet, RefreshCw } from 'lucide-react';
-import { apiRequest } from '../../../lib/api';
+import { CheckCircle2, Download, FileSpreadsheet, Loader2, RefreshCw, Trash2, UploadCloud } from 'lucide-react';
+import { API_BASE, apiRequest } from '../../../lib/api';
 import { formatBDDateTime } from '../../../lib/formatters';
-import { CsvImportPanel } from '../../../components/ui/CsvImportPanel';
+import { Can } from '../../../lib/permissions';
+import { parseCsvRows } from '../../products/imports/productImportsTypes';
 import type { ImportBatchRow } from './discountsImportTypes';
+
+const TARGET_FIELDS: { key: string; label: string; required?: boolean }[] = [
+  { key: 'invoice_no', label: 'Invoice No' },
+  { key: 'customer_name', label: 'Customer Name' },
+  { key: 'customer_phone', label: 'Customer Phone' },
+  { key: 'customer_email', label: 'Customer Email' },
+  { key: 'customer_address', label: 'Customer Address' },
+  { key: 'sale_date', label: 'Sale Date' },
+  { key: 'product_name', label: 'Product Name' },
+  { key: 'product_unit', label: 'Product Unit' },
+  { key: 'sku', label: 'SKU / Sub-SKU', required: true },
+  { key: 'quantity', label: 'Quantity', required: true },
+  { key: 'unit_price', label: 'Unit Price' },
+  { key: 'item_tax', label: 'Item Tax' },
+  { key: 'item_discount', label: 'Item Discount' },
+  { key: 'item_description', label: 'Item Description' },
+  { key: 'order_total', label: 'Order Total' },
+];
 
 export function ImportSalesPage() {
   const { i18n } = useTranslation();
@@ -14,37 +34,207 @@ export function ImportSalesPage() {
     queryFn: () => apiRequest<{ imports: ImportBatchRow[] }>('/sales/import'),
   });
 
+  const [csvHeaders, setCsvHeaders] = useState<string[]>([]);
+  const [csvDataRows, setCsvDataRows] = useState<string[][]>([]);
+  const [colMap, setColMap] = useState<Record<string, string>>({});
+  const [importing, setImporting] = useState(false);
+  const [rollingBack, setRollingBack] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
   const imports = data?.imports ?? [];
   const totalInvoices = imports.reduce((s, r) => s + Number(r.invoice_count), 0);
 
+  const handleFilePick = async (file: File | null) => {
+    if (!file) return;
+    setErr(null);
+    setMsg(null);
+    const text = (await file.text()).replace(/^\uFEFF/, '');
+    const parsed = parseCsvRows(text);
+    if (parsed.length < 2) {
+      setErr(isBn ? 'CSV ফাইলে অন্তত হেডার ও ১টি ডেটা সারি থাকতে হবে।' : 'CSV must include headers and at least 1 data row.');
+      return;
+    }
+    const headers = parsed[0].map((h) => h.trim());
+    const autoMap: Record<string, string> = {};
+    for (const tf of TARGET_FIELDS) {
+      const hit = headers.find((h) => h.toLowerCase() === tf.key.toLowerCase());
+      if (hit) autoMap[tf.key] = hit;
+    }
+    setCsvHeaders(headers);
+    setCsvDataRows(parsed.slice(1));
+    setColMap(autoMap);
+  };
+
+  const handleConfirmImport = async () => {
+    if (!colMap.sku || !colMap.quantity) {
+      setErr(isBn ? 'SKU এবং Quantity কলাম ম্যাপিং করা বাধ্যতামূলক।' : 'Please map both SKU and Quantity columns.');
+      return;
+    }
+    setImporting(true);
+    setErr(null);
+    setMsg(null);
+    try {
+      const mappedRows = csvDataRows.map((r) => {
+        const obj: Record<string, string> = {};
+        for (const tf of TARGET_FIELDS) {
+          const srcCol = colMap[tf.key];
+          if (!srcCol) continue;
+          const idx = csvHeaders.indexOf(srcCol);
+          if (idx >= 0) obj[tf.key] = (r[idx] ?? '').trim();
+        }
+        return obj;
+      });
+      const res = await apiRequest<{ batch_id: string; imported: number; skipped: number; warnings?: string[] }>(
+        '/sales/import',
+        { method: 'POST', body: JSON.stringify({ rows: mappedRows }) }
+      );
+      const warnTxt = res.warnings?.length ? ` (${res.warnings.slice(0, 3).join('; ')})` : '';
+      setMsg(
+        isBn
+          ? `ব্যাচ ${res.batch_id}: ${res.imported}টি ইনভয়েস ইমপোর্ট হয়েছে, ${res.skipped}টি বাদ পড়েছে${warnTxt}`
+          : `Batch ${res.batch_id}: Imported ${res.imported}, skipped ${res.skipped}${warnTxt}`
+      );
+      setCsvHeaders([]);
+      setCsvDataRows([]);
+      setColMap({});
+      void refetch();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Import failed.');
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const handleRollback = async (batch: string) => {
+    if (!window.confirm(isBn ? `ব্যাচ ${batch}-এর সব ইনভয়েস রোলব্যাক/ডিলিট করবেন? স্টক আবার ফেরত যাবে।` : `Rollback batch ${batch}? Stock will be restored.`)) {
+      return;
+    }
+    setRollingBack(batch);
+    setErr(null);
+    setMsg(null);
+    try {
+      const res = await apiRequest<{ message: string }>(`/sales/import?batch=${encodeURIComponent(batch)}`, {
+        method: 'DELETE',
+      });
+      setMsg(res.message);
+      void refetch();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Rollback failed.');
+    } finally {
+      setRollingBack(null);
+    }
+  };
+
   return (
     <div className="space-y-4">
-      <CsvImportPanel
-        title={isBn ? 'বিক্রয় ইমপোর্ট (Import Sales)' : 'Import Sales'}
-        subtitle={
-          isBn
-            ? 'CSV/Excel ফাইল দিয়ে একসাথে একাধিক বিক্রয় ইনভয়েস আপলোড করুন'
-            : 'Bulk upload sales invoices from CSV / Excel spreadsheets'
-        }
-        endpoint="/sales/import"
-        templateFilename="import_sales_template.csv"
-        onSuccess={() => void refetch()}
-        instructions={[
-          { col: 'invoice_no', note: isBn ? 'ঐচ্ছিক ইনভয়েস নং (ফাঁকা থাকলে অটো জেনারেট হবে)' : 'Optional invoice no (auto-generated if empty)' },
-          { col: 'customer_name', note: isBn ? 'কাস্টমারের নাম (না মিললে Walk-In Customer)' : 'Customer name (defaults to Walk-In Customer)' },
-          { col: 'customer_phone', note: isBn ? 'কাস্টমার মোবাইল নম্বর' : 'Customer mobile number' },
-          { col: 'customer_email', note: isBn ? 'ইমেইল' : 'Customer email' },
-          { col: 'sale_date', note: isBn ? 'বিক্রয়ের তারিখ (YYYY-MM-DD)' : 'Sale date (YYYY-MM-DD)' },
-          { col: 'product_name', note: isBn ? 'পণ্যের নাম' : 'Product name' },
-          { col: 'sku', required: true, note: isBn ? 'বাধ্যতামূলক SKU / Sub-SKU কোড' : 'Required SKU / Sub-SKU code' },
-          { col: 'quantity', required: true, note: isBn ? 'বাধ্যতামূলক বিক্রয়ের পরিমাণ' : 'Required sold quantity' },
-          { col: 'unit_price', note: isBn ? 'একক বিক্রয় মূল্য (ফাঁকা থাকলে ডিফল্ট মূল্য)' : 'Unit price (uses default if blank)' },
-          { col: 'item_tax', note: isBn ? 'আইটেম ট্যাক্স' : 'Item tax amount' },
-          { col: 'item_discount', note: isBn ? 'আইটেম ডিসকাউন্ট' : 'Item discount' },
-          { col: 'item_description', note: isBn ? 'আইটেম নোট/বিবরণ' : 'Item description / note' },
-          { col: 'order_total', note: isBn ? 'অর্ডার মোট (রেফারেন্স)' : 'Order total (reference)' },
-        ]}
-      />
+      <div className="bg-white rounded-2xl border border-slate-500/15 shadow-2xs p-5 space-y-4 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-lg font-bold">{isBn ? 'বিক্রয় ইমপোর্ট (Import Sales)' : 'Import Sales'}</h1>
+            <p className="text-xs opacity-60">
+              {isBn
+                ? 'CSV আপলোড করে কলাম ম্যাপিং ও প্রিভিউ দেখে ইমপোর্ট করুন (১৫টি কলাম)'
+                : 'Upload CSV, review & map 15 columns, then import sales'}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={`${API_BASE}/sales/import.php?template=1`}
+              download="import_sales_template.csv"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-100"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{isBn ? 'টেমপ্লেট CSV (১৫ কলাম)' : 'Template CSV (15 Cols)'}</span>
+            </a>
+            <label className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700 cursor-pointer">
+              <UploadCloud className="w-3.5 h-3.5" />
+              <span>{isBn ? 'CSV ফাইল বাছুন' : 'Upload & Review CSV'}</span>
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                className="hidden"
+                onChange={(e) => {
+                  void handleFilePick(e.target.files?.[0] ?? null);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+          </div>
+        </div>
+
+        {err && <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-rose-700 font-medium">{err}</div>}
+        {msg && <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-emerald-700 font-medium">{msg}</div>}
+
+        {csvHeaders.length > 0 && (
+          <div className="space-y-4 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-indigo-900">
+                {isBn ? `কলাম ম্যাপিং ও রিভিউ (${csvDataRows.length}টি সারি)` : `Column Mapping & Review (${csvDataRows.length} rows)`}
+              </h2>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => { setCsvHeaders([]); setCsvDataRows([]); setColMap({}); }}
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold hover:bg-slate-50 cursor-pointer"
+                >
+                  {isBn ? 'বাতিল' : 'Cancel'}
+                </button>
+                <button
+                  type="button"
+                  disabled={importing}
+                  onClick={() => void handleConfirmImport()}
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-emerald-600 text-white font-bold hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                >
+                  {importing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                  <span>{isBn ? 'নিশ্চিত ও ইমপোর্ট করুন' : 'Confirm & Import'}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {TARGET_FIELDS.map((tf) => (
+                <div key={tf.key} className="bg-white rounded-lg border border-slate-200 p-2">
+                  <label className="block text-[10.5px] font-bold mb-1">
+                    {tf.label} {tf.required && <span className="text-rose-600">*</span>}
+                  </label>
+                  <select
+                    value={colMap[tf.key] ?? ''}
+                    onChange={(e) => setColMap((p) => ({ ...p, [tf.key]: e.target.value }))}
+                    className="w-full px-2 py-1 rounded border border-slate-300 bg-slate-50 text-xs"
+                  >
+                    <option value="">{isBn ? '— বাদ দিন —' : '— Skip —'}</option>
+                    {csvHeaders.map((h) => (
+                      <option key={h} value={h}>{h}</option>
+                    ))}
+                  </select>
+                </div>
+              ))}
+            </div>
+
+            <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white max-h-48">
+              <table className="w-full text-left text-[11px]">
+                <thead className="bg-slate-100 border-b">
+                  <tr>
+                    {csvHeaders.map((h) => (
+                      <th key={h} className="py-1.5 px-2.5 font-bold whitespace-nowrap">{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {csvDataRows.slice(0, 5).map((r, idx) => (
+                    <tr key={idx}>
+                      {csvHeaders.map((h, ci) => (
+                        <td key={h} className="py-1.5 px-2.5 whitespace-nowrap">{r[ci] ?? ''}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </div>
 
       <div className="bg-white rounded-2xl border border-slate-500/15 shadow-2xs p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -87,12 +277,13 @@ export function ImportSalesPage() {
                 <th className="py-3 px-3.5 font-bold">
                   {isBn ? `ইনভয়েস (${totalInvoices})` : `Invoices (${totalInvoices})`}
                 </th>
+                <th className="py-3 px-3.5 font-bold text-right">{isBn ? 'অ্যাকশন' : 'Action'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-500/12">
               {imports.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="py-10 text-center opacity-55">
+                  <td colSpan={5} className="py-10 text-center opacity-55">
                     {isBn ? 'এখনো কোনো সেল ইমপোর্ট হিস্ট্রি নেই।' : 'No sales import history yet.'}
                   </td>
                 </tr>
@@ -111,6 +302,23 @@ export function ImportSalesPage() {
                       </td>
                       <td className="py-3 px-3.5">{r.created_by_name}</td>
                       <td className="py-3 px-3.5 opacity-85">{r.invoices}</td>
+                      <td className="py-3 px-3.5 text-right">
+                        <Can permission={['sell.delete', 'pos.delete']}>
+                          <button
+                            type="button"
+                            disabled={rollingBack === r.import_batch}
+                            onClick={() => void handleRollback(r.import_batch)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/10 text-rose-600 hover:bg-rose-500/20 disabled:opacity-50 font-semibold cursor-pointer"
+                          >
+                            {rollingBack === r.import_batch ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Trash2 className="w-3 h-3" />
+                            )}
+                            <span>{isBn ? 'রোলব্যাক' : 'Rollback'}</span>
+                          </button>
+                        </Can>
+                      </td>
                     </tr>
                   );
                 })

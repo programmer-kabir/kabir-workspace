@@ -17,6 +17,7 @@ $quotations = SalesService::fetchSalesList($pdo, $businessId, [
     'location_id' => (int) ($_GET['location_id'] ?? 0),
     'contact_id'  => (int) ($_GET['contact_id'] ?? 0),
     'created_by'  => (int) ($_GET['created_by'] ?? 0),
+    'product_id'  => (int) ($_GET['product_id'] ?? 0),
     'start_date'  => trim((string) ($_GET['start_date'] ?? '')),
     'end_date'    => trim((string) ($_GET['end_date'] ?? '')),
     'search'      => trim((string) ($_GET['search'] ?? '')),

@@ -22,9 +22,7 @@ $note   = trim((string) ($input['note'] ?? ''));
 if ($txId <= 0 || $amount <= 0) {
     Response::error('Valid transaction_id and positive amount are required.', 422);
 }
-if (strlen($paidOn) === 10) {
-    $paidOn .= ' ' . date('H:i:s');
-}
+$paidOn = BusinessRules::normalizeDateTime($paidOn);
 
 $result = Database::transaction(function (PDO $db) use ($businessId, $txId, $amount, $method, $paidOn, $note, $authUser): array {
     $txStmt = $db->prepare(

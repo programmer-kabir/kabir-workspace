@@ -25,10 +25,7 @@ if ($locationId <= 0 || empty($items)) {
 }
 BusinessRules::enforceLocationAccess($authUser, $locationId);
 
-$txDate = trim((string) ($input['transaction_date'] ?? date('Y-m-d H:i:s')));
-if (strlen($txDate) === 10) {
-    $txDate .= ' ' . date('H:i:s');
-}
+$txDate = BusinessRules::normalizeDateTime((string) ($input['transaction_date'] ?? ''));
 
 $totalAmount = 0.0;
 $parsed = [];

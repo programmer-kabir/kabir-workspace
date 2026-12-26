@@ -20,6 +20,7 @@ export interface PurchaseReturnLine {
   current_stock?: number;
   quantity: number;
   unit_price: number;
+  lot_number?: string;
 }
 
 export interface ReturnCatalogProduct {

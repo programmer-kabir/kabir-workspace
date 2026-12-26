@@ -82,7 +82,14 @@ $locStmt = $pdo->prepare('SELECT id, location_id, name FROM business_locations W
 $locStmt->execute([':biz' => $businessId]);
 
 $supStmt = $pdo->prepare(
-    "SELECT c.id, c.contact_id, {$cNameExpr} AS name, c.supplier_business_name, cu.phone AS mobile, c.advance_balance,
+    "SELECT c.id, c.contact_id, {$cNameExpr} AS name, c.supplier_business_name, cu.phone AS mobile,
+            c.tax_number, c.address_line_1, c.address_line_2, c.city, c.state, c.country, c.zip_code,
+            c.advance_balance,
+            COALESCE((
+                SELECT SUM(GREATEST(0, t.final_total - COALESCE((SELECT SUM(tp.amount) FROM transaction_payments tp WHERE tp.transaction_id = t.id), 0)))
+                FROM transactions t
+                WHERE t.business_id = c.business_id AND t.contact_id = c.id AND t.type = \"purchase\" AND t.status = \"received\"
+            ), 0) AS purchase_due,
             COALESCE((
                 SELECT SUM(GREATEST(0, t.final_total - COALESCE((SELECT SUM(tp.amount) FROM transaction_payments tp WHERE tp.transaction_id = t.id), 0)))
                 FROM transactions t
@@ -90,7 +97,7 @@ $supStmt = $pdo->prepare(
             ), 0) AS return_credit
      FROM contacts c
      INNER JOIN users cu ON cu.id = c.user_id
-     WHERE c.business_id = :biz AND (c.type = \"supplier\" OR c.type = \"both\") AND cu.is_active = 1
+     WHERE c.business_id = :biz AND (c.type = \"supplier\" OR c.type = \"both\") AND COALESCE(c.is_active, 1) = 1
      ORDER BY {$cNameExpr} ASC"
 );
 $supStmt->execute([':biz' => $businessId]);

@@ -98,4 +98,28 @@ final class BusinessRules
         $db->prepare('UPDATE contacts SET advance_balance = GREATEST(0, advance_balance - :amt) WHERE id = :id')
            ->execute([':amt' => $amount, ':id' => $contactId]);
     }
+
+    /**
+     * Normalizes 'YYYY-MM-DD', 'YYYY-MM-DDTHH:mm', 'YYYY-MM-DDTHH:mm:ss', or 'YYYY-MM-DD HH:mm(:ss)'
+     * into MySQL DATETIME 'YYYY-MM-DD HH:MM:SS'.
+     */
+    public static function normalizeDateTime(?string $raw, ?string $fallback = null): string
+    {
+        $val = trim((string) ($raw ?? ''));
+        if ($val === '') {
+            return $fallback !== null && $fallback !== '' ? $fallback : date('Y-m-d H:i:s');
+        }
+        $val = str_replace('T', ' ', $val);
+        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $val, $m) === 1 && checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+            return "{$m[1]}-{$m[2]}-{$m[3]} " . date('H:i:s');
+        }
+        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2})(?::(\d{2}))?$/', $val, $m) === 1
+            && checkdate((int) $m[2], (int) $m[3], (int) $m[1])
+            && (int) $m[4] <= 23 && (int) $m[5] <= 59 && (!isset($m[6]) || (int) $m[6] <= 59)
+        ) {
+            $sec = isset($m[6]) && $m[6] !== '' ? $m[6] : '00';
+            return sprintf('%s-%s-%s %s:%s:%s', $m[1], $m[2], $m[3], $m[4], $m[5], $sec);
+        }
+        return $fallback !== null && $fallback !== '' ? $fallback : date('Y-m-d H:i:s');
+    }
 }

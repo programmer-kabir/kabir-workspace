@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, SlidersHorizontal } from 'lucide-react';
 import { apiRequest } from '../../../lib/api';
+import { toLocalDateTimeInput } from '../../../lib/formatters';
 import type { SearchProductItem } from '../../../components/ui/ProductSearchBox';
 import { SelectField } from '../../../components/ui/SelectField';
 import { AddStockAdjustmentItemsCard } from './AddStockAdjustmentItemsCard';
@@ -23,10 +24,11 @@ export function AddStockAdjustmentPage() {
   const [locationId, setLocationId] = useState('');
   const [reason, setReason] = useState('Damage Product');
   const [customReason, setCustomReason] = useState('');
+  const [extraNotes, setExtraNotes] = useState('');
   const [refNo, setRefNo] = useState('');
   const [adjDirection, setAdjDirection] = useState<'decrease' | 'increase'>('decrease');
   const [adjType, setAdjType] = useState<'normal' | 'abnormal'>('normal');
-  const [txDate, setTxDate] = useState(new Date().toISOString().slice(0, 10));
+  const [txDate, setTxDate] = useState(() => toLocalDateTimeInput());
   const [recovered, setRecovered] = useState('0');
   const [lines, setLines] = useState<AdjustmentLine[]>([]);
   const [err, setErr] = useState<string | null>(null);
@@ -61,13 +63,17 @@ export function AddStockAdjustmentPage() {
     setErr(null);
     setSaving(true);
     try {
+      const baseReason = (reason === 'Custom' ? customReason : reason).trim();
+      const extra = extraNotes.trim();
+      const combinedNotes = extra ? (baseReason ? `${baseReason} — ${extra}` : extra) : baseReason;
+
       await apiRequest('/stock/adjustment-create', {
         method: 'POST',
         body: JSON.stringify({
           location_id: Number(locationId),
           adj_direction: adjDirection,
           adjustment_type: adjType,
-          additional_notes: reason === 'Custom' ? customReason : reason,
+          additional_notes: combinedNotes,
           ref_no: refNo,
           transaction_date: txDate,
           total_amount_recovered: Number(recovered || 0),
@@ -196,13 +202,24 @@ export function AddStockAdjustmentPage() {
         </div>
 
         <div>
-          <label className="block font-semibold opacity-75 mb-1.5">{isBn ? 'তারিখ *' : 'Adjustment Date *'}</label>
+          <label className="block font-semibold opacity-75 mb-1.5">{isBn ? 'তারিখ ও সময় *' : 'Adjustment Date & Time *'}</label>
           <input
-            type="date"
+            type="datetime-local"
             value={txDate}
             onChange={(e) => setTxDate(e.target.value)}
             required
             className="w-full px-3 py-2 border border-slate-500/20 bg-slate-500/5 rounded-xl ss-num"
+          />
+        </div>
+
+        <div className="md:col-span-2 lg:col-span-3">
+          <label className="block font-semibold opacity-75 mb-1.5">{isBn ? 'অতিরিক্ত নোট (Additional Notes)' : 'Additional Notes'}</label>
+          <textarea
+            rows={2}
+            value={extraNotes}
+            onChange={(e) => setExtraNotes(e.target.value)}
+            placeholder={isBn ? 'বিস্তারিত মন্তব্য লিখুন (ঐচ্ছিক)...' : 'Optional detailed adjustment notes...'}
+            className="w-full px-3 py-2 border border-slate-500/20 bg-slate-500/5 rounded-xl"
           />
         </div>
       </div>

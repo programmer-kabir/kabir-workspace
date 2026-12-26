@@ -22,8 +22,14 @@ interface LabelSettingsCardProps {
   setPriceSize: (n: number) => void;
   priceTaxMode: 'inc' | 'exc';
   setPriceTaxMode: (v: 'inc' | 'exc') => void;
+  showBarcodeNumber: boolean;
+  setShowBarcodeNumber: (v: boolean) => void;
   barcodeSize: number;
   setBarcodeSize: (n: number) => void;
+  showLotNumber: boolean;
+  setShowLotNumber: (v: boolean) => void;
+  lotSize: number;
+  setLotSize: (n: number) => void;
   sheetPreset: string;
   setSheetPreset: (v: string) => void;
   sheetOptions: { value: string; label: string; hint: string }[];
@@ -50,8 +56,14 @@ export function LabelSettingsCard({
   setPriceSize,
   priceTaxMode,
   setPriceTaxMode,
+  showBarcodeNumber,
+  setShowBarcodeNumber,
   barcodeSize,
   setBarcodeSize,
+  showLotNumber,
+  setShowLotNumber,
+  lotSize,
+  setLotSize,
   sheetPreset,
   setSheetPreset,
   sheetOptions,
@@ -123,21 +135,21 @@ export function LabelSettingsCard({
           />
         </div>
 
-        <div className="p-3 rounded-xl border border-slate-500/15 bg-slate-500/[0.03]">
-          <label htmlFor="labels_barcode_size" className="block font-semibold opacity-75 mb-1.5">
-            {isBn ? 'বারকোড টেক্সট সাইজ (px)' : 'Barcode Number Size (px)'}
-          </label>
-          <input
-            id="labels_barcode_size"
-            name="barcode_size"
-            type="number"
-            min={8}
-            max={40}
-            value={barcodeSize}
-            onChange={(e) => setBarcodeSize(Number(e.target.value))}
-            className="w-full px-3 py-1.5 border border-slate-500/20 bg-white rounded-xl ss-num font-semibold"
-          />
-        </div>
+        <LabelControl
+          label={isBn ? 'বারকোড নম্বর (Barcode No.)' : 'Barcode Number Size'}
+          checked={showBarcodeNumber}
+          onCheck={setShowBarcodeNumber}
+          size={barcodeSize}
+          onSize={setBarcodeSize}
+        />
+
+        <LabelControl
+          label={isBn ? 'লট নম্বর (Lot Number)' : 'Print Lot Number'}
+          checked={showLotNumber}
+          onCheck={setShowLotNumber}
+          size={lotSize}
+          onSize={setLotSize}
+        />
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-500/12">

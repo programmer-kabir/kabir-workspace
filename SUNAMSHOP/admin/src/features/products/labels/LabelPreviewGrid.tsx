@@ -34,7 +34,10 @@ interface LabelPreviewGridProps {
   varSize: number;
   showPrice: boolean;
   priceSize: number;
+  showBarcodeNumber: boolean;
   barcodeSize: number;
+  showLotNumber: boolean;
+  lotSize: number;
 }
 
 export function LabelPreviewGrid({
@@ -50,7 +53,10 @@ export function LabelPreviewGrid({
   varSize,
   showPrice,
   priceSize,
+  showBarcodeNumber,
   barcodeSize,
+  showLotNumber,
+  lotSize,
 }: LabelPreviewGridProps) {
   if (stickers.length === 0) return null;
 
@@ -92,9 +98,16 @@ export function LabelPreviewGrid({
               </div>
             )}
             <VisualBarcodeBars code={s.row.sub_sku} />
-            <div style={{ fontSize: `${barcodeSize}px` }} className="font-mono font-semibold">
-              {s.row.sub_sku}
-            </div>
+            {showBarcodeNumber && (
+              <div style={{ fontSize: `${barcodeSize}px` }} className="font-mono font-semibold">
+                {s.row.sub_sku}
+              </div>
+            )}
+            {showLotNumber && s.row.lot_numbers && (
+              <div style={{ fontSize: `${lotSize}px` }} className="text-slate-600 font-medium">
+                Lot: {s.row.lot_numbers}
+              </div>
+            )}
             {showPrice && (
               <div style={{ fontSize: `${priceSize}px` }} className="font-bold ss-num">
                 {formatBDT(s.price)}

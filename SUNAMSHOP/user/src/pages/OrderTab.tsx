@@ -436,7 +436,7 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
 
   const totalItems = cart.reduce((acc, c) => acc + c.qty, 0);
   const cartTotal = cart.reduce((acc, c) => acc + c.price * c.qty, 0);
-  const invDiscPct = isApprovedInvestor ? investorDiscountPercent || 2 : 0;
+  const invDiscPct = isApprovedInvestor ? Math.max(0, Number(investorDiscountPercent ?? 0)) : 0;
   const invDiscAmt = isApprovedInvestor ? Math.round(cartTotal * (invDiscPct / 100) * 100) / 100 : 0;
   const netPayable = Math.ceil(Math.max(0, Math.round((cartTotal - invDiscAmt) * 100) / 100));
 

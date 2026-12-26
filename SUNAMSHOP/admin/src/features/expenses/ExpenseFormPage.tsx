@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, ArrowLeft, Receipt } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
+import { toLocalDateTimeInput } from '../../lib/formatters';
 import { useAuth } from '../../lib/auth-context';
 import { SelectField } from '../../components/ui/SelectField';
 import type { ExpenseCategoryRow, ExpenseDetailLine } from './types';
@@ -22,8 +23,9 @@ export function ExpenseFormPage() {
 
   const [locationId, setLocationId] = useState<number>(() => locations[0]?.id ?? 1);
   const [refNo, setRefNo] = useState('');
-  const [txDate, setTxDate] = useState(new Date().toISOString().slice(0, 10));
+  const [txDate, setTxDate] = useState(() => toLocalDateTimeInput());
   const [contactId, setContactId] = useState('');
+  const [expenseFor, setExpenseFor] = useState('');
   const [taxId, setTaxId] = useState('');
   const [notes, setNotes] = useState('');
 
@@ -37,7 +39,7 @@ export function ExpenseFormPage() {
   ]);
 
   const [paidAmount, setPaidAmount] = useState('0');
-  const [paidOn, setPaidOn] = useState(new Date().toISOString().slice(0, 10));
+  const [paidOn, setPaidOn] = useState(() => toLocalDateTimeInput());
   const [payMethod, setPayMethod] = useState('cash');
   const [payNote, setPayNote] = useState('');
   const [saving, setSaving] = useState(false);
@@ -52,7 +54,11 @@ export function ExpenseFormPage() {
   });
   const { data: conRes } = useQuery({
     queryKey: ['admin-exp-contacts'],
-    queryFn: () => apiRequest<{ contacts: { id: number; name: string }[] }>('/contacts/list'),
+    queryFn: () =>
+      apiRequest<{
+        contacts: { id: number; name: string }[];
+        staff_users?: { id: number; name: string }[];
+      }>('/contacts/list'),
   });
   const { data: taxRes } = useQuery({
     queryKey: ['admin-tax-rates'],
@@ -96,6 +102,7 @@ export function ExpenseFormPage() {
           ref_no: refNo || undefined,
           transaction_date: txDate,
           contact_id: contactId ? Number(contactId) : null,
+          expense_for: expenseFor ? Number(expenseFor) : null,
           tax_id: taxId ? Number(taxId) : null,
           additional_notes: notes,
           is_recurring: isRecurring,
@@ -192,7 +199,7 @@ export function ExpenseFormPage() {
         <div>
           <label className="block font-semibold opacity-80 mb-1.5">{isBn ? 'তারিখ *' : 'Date *'}</label>
           <input
-            type="date"
+            type="datetime-local"
             value={txDate}
             onChange={(e) => setTxDate(e.target.value)}
             className="w-full px-3.5 py-2.5 border border-slate-500/25 rounded-xl text-xs"
@@ -200,7 +207,22 @@ export function ExpenseFormPage() {
         </div>
         <div>
           <label className="block font-semibold opacity-80 mb-1.5">
-            {isBn ? 'খরচ কার জন্য (কন্টাক্ট)' : 'Expense For Contact'}
+            {isBn ? 'খরচ কার জন্য (স্টাফ)' : 'Expense For (User)'}
+          </label>
+          <SelectField
+            value={expenseFor}
+            searchable={true}
+            onChange={setExpenseFor}
+            placeholder={isBn ? 'বাছাই করুন' : 'Select user (optional)'}
+            options={[
+              { value: '', label: isBn ? '— কেউ নয় —' : '— None —' },
+              ...(conRes?.staff_users ?? []).map((u) => ({ value: String(u.id), label: u.name })),
+            ]}
+          />
+        </div>
+        <div>
+          <label className="block font-semibold opacity-80 mb-1.5">
+            {isBn ? 'কন্টাক্ট' : 'Contact'}
           </label>
           <SelectField
             value={contactId}

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, ImagePlus, Loader2, UploadCloud } from 'lucide-react';
-import { apiRequest } from '../../../lib/api';
+import { CheckCircle2, Download, ImagePlus, Loader2, UploadCloud } from 'lucide-react';
+import { API_BASE, apiRequest } from '../../../lib/api';
 import { LuxuryToast, useLuxuryToast } from '../../../components/ui/LuxuryToast';
 import {
   getMissingDraftFields,
@@ -86,13 +86,22 @@ export function ImportProductsPage() {
     if (drafts.length === 0) return;
     setSaving(true);
     setProgress({ done: 0, total: drafts.length });
-    const savedCount = await saveImportDrafts(drafts, meta, (done, total) =>
+    const { savedCount, failed } = await saveImportDrafts(drafts, meta, (done, total) =>
       setProgress({ done, total })
     );
     await qc.invalidateQueries({ queryKey: ['admin-products'] });
     setSaving(false);
+    if (savedCount === 0) {
+      const firstErr = failed[0]?.error ?? 'Unknown error';
+      showErr(`কোনো পণ্য সেভ হয়নি (${failed.length}টি ব্যর্থ): ${firstErr}`);
+      return;
+    }
+    if (failed.length > 0) {
+      showErr(`${savedCount}টি সেভ হয়েছে, কিন্তু ${failed.length}টি ব্যর্থ (${failed[0].name}: ${failed[0].error})।`);
+      return;
+    }
     success(`${savedCount}টি পণ্য সফলভাবে সেভ হয়েছে!`);
-    setTimeout(() => navigate('/products'), 2000);
+    setTimeout(() => navigate('/products'), 1800);
   };
 
   const hasMissingFields = drafts.some((d) => getMissingDraftFields(d, meta).length > 0);
@@ -107,8 +116,17 @@ export function ImportProductsPage() {
             CSV আপলোড করে সেভ করার আগেই প্রতিটি পণ্যের তথ্য ও ছবি বসিয়ে নিন
           </p>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href={`${API_BASE}/products/import.php?template=1`}
+            download="import_products_template.csv"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-100"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>টেমপ্লেট CSV ডাউনলোড</span>
+          </a>
         {drafts.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2">
+          <>
             <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-100">
               <ImagePlus className="h-3.5 w-3.5" />
               <span>Bulk Images (1, 2, 3...)</span>
@@ -135,7 +153,7 @@ export function ImportProductsPage() {
               disabled={saving || hasMissingFields}
               title={
                 hasMissingFields
-                  ? 'name, sell_price, unit, category, sub_category, purchase_price, opening_stock সব পূরণ করুন'
+                  ? 'name, sell_price, এবং unit পূরণ করুন'
                   : undefined
               }
               onClick={() => void handleSaveAll()}
@@ -153,8 +171,9 @@ export function ImportProductsPage() {
                 </>
               )}
             </button>
-          </div>
+          </>
         )}
+        </div>
       </div>
 
       {drafts.length === 0 ? (

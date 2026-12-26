@@ -1,4 +1,4 @@
-import type { Dispatch, SetStateAction } from 'react';
+import { useState, type Dispatch, type SetStateAction } from 'react';
 import { ImagePlus, Plus, Trash2, X } from 'lucide-react';
 import { formatBDT } from '../../../lib/formatters';
 import { SelectField } from '../../../components/ui/SelectField';
@@ -16,6 +16,7 @@ interface ProductPricingMediaCardProps {
   setTaxId: (v: string) => void;
   taxType: string;
   setTaxType: (v: string) => void;
+  taxRate: number;
   unitProfit: number;
   variations: VariationRow[];
   setVariations: Dispatch<SetStateAction<VariationRow[]>>;
@@ -42,7 +43,7 @@ interface ProductPricingMediaCardProps {
 }
 
 export function ProductPricingMediaCard({
-  isBn, isEdit, enableStock, meta, type, setType, taxId, setTaxId, taxType, setTaxType,
+  isBn, isEdit, enableStock, meta, type, setType, taxId, setTaxId, taxType, setTaxType, taxRate,
   unitProfit, variations, setVariations, onUpdateVar,
   purchasePrice, setPurchasePrice, marginPercent, setMarginPercent,
   sellPrice, setSellPrice, openingStock, setOpeningStock,
@@ -50,6 +51,13 @@ export function ProductPricingMediaCard({
   description, setDescription, descriptionEn, setDescriptionEn,
   previewUrl, imageFile, setImageFile, isDraggingImage, setIsDraggingImage,
 }: ProductPricingMediaCardProps) {
+  const [ppIncDraft, setPpIncDraft] = useState<string | null>(null);
+  const [spIncDraft, setSpIncDraft] = useState<string | null>(null);
+  const ppIncComputed = (Number(purchasePrice || 0) * (1 + taxRate / 100)).toFixed(2);
+  const spIncComputed = (
+    taxType === 'inclusive' ? Number(sellPrice || 0) : Number(sellPrice || 0) * (1 + taxRate / 100)
+  ).toFixed(2);
+
   return (
     <div className="bg-white rounded-2xl border border-slate-500/15 shadow-2xs p-5 space-y-5 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-500/12">
@@ -189,12 +197,68 @@ export function ProductPricingMediaCard({
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 p-4 rounded-xl bg-slate-500/5 border border-slate-500/12">
-          <ProductField label={isBn ? 'ডিফল্ট ক্রয়মূল্য (ট্যাক্স ছাড়া) *' : 'Purchase Price (Excl. Tax) *'} type="number" value={purchasePrice} onChange={(v) => { setPurchasePrice(v); recalcSellFromMargin(v, marginPercent); }} required />
-          <ProductField label={isBn ? 'মুনাফার হার — Margin (%)' : 'Margin (%)'} type="number" value={marginPercent} onChange={(v) => { setMarginPercent(v); recalcSellFromMargin(purchasePrice, v); }} />
-          <ProductField label={isBn ? 'ডিফল্ট বিক্রয়মূল্য (ট্যাক্স ছাড়া) *' : 'Sell Price (Excl. Tax) *'} type="number" value={sellPrice} onChange={(v) => { setSellPrice(v); recalcMarginFromSell(purchasePrice, v); }} required />
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 p-4 rounded-xl bg-slate-500/5 border border-slate-500/12">
+          <ProductField label={isBn ? 'ক্রয়মূল্য (ট্যাক্স ছাড়া) *' : 'Purchase (Excl. Tax) *'} type="number" value={purchasePrice} onChange={(v) => { setPpIncDraft(null); setPurchasePrice(v); recalcSellFromMargin(v, marginPercent); }} required />
+          <div>
+            <label className="block text-xs font-semibold opacity-75 mb-1.5">
+              {isBn ? 'ক্রয়মূল্য (ট্যাক্সসহ)' : 'Purchase (Inc. Tax)'}
+            </label>
+            <input
+              type="number"
+              step="any"
+              value={ppIncDraft ?? ppIncComputed}
+              onFocus={() => setPpIncDraft(ppIncComputed)}
+              onBlur={() => setPpIncDraft(null)}
+              onChange={(e) => {
+                const v = e.target.value;
+                setPpIncDraft(v);
+                if (v === '' || Number.isNaN(Number(v))) return;
+                const excl = taxRate > 0 ? String(Number((Number(v) / (1 + taxRate / 100)).toFixed(4))) : v;
+                setPurchasePrice(excl);
+                recalcSellFromMargin(excl, marginPercent);
+              }}
+              className="w-full px-3 py-2 border border-slate-500/20 bg-slate-500/5 rounded-xl ss-num"
+            />
+          </div>
+          <ProductField label={isBn ? 'Margin (%)' : 'Margin (%)'} type="number" value={marginPercent} onChange={(v) => { setSpIncDraft(null); setMarginPercent(v); recalcSellFromMargin(purchasePrice, v); }} />
+          <ProductField
+            label={
+              taxType === 'inclusive'
+                ? isBn
+                  ? 'বিক্রয়মূল্য (ট্যাক্সসহ) *'
+                  : 'Sell (Inc. Tax) *'
+                : isBn
+                  ? 'বিক্রয়মূল্য (ট্যাক্স ছাড়া) *'
+                  : 'Sell (Excl. Tax) *'
+            }
+            type="number"
+            value={sellPrice}
+            onChange={(v) => { setSpIncDraft(null); setSellPrice(v); recalcMarginFromSell(purchasePrice, v); }}
+            required
+          />
+          <div>
+            <label className="block text-xs font-semibold opacity-75 mb-1.5">
+              {isBn ? 'বিক্রয়মূল্য (ট্যাক্সসহ)' : 'Sell (Inc. Tax)'}
+            </label>
+            <input
+              type="number"
+              step="any"
+              value={spIncDraft ?? spIncComputed}
+              onFocus={() => setSpIncDraft(spIncComputed)}
+              onBlur={() => setSpIncDraft(null)}
+              onChange={(e) => {
+                const v = e.target.value;
+                setSpIncDraft(v);
+                if (v === '' || Number.isNaN(Number(v))) return;
+                const excl = taxType === 'inclusive' || taxRate <= 0 ? v : String(Number((Number(v) / (1 + taxRate / 100)).toFixed(4)));
+                setSellPrice(excl);
+                recalcMarginFromSell(purchasePrice, excl);
+              }}
+              className="w-full px-3 py-2 border border-slate-500/20 bg-slate-500/5 rounded-xl ss-num"
+            />
+          </div>
           {!isEdit && enableStock && (
-            <ProductField label={isBn ? 'Opening Stock (প্রাথমিক স্টক)' : 'Opening Stock'} type="number" value={openingStock} onChange={setOpeningStock} />
+            <ProductField label={isBn ? 'Opening Stock' : 'Opening Stock'} type="number" value={openingStock} onChange={setOpeningStock} />
           )}
         </div>
       )}

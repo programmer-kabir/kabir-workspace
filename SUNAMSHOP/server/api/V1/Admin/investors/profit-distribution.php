@@ -7,118 +7,53 @@ $authUser   = AuthMiddleware::requireAuth('admin');
 $businessId = (int) ($authUser['business_id'] ?? 1);
 $pdo        = Database::connection();
 
-// Ensure profit distribution tables exist
-$pdo->exec(
-    "CREATE TABLE IF NOT EXISTS investor_profit_distributions (
-        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-        business_id INT UNSIGNED NOT NULL DEFAULT 1,
-        start_date DATE NOT NULL,
-        end_date DATE NOT NULL,
-        net_profit DECIMAL(14,2) NOT NULL DEFAULT 0.00,
-        phase TINYINT NOT NULL DEFAULT 1,
-        fixed_pct DECIMAL(5,2) NOT NULL DEFAULT 50.00,
-        shopper_pct DECIMAL(5,2) NOT NULL DEFAULT 30.00,
-        company_pct DECIMAL(5,2) NOT NULL DEFAULT 20.00,
-        investor_pool DECIMAL(14,2) NOT NULL DEFAULT 0.00,
-        company_share DECIMAL(14,2) NOT NULL DEFAULT 0.00,
-        note VARCHAR(255) NULL,
-        created_by INT UNSIGNED NULL,
-        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
-);
+function pdValidateDateRange(string $startDate, string $endDate): array
+{
+    $isValid = static function (string $d): bool {
+        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $d, $m) !== 1) {
+            return false;
+        }
+        return checkdate((int) $m[2], (int) $m[3], (int) $m[1]);
+    };
 
-$pdo->exec(
-    "CREATE TABLE IF NOT EXISTS investor_profit_payouts (
-        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-        distribution_id INT UNSIGNED NOT NULL,
-        investor_id INT UNSIGNED NOT NULL,
-        slot_code VARCHAR(32) NOT NULL,
-        full_name VARCHAR(150) NOT NULL,
-        phone VARCHAR(32) NOT NULL,
-        shopping_amount DECIMAL(14,2) NOT NULL DEFAULT 0.00,
-        fixed_amount DECIMAL(14,2) NOT NULL DEFAULT 0.00,
-        shopper_bonus DECIMAL(14,2) NOT NULL DEFAULT 0.00,
-        total_amount DECIMAL(14,2) NOT NULL DEFAULT 0.00,
-        status ENUM('pending','paid') NOT NULL DEFAULT 'pending',
-        paid_at DATETIME NULL,
-        KEY idx_dist (distribution_id),
-        KEY idx_inv (investor_id)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
-);
-
-if ($method === 'GET') {
-    PermissionMiddleware::requirePermission($authUser, 'investor.view');
-    $startDate = trim((string) ($_GET['start_date'] ?? date('Y-01-01')));
-    $endDate   = trim((string) ($_GET['end_date'] ?? date('Y-m-d')));
-
-    $cumStmt = $pdo->prepare(
-        'SELECT COALESCE(SUM(investor_pool), 0) FROM investor_profit_distributions WHERE business_id = :biz'
-    );
-    $cumStmt->execute([':biz' => $businessId]);
-    $cumulativeDistributed = (float) $cumStmt->fetchColumn();
-
-    $phase      = $cumulativeDistributed < 2000000.0 ? 1 : 2;
-    $fixedPct   = 50.0;
-    $shopperPct = $phase === 1 ? 30.0 : 10.0;
-    $companyPct = $phase === 1 ? 20.0 : 40.0;
-
-    // Fetch active investors + their shopping in [startDate, endDate]
-    $invStmt = $pdo->prepare(
-        "SELECT i.id, i.slot_code, COALESCE(NULLIF(TRIM(CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, ''))), ''), i.slot_code) AS full_name, '' AS phone, i.user_id, i.contact_id,
-                COALESCE((
-                    SELECT SUM(t.final_total)
-                    FROM transactions t
-                    WHERE t.business_id = :biz1
-                      AND t.type = 'sell'
-                      AND t.status = 'final'
-                      AND t.contact_id = i.contact_id
-                      AND DATE(t.transaction_date) BETWEEN :s1 AND :e1
-                ), 0) AS shopping_amount
-         FROM investors i
-         LEFT JOIN users u ON u.id = i.user_id
-         WHERE i.status IN ('approved', 'active', 'verified')
-           AND i.slot_code IS NOT NULL AND i.slot_code <> ''
-         ORDER BY i.slot_code ASC, i.id ASC"
-    );
-    $invStmt->execute([
-        ':biz1' => $businessId,
-        ':s1'   => $startDate,
-        ':e1'   => $endDate,
-    ]);
-    $investors = $invStmt->fetchAll(PDO::FETCH_ASSOC);
-    foreach ($investors as &$inv) {
-        $inv['id']              = (int) $inv['id'];
-        $inv['user_id']         = $inv['user_id'] ? (int) $inv['user_id'] : null;
-        $inv['shopping_amount'] = round((float) $inv['shopping_amount'], 2);
+    if (!$isValid($startDate) || !$isValid($endDate)) {
+        Response::error('Invalid date format. Use YYYY-MM-DD.', 422);
     }
-
-    $distStmt = $pdo->prepare(
-        "SELECT d.*,
-                (SELECT COUNT(*) FROM investor_profit_payouts p WHERE p.distribution_id = d.id) AS total_payouts,
-                (SELECT COUNT(*) FROM investor_profit_payouts p WHERE p.distribution_id = d.id AND p.status = 'paid') AS paid_count
-         FROM investor_profit_distributions d
-         WHERE d.business_id = :biz
-         ORDER BY d.id DESC
-         LIMIT 20"
-    );
-    $distStmt->execute([':biz' => $businessId]);
-    $distributions = $distStmt->fetchAll(PDO::FETCH_ASSOC);
-
-    $selectedDistId = (int) ($_GET['distribution_id'] ?? 0);
-    $payouts = [];
-    if ($selectedDistId > 0) {
-        $pStmt = $pdo->prepare(
-            'SELECT * FROM investor_profit_payouts WHERE distribution_id = :did ORDER BY slot_code ASC'
-        );
-        $pStmt->execute([':did' => $selectedDistId]);
-        $payouts = $pStmt->fetchAll(PDO::FETCH_ASSOC);
+    if ($startDate > $endDate) {
+        Response::error('start_date cannot be after end_date.', 422);
     }
+    return [$startDate, $endDate];
+}
 
-    // Auto-calculate net profit for the selected period (Sales - COGS - Expenses)
-    $revStmt = $pdo->prepare(
+function pdGetRecoveryTarget(PDO $pdo): float
+{
+    try {
+        $val = $pdo->query('SELECT target_amount FROM investor_settings WHERE id = 1 LIMIT 1')->fetchColumn();
+        $num = (float) ($val ?: 0);
+        return $num > 0 ? $num : 2000000.0;
+    } catch (Throwable) {
+        return 2000000.0;
+    }
+}
+
+function pdComputePhaseConfig(float $cumulativeDistributed, float $recoveryTarget): array
+{
+    $phase = $cumulativeDistributed < $recoveryTarget ? 1 : 2;
+    return [
+        'phase'       => $phase,
+        'fixed_pct'   => 50.0,
+        'shopper_pct' => $phase === 1 ? 30.0 : 10.0,
+        'company_pct' => $phase === 1 ? 20.0 : 40.0,
+    ];
+}
+
+function pdCalculateNetProfitBreakdown(PDO $pdo, int $businessId, string $startDate, string $endDate): array
+{
+    // Net line revenue (after line discounts, excluding tax, net of linked returns) & COGS
+    $lineStmt = $pdo->prepare(
         "SELECT
-            COALESCE(SUM(tsl.quantity * tsl.unit_price_inc_tax), 0) AS sales_total,
-            COALESCE(SUM(tsl.quantity * COALESCE(v.default_purchase_price, 0)), 0) AS cogs_total
+            COALESCE(SUM(GREATEST(0, tsl.quantity - COALESCE(tsl.quantity_returned, 0)) * COALESCE(tsl.unit_price, 0)), 0) AS sales_net_lines,
+            COALESCE(SUM(GREATEST(0, tsl.quantity - COALESCE(tsl.quantity_returned, 0)) * COALESCE(v.default_purchase_price, 0)), 0) AS cogs_total
          FROM transactions t
          INNER JOIN transaction_sell_lines tsl ON tsl.transaction_id = t.id
          LEFT JOIN variations v ON v.id = tsl.variation_id
@@ -127,33 +62,288 @@ if ($method === 'GET') {
            AND t.status = 'final'
            AND DATE(t.transaction_date) BETWEEN :sd AND :ed"
     );
-    $revStmt->execute([':biz' => $businessId, ':sd' => $startDate, ':ed' => $endDate]);
-    $revRow = $revStmt->fetch(PDO::FETCH_ASSOC) ?: ['sales_total' => 0, 'cogs_total' => 0];
+    $lineStmt->execute([':biz' => $businessId, ':sd' => $startDate, ':ed' => $endDate]);
+    $lineRow = $lineStmt->fetch(PDO::FETCH_ASSOC) ?: ['sales_net_lines' => 0, 'cogs_total' => 0];
 
-    $expStmt = $pdo->prepare(
-        "SELECT COALESCE(SUM(final_total), 0)
+    // Order-level discounts, standalone sell returns (not already deducted via quantity_returned), stock adjustments & expenses
+    $txStmt = $pdo->prepare(
+        "SELECT
+            COALESCE(SUM(CASE
+                WHEN type = 'sell' AND status = 'final' THEN
+                    (CASE WHEN discount_type = 'percentage'
+                        THEN total_before_tax * LEAST(100, GREATEST(0, COALESCE(discount_amount, 0))) / 100
+                        ELSE GREATEST(0, COALESCE(discount_amount, 0))
+                    END)
+                ELSE 0
+            END), 0) AS sell_discount,
+            COALESCE(SUM(CASE
+                WHEN type = 'sell_return' AND return_parent_id IS NULL THEN
+                    GREATEST(0, total_before_tax - (CASE WHEN discount_type = 'percentage'
+                        THEN total_before_tax * LEAST(100, GREATEST(0, COALESCE(discount_amount, 0))) / 100
+                        ELSE GREATEST(0, COALESCE(discount_amount, 0))
+                    END))
+                ELSE 0
+            END), 0) AS standalone_returns,
+            COALESCE(SUM(CASE
+                WHEN type = 'stock_adjustment' AND COALESCE(sub_type, 'decrease') = 'decrease' THEN final_total
+                ELSE 0
+            END), 0) AS stock_adjustment_loss,
+            COALESCE(SUM(CASE
+                WHEN type = 'stock_adjustment' THEN COALESCE(total_amount_recovered, 0)
+                ELSE 0
+            END), 0) AS stock_adjustment_recovered,
+            COALESCE(SUM(CASE
+                WHEN type = 'expense' THEN final_total
+                ELSE 0
+            END), 0) AS expenses_total
          FROM transactions
          WHERE business_id = :biz
-           AND type = 'expense'
-           AND status = 'final'
            AND DATE(transaction_date) BETWEEN :sd AND :ed"
     );
-    $expStmt->execute([':biz' => $businessId, ':sd' => $startDate, ':ed' => $endDate]);
-    $expensesTotal = (float) $expStmt->fetchColumn();
+    $txStmt->execute([':biz' => $businessId, ':sd' => $startDate, ':ed' => $endDate]);
+    $txRow = $txStmt->fetch(PDO::FETCH_ASSOC) ?: [];
 
-    $calculatedNetProfit = max(0.0, round((float) $revRow['sales_total'] - (float) $revRow['cogs_total'] - $expensesTotal, 2));
+    $salesNetLines   = round((float) ($lineRow['sales_net_lines'] ?? 0), 2);
+    $cogsTotal       = round((float) ($lineRow['cogs_total'] ?? 0), 2);
+    $sellDiscount    = round((float) ($txRow['sell_discount'] ?? 0), 2);
+    $standaloneRet   = round((float) ($txRow['standalone_returns'] ?? 0), 2);
+    $stockAdjNet     = round(
+        max(0.0, (float) ($txRow['stock_adjustment_loss'] ?? 0) - (float) ($txRow['stock_adjustment_recovered'] ?? 0)),
+        2
+    );
+    $expensesTotal   = round((float) ($txRow['expenses_total'] ?? 0), 2);
+
+    $rawNetProfit = round($salesNetLines - $sellDiscount - $standaloneRet - $cogsTotal - $stockAdjNet - $expensesTotal, 2);
+    $netProfit    = max(0.0, $rawNetProfit);
+
+    return [
+        'sales_net_lines'    => $salesNetLines,
+        'sell_discount'      => $sellDiscount,
+        'standalone_returns' => $standaloneRet,
+        'cogs_total'         => $cogsTotal,
+        'stock_adj_net'      => $stockAdjNet,
+        'expenses_total'     => $expensesTotal,
+        'raw_net_profit'     => $rawNetProfit,
+        'net_profit'         => $netProfit,
+    ];
+}
+
+function pdFetchActiveInvestors(PDO $pdo, int $businessId, string $startDate, string $endDate): array
+{
+    $stmt = $pdo->prepare(
+        "SELECT
+            i.id,
+            i.slot_code,
+            COALESCE(
+                NULLIF(TRIM(CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, ''))), ''),
+                i.slot_code
+            ) AS full_name,
+            COALESCE(u.phone, '') AS phone,
+            i.user_id,
+            GREATEST(0, COALESCE((
+                SELECT SUM(
+                    CASE
+                        WHEN t.type = 'sell' AND t.status = 'final' THEN t.final_total
+                        WHEN t.type = 'sell_return' THEN -t.final_total
+                        ELSE 0
+                    END
+                )
+                FROM transactions t
+                INNER JOIN contacts c ON c.id = t.contact_id
+                WHERE t.business_id = :biz1
+                  AND c.business_id = :biz2
+                  AND c.user_id = i.user_id
+                  AND i.user_id IS NOT NULL
+                  AND t.type IN ('sell', 'sell_return')
+                  AND DATE(t.transaction_date) BETWEEN :s1 AND :e1
+            ), 0)) AS shopping_amount
+         FROM investors i
+         LEFT JOIN users u ON u.id = i.user_id
+         WHERE i.status IN ('approved', 'active', 'verified')
+           AND i.slot_code IS NOT NULL
+           AND i.slot_code <> ''
+         ORDER BY i.slot_code ASC, i.id ASC"
+    );
+    $stmt->execute([
+        ':biz1' => $businessId,
+        ':biz2' => $businessId,
+        ':s1'   => $startDate,
+        ':e1'   => $endDate,
+    ]);
+    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+    foreach ($rows as &$inv) {
+        $inv['id']              = (int) $inv['id'];
+        $inv['user_id']         = $inv['user_id'] !== null ? (int) $inv['user_id'] : null;
+        $inv['phone']           = (string) ($inv['phone'] ?? '');
+        $inv['shopping_amount'] = round((float) $inv['shopping_amount'], 2);
+    }
+    unset($inv);
+
+    return $rows;
+}
+
+function pdComputeAllocations(
+    array $investors,
+    float $netProfit,
+    float $fixedPct,
+    float $shopperPct
+): array {
+    $slotCount     = count($investors);
+    $fixedPool     = round($netProfit * ($fixedPct / 100.0), 2);
+    $shopperPool   = round($netProfit * ($shopperPct / 100.0), 2);
+    $totalShopping = round(array_sum(array_map(static fn (array $r): float => (float) $r['shopping_amount'], $investors)), 2);
+
+    $activeShopperPool = $totalShopping > 0 ? $shopperPool : 0.0;
+    $unallocatedShopper = $totalShopping > 0 ? 0.0 : $shopperPool;
+    $investorPool = $slotCount > 0 ? round($fixedPool + $activeShopperPool, 2) : 0.0;
+    $companyShare = round($netProfit - $investorPool, 2);
+
+    $allocations = [];
+    if ($slotCount > 0) {
+        $fixedCents        = (int) round($fixedPool * 100);
+        $baseFixedCents    = intdiv($fixedCents, $slotCount);
+        $fixedRemainder    = $fixedCents - ($baseFixedCents * $slotCount);
+
+        $shopperCents      = (int) round($activeShopperPool * 100);
+        $allocatedShopCents = 0;
+        $topShopperIdx     = 0;
+        $topShopping       = -1.0;
+
+        foreach ($investors as $idx => $inv) {
+            $shop = (float) $inv['shopping_amount'];
+            if ($shop > $topShopping) {
+                $topShopping   = $shop;
+                $topShopperIdx = $idx;
+            }
+            $rowFixedCents = $baseFixedCents + ($idx === $slotCount - 1 ? $fixedRemainder : 0);
+            $rowShopCents  = ($totalShopping > 0 && $shop > 0)
+                ? (int) floor($shopperCents * ($shop / $totalShopping))
+                : 0;
+            $allocatedShopCents += $rowShopCents;
+
+            $allocations[] = [
+                'id'              => (int) $inv['id'],
+                'user_id'         => $inv['user_id'],
+                'slot_code'       => (string) $inv['slot_code'],
+                'full_name'       => (string) $inv['full_name'],
+                'phone'           => (string) $inv['phone'],
+                'shopping_amount' => round($shop, 2),
+                'fixed_cents'     => $rowFixedCents,
+                'shop_cents'      => $rowShopCents,
+            ];
+        }
+
+        if ($totalShopping > 0) {
+            $shopRemainder = $shopperCents - $allocatedShopCents;
+            if ($shopRemainder !== 0 && isset($allocations[$topShopperIdx])) {
+                $allocations[$topShopperIdx]['shop_cents'] += $shopRemainder;
+            }
+        }
+
+        foreach ($allocations as &$a) {
+            $a['fixed_amount']  = round($a['fixed_cents'] / 100, 2);
+            $a['shopper_bonus'] = round($a['shop_cents'] / 100, 2);
+            $a['total_amount']  = round(($a['fixed_cents'] + $a['shop_cents']) / 100, 2);
+            unset($a['fixed_cents'], $a['shop_cents']);
+        }
+        unset($a);
+    }
+
+    return [
+        'slot_count'           => $slotCount,
+        'total_shopping'       => $totalShopping,
+        'fixed_pool'           => $fixedPool,
+        'shopper_pool'         => $shopperPool,
+        'active_shopper_pool'  => $activeShopperPool,
+        'unallocated_shopper'  => $unallocatedShopper,
+        'investor_pool'        => $investorPool,
+        'company_share'        => $companyShare,
+        'allocations'          => $allocations,
+    ];
+}
+
+if ($method === 'GET') {
+    PermissionMiddleware::requireAnyPermission($authUser, ['investor.view', 'investor.manage']);
+    [$startDate, $endDate] = pdValidateDateRange(
+        trim((string) ($_GET['start_date'] ?? date('Y-m-01'))),
+        trim((string) ($_GET['end_date'] ?? date('Y-m-t')))
+    );
+
+    $recoveryTarget = pdGetRecoveryTarget($pdo);
+    $cumStmt = $pdo->prepare(
+        'SELECT COALESCE(SUM(investor_pool), 0) FROM investor_profit_distributions WHERE business_id = :biz'
+    );
+    $cumStmt->execute([':biz' => $businessId]);
+    $cumulativeDistributed = round((float) $cumStmt->fetchColumn(), 2);
+
+    $phaseCfg   = pdComputePhaseConfig($cumulativeDistributed, $recoveryTarget);
+    $breakdown  = pdCalculateNetProfitBreakdown($pdo, $businessId, $startDate, $endDate);
+    $investors  = pdFetchActiveInvestors($pdo, $businessId, $startDate, $endDate);
+    $preview    = pdComputeAllocations(
+        $investors,
+        $breakdown['net_profit'],
+        $phaseCfg['fixed_pct'],
+        $phaseCfg['shopper_pct']
+    );
+
+    $distStmt = $pdo->prepare(
+        "SELECT d.*,
+                (SELECT COUNT(*) FROM investor_profit_payouts p WHERE p.distribution_id = d.id) AS total_payouts,
+                (SELECT COUNT(*) FROM investor_profit_payouts p WHERE p.distribution_id = d.id AND p.status = 'paid') AS paid_count
+         FROM investor_profit_distributions d
+         WHERE d.business_id = :biz
+         ORDER BY d.id DESC
+         LIMIT 60"
+    );
+    $distStmt->execute([':biz' => $businessId]);
+    $distributions = $distStmt->fetchAll(PDO::FETCH_ASSOC);
+
+    $lockStmt = $pdo->prepare(
+        'SELECT id FROM investor_profit_distributions WHERE business_id = :biz AND start_date = :s AND end_date = :e LIMIT 1'
+    );
+    $lockStmt->execute([':biz' => $businessId, ':s' => $startDate, ':e' => $endDate]);
+    $lockedDistId = (int) ($lockStmt->fetchColumn() ?: 0);
+
+    $selectedDistId = (int) ($_GET['distribution_id'] ?? 0);
+    $payouts = [];
+    if ($selectedDistId > 0) {
+        $pStmt = $pdo->prepare(
+            'SELECT p.*
+             FROM investor_profit_payouts p
+             INNER JOIN investor_profit_distributions d ON d.id = p.distribution_id
+             WHERE p.distribution_id = :did
+               AND d.business_id = :biz
+             ORDER BY p.slot_code ASC, p.id ASC'
+        );
+        $pStmt->execute([':did' => $selectedDistId, ':biz' => $businessId]);
+        $payouts = $pStmt->fetchAll(PDO::FETCH_ASSOC);
+    }
 
     Response::json([
         'start_date'             => $startDate,
         'end_date'               => $endDate,
-        'calculated_net_profit'  => $calculatedNetProfit,
-        'cumulative_distributed' => round($cumulativeDistributed, 2),
-        'recovery_target'        => 2000000.0,
-        'phase'                  => $phase,
-        'fixed_pct'              => $fixedPct,
-        'shopper_pct'            => $shopperPct,
-        'company_pct'            => $companyPct,
-        'investors'              => $investors,
+        'calculated_net_profit'  => $breakdown['net_profit'],
+        'profit_breakdown'       => $breakdown,
+        'is_period_locked'       => $lockedDistId > 0,
+        'locked_distribution_id' => $lockedDistId > 0 ? $lockedDistId : null,
+        'cumulative_distributed' => $cumulativeDistributed,
+        'recovery_target'        => $recoveryTarget,
+        'phase'                  => $phaseCfg['phase'],
+        'fixed_pct'              => $phaseCfg['fixed_pct'],
+        'shopper_pct'            => $phaseCfg['shopper_pct'],
+        'company_pct'            => $phaseCfg['company_pct'],
+        'preview_summary'        => [
+            'slot_count'          => $preview['slot_count'],
+            'total_shopping'      => $preview['total_shopping'],
+            'fixed_pool'          => $preview['fixed_pool'],
+            'shopper_pool'        => $preview['shopper_pool'],
+            'active_shopper_pool' => $preview['active_shopper_pool'],
+            'unallocated_shopper' => $preview['unallocated_shopper'],
+            'investor_pool'       => $preview['investor_pool'],
+            'company_share'       => $preview['company_share'],
+        ],
+        'investors'              => $preview['allocations'],
         'distributions'          => $distributions,
         'payouts'                => $payouts,
     ]);
@@ -165,64 +355,58 @@ if ($method === 'POST') {
     $action = trim((string) ($input['action'] ?? 'create'));
 
     if ($action === 'create') {
-        $startDate = trim((string) ($input['start_date'] ?? date('Y-01-01')));
-        $endDate   = trim((string) ($input['end_date'] ?? date('Y-m-d')));
-        $netProfit = max(0.0, (float) ($input['net_profit'] ?? 0));
-        $note      = trim((string) ($input['note'] ?? ''));
-
-        if ($netProfit <= 0) {
-            Response::error('Net profit must be greater than 0.', 422);
-        }
-
-        $cumStmt = $pdo->prepare(
-            'SELECT COALESCE(SUM(investor_pool), 0) FROM investor_profit_distributions WHERE business_id = :biz'
+        [$startDate, $endDate] = pdValidateDateRange(
+            trim((string) ($input['start_date'] ?? date('Y-m-01'))),
+            trim((string) ($input['end_date'] ?? date('Y-m-t')))
         );
-        $cumStmt->execute([':biz' => $businessId]);
-        $cumulative = (float) $cumStmt->fetchColumn();
+        $note = mb_substr(trim((string) ($input['note'] ?? '')), 0, 255);
 
-        $phase      = $cumulative < 2000000.0 ? 1 : 2;
-        $fixedPct   = 50.0;
-        $shopperPct = $phase === 1 ? 30.0 : 10.0;
-        $companyPct = $phase === 1 ? 20.0 : 40.0;
+        $recoveryTarget = pdGetRecoveryTarget($pdo);
 
-        $fixedPool    = $netProfit * ($fixedPct / 100.0);
-        $shopperPool  = $netProfit * ($shopperPct / 100.0);
-        $investorPool = $fixedPool + $shopperPool;
-        $companyShare = $netProfit * ($companyPct / 100.0);
+        $result = Database::transaction(function (PDO $db) use (
+            $businessId, $startDate, $endDate, $note, $authUser, $recoveryTarget
+        ): array {
+            // Prevent duplicate distributions for the same business & period
+            $dupStmt = $db->prepare(
+                'SELECT id FROM investor_profit_distributions
+                 WHERE business_id = :biz AND start_date = :s AND end_date = :e
+                 LIMIT 1 FOR UPDATE'
+            );
+            $dupStmt->execute([':biz' => $businessId, ':s' => $startDate, ':e' => $endDate]);
+            if ($dupStmt->fetchColumn()) {
+                Response::error('Profit distribution for this period is already saved and locked.', 409);
+            }
 
-        $invStmt = $pdo->prepare(
-            "SELECT i.id, i.slot_code, COALESCE(NULLIF(TRIM(CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, ''))), ''), i.slot_code) AS full_name, '' AS phone, i.contact_id,
-                    COALESCE((
-                        SELECT SUM(t.final_total)
-                        FROM transactions t
-                        WHERE t.business_id = :biz1
-                          AND t.type = 'sell'
-                          AND t.status = 'final'
-                          AND t.contact_id = i.contact_id
-                          AND DATE(t.transaction_date) BETWEEN :s1 AND :e1
-                    ), 0) AS shopping_amount
-             FROM investors i
-             LEFT JOIN users u ON u.id = i.user_id
-             WHERE i.status IN ('approved', 'active', 'verified')
-               AND i.slot_code IS NOT NULL AND i.slot_code <> ''
-             ORDER BY i.slot_code ASC"
-        );
-        $invStmt->execute([':biz1' => $businessId, ':s1' => $startDate, ':e1' => $endDate]);
-        $investors = $invStmt->fetchAll(PDO::FETCH_ASSOC);
+            // Lock existing distributions for consistent phase determination
+            $cumStmt = $db->prepare(
+                'SELECT investor_pool FROM investor_profit_distributions WHERE business_id = :biz FOR UPDATE'
+            );
+            $cumStmt->execute([':biz' => $businessId]);
+            $cumulative = 0.0;
+            foreach ($cumStmt->fetchAll(PDO::FETCH_COLUMN) as $poolVal) {
+                $cumulative += (float) $poolVal;
+            }
 
-        if (count($investors) === 0) {
-            Response::error('No active investor slots found.', 422);
-        }
+            // Always recalculate net profit server-side (never trust client-submitted amount)
+            $breakdown = pdCalculateNetProfitBreakdown($db, $businessId, $startDate, $endDate);
+            $netProfit = $breakdown['net_profit'];
+            if ($netProfit <= 0) {
+                Response::error('Calculated net profit for this period must be greater than 0.', 422);
+            }
 
-        $slotCount     = count($investors);
-        $fixedPerSlot  = round($fixedPool / $slotCount, 2);
-        $totalShopping = array_sum(array_map(static fn ($r) => (float) $r['shopping_amount'], $investors));
+            $investors = pdFetchActiveInvestors($db, $businessId, $startDate, $endDate);
+            if (count($investors) === 0) {
+                Response::error('No active investor slots found.', 422);
+            }
 
-        $distId = Database::transaction(function (PDO $db) use (
-            $businessId, $startDate, $endDate, $netProfit, $phase,
-            $fixedPct, $shopperPct, $companyPct, $investorPool, $companyShare,
-            $note, $authUser, $investors, $fixedPerSlot, $shopperPool, $totalShopping
-        ): int {
+            $phaseCfg = pdComputePhaseConfig($cumulative, $recoveryTarget);
+            $calc     = pdComputeAllocations(
+                $investors,
+                $netProfit,
+                $phaseCfg['fixed_pct'],
+                $phaseCfg['shopper_pct']
+            );
+
             $db->prepare(
                 'INSERT INTO investor_profit_distributions
                  (business_id, start_date, end_date, net_profit, phase, fixed_pct, shopper_pct, company_pct, investor_pool, company_share, note, created_by)
@@ -232,14 +416,14 @@ if ($method === 'POST') {
                 ':s'    => $startDate,
                 ':e'    => $endDate,
                 ':np'   => $netProfit,
-                ':ph'   => $phase,
-                ':fp'   => $fixedPct,
-                ':sp'   => $shopperPct,
-                ':cp'   => $companyPct,
-                ':ip'   => round($investorPool, 2),
-                ':cs'   => round($companyShare, 2),
+                ':ph'   => $phaseCfg['phase'],
+                ':fp'   => $phaseCfg['fixed_pct'],
+                ':sp'   => $phaseCfg['shopper_pct'],
+                ':cp'   => $phaseCfg['company_pct'],
+                ':ip'   => $calc['investor_pool'],
+                ':cs'   => $calc['company_share'],
                 ':note' => $note !== '' ? $note : null,
-                ':uid'  => $authUser['id'],
+                ':uid'  => (int) $authUser['id'],
             ]);
             $did = (int) $db->lastInsertId();
 
@@ -248,62 +432,164 @@ if ($method === 'POST') {
                  (distribution_id, investor_id, slot_code, full_name, phone, shopping_amount, fixed_amount, shopper_bonus, total_amount)
                  VALUES (:did, :iid, :slot, :name, :phone, :shop, :fixed, :bonus, :tot)'
             );
-            foreach ($investors as $inv) {
-                $shop  = (float) $inv['shopping_amount'];
-                $bonus = $totalShopping > 0 ? round($shopperPool * ($shop / $totalShopping), 2) : 0.0;
-                $tot   = round($fixedPerSlot + $bonus, 2);
+            foreach ($calc['allocations'] as $alloc) {
                 $insP->execute([
                     ':did'   => $did,
-                    ':iid'   => (int) $inv['id'],
-                    ':slot'  => (string) $inv['slot_code'],
-                    ':name'  => (string) $inv['full_name'],
-                    ':phone' => (string) $inv['phone'],
-                    ':shop'  => round($shop, 2),
-                    ':fixed' => $fixedPerSlot,
-                    ':bonus' => $bonus,
-                    ':tot'   => $tot,
+                    ':iid'   => $alloc['id'],
+                    ':slot'  => $alloc['slot_code'],
+                    ':name'  => $alloc['full_name'],
+                    ':phone' => $alloc['phone'],
+                    ':shop'  => $alloc['shopping_amount'],
+                    ':fixed' => $alloc['fixed_amount'],
+                    ':bonus' => $alloc['shopper_bonus'],
+                    ':tot'   => $alloc['total_amount'],
                 ]);
             }
-            return $did;
+
+            InvestorService::writeAuditLog($db, (int) $authUser['id'], 'profit_distribution_created', null, [
+                'distribution_id'     => $did,
+                'start_date'          => $startDate,
+                'end_date'            => $endDate,
+                'net_profit'          => $netProfit,
+                'phase'               => $phaseCfg['phase'],
+                'investor_pool'       => $calc['investor_pool'],
+                'company_share'       => $calc['company_share'],
+                'unallocated_shopper' => $calc['unallocated_shopper'],
+                'slot_count'          => $calc['slot_count'],
+            ]);
+
+            return [
+                'distribution_id' => $did,
+                'investor_pool'   => $calc['investor_pool'],
+                'company_share'   => $calc['company_share'],
+                'slot_count'      => $calc['slot_count'],
+            ];
         });
 
-        Response::json(['message' => 'Profit distribution created.', 'distribution_id' => $distId], 201);
+        Response::json([
+            'message'         => 'Profit distribution created and locked.',
+            'distribution_id' => $result['distribution_id'],
+            'investor_pool'   => $result['investor_pool'],
+            'company_share'   => $result['company_share'],
+            'slot_count'      => $result['slot_count'],
+        ], 201);
     }
 
     if ($action === 'mark_paid') {
         $payoutId = (int) ($input['payout_id'] ?? 0);
         $distId   = (int) ($input['distribution_id'] ?? 0);
+
         if ($payoutId > 0) {
-            $pdo->prepare("UPDATE investor_profit_payouts SET status = 'paid', paid_at = NOW() WHERE id = :id")->execute([':id' => $payoutId]);
             $rowStmt = $pdo->prepare(
-                'SELECT p.total_amount, p.slot_code, i.user_id
+                "SELECT p.id, p.investor_id, p.distribution_id, p.total_amount, p.slot_code, p.status, i.user_id
                  FROM investor_profit_payouts p
+                 INNER JOIN investor_profit_distributions d ON d.id = p.distribution_id
                  INNER JOIN investors i ON i.id = p.investor_id
-                 WHERE p.id = :id LIMIT 1'
+                 WHERE p.id = :id AND d.business_id = :biz
+                 LIMIT 1"
             );
-            $rowStmt->execute([':id' => $payoutId]);
+            $rowStmt->execute([':id' => $payoutId, ':biz' => $businessId]);
             $r = $rowStmt->fetch(PDO::FETCH_ASSOC);
-            if ($r && !empty($r['user_id'])) {
-                $amt = number_format((float) $r['total_amount'], 2);
-                NotificationService::send(
-                    $pdo,
-                    $businessId,
-                    'user',
-                    (int) $r['user_id'],
-                    'payment',
-                    "লভ্যাংশ পরিশোধিত হয়েছে (৳{$amt})",
-                    "Profit Dividend Paid (৳{$amt})",
-                    "আপনার স্লট {$r['slot_code']}-এর লভ্যাংশ ৳{$amt} পরিশোধ করা হয়েছে।",
-                    "Your profit dividend of ৳{$amt} for slot {$r['slot_code']} has been paid.",
-                    '/investor'
-                );
+
+            if (!$r) {
+                Response::error('Payout record not found.', 404);
             }
+            if (($r['status'] ?? '') === 'paid') {
+                Response::json(['message' => 'Payout is already marked as paid.']);
+            }
+
+            $upd = $pdo->prepare(
+                "UPDATE investor_profit_payouts p
+                 INNER JOIN investor_profit_distributions d ON d.id = p.distribution_id
+                 SET p.status = 'paid', p.paid_at = NOW()
+                 WHERE p.id = :id AND d.business_id = :biz AND p.status = 'pending'"
+            );
+            $upd->execute([':id' => $payoutId, ':biz' => $businessId]);
+
+            if ($upd->rowCount() > 0) {
+                InvestorService::writeAuditLog($pdo, (int) $authUser['id'], 'profit_payout_paid', (int) $r['investor_id'], [
+                    'payout_id'       => $payoutId,
+                    'distribution_id' => (int) $r['distribution_id'],
+                    'slot_code'       => (string) $r['slot_code'],
+                    'amount'          => (float) $r['total_amount'],
+                ]);
+                if (!empty($r['user_id'])) {
+                    $amt = number_format((float) $r['total_amount'], 2);
+                    NotificationService::send(
+                        $pdo,
+                        $businessId,
+                        'user',
+                        (int) $r['user_id'],
+                        'payment',
+                        "লভ্যাংশ পরিশোধিত হয়েছে (৳{$amt})",
+                        "Profit Dividend Paid (৳{$amt})",
+                        "আপনার স্লট {$r['slot_code']}-এর লভ্যাংশ ৳{$amt} পরিশোধ করা হয়েছে।",
+                        "Your profit dividend of ৳{$amt} for slot {$r['slot_code']} has been paid.",
+                        '/investor'
+                    );
+                }
+            }
+
             Response::json(['message' => 'Payout marked as paid.']);
         }
+
         if ($distId > 0) {
-            $pdo->prepare("UPDATE investor_profit_payouts SET status = 'paid', paid_at = NOW() WHERE distribution_id = :did AND status = 'pending'")->execute([':did' => $distId]);
-            Response::json(['message' => 'All pending payouts marked as paid.']);
+            $dChk = $pdo->prepare(
+                'SELECT id FROM investor_profit_distributions WHERE id = :did AND business_id = :biz LIMIT 1'
+            );
+            $dChk->execute([':did' => $distId, ':biz' => $businessId]);
+            if (!$dChk->fetchColumn()) {
+                Response::error('Distribution record not found.', 404);
+            }
+
+            $pendingStmt = $pdo->prepare(
+                "SELECT p.id, p.investor_id, p.total_amount, p.slot_code, i.user_id
+                 FROM investor_profit_payouts p
+                 INNER JOIN investors i ON i.id = p.investor_id
+                 WHERE p.distribution_id = :did AND p.status = 'pending'"
+            );
+            $pendingStmt->execute([':did' => $distId]);
+            $pendingRows = $pendingStmt->fetchAll(PDO::FETCH_ASSOC);
+
+            if (count($pendingRows) === 0) {
+                Response::json(['message' => 'No pending payouts left for this distribution.', 'paid_count' => 0]);
+            }
+
+            $upd = $pdo->prepare(
+                "UPDATE investor_profit_payouts p
+                 INNER JOIN investor_profit_distributions d ON d.id = p.distribution_id
+                 SET p.status = 'paid', p.paid_at = NOW()
+                 WHERE p.distribution_id = :did AND d.business_id = :biz AND p.status = 'pending'"
+            );
+            $upd->execute([':did' => $distId, ':biz' => $businessId]);
+            $paidCount = $upd->rowCount();
+
+            InvestorService::writeAuditLog($pdo, (int) $authUser['id'], 'profit_distribution_mark_all_paid', null, [
+                'distribution_id' => $distId,
+                'paid_count'      => $paidCount,
+            ]);
+
+            foreach ($pendingRows as $r) {
+                if (!empty($r['user_id'])) {
+                    $amt = number_format((float) $r['total_amount'], 2);
+                    NotificationService::send(
+                        $pdo,
+                        $businessId,
+                        'user',
+                        (int) $r['user_id'],
+                        'payment',
+                        "লভ্যাংশ পরিশোধিত হয়েছে (৳{$amt})",
+                        "Profit Dividend Paid (৳{$amt})",
+                        "আপনার স্লট {$r['slot_code']}-এর লভ্যাংশ ৳{$amt} পরিশোধ করা হয়েছে।",
+                        "Your profit dividend of ৳{$amt} for slot {$r['slot_code']} has been paid.",
+                        '/investor'
+                    );
+                }
+            }
+
+            Response::json(['message' => "{$paidCount} pending payouts marked as paid.", 'paid_count' => $paidCount]);
         }
+
         Response::error('payout_id or distribution_id is required.', 422);
     }
 

@@ -15,6 +15,12 @@ interface SellReturnsFilterAndKpisProps {
   onAddReturn?: () => void;
   locationId: string;
   onLocationChange: (val: string) => void;
+  customers: { id: number; name: string }[];
+  contactId: string;
+  onContactChange: (val: string) => void;
+  users: { id: number; name: string }[];
+  createdBy: string;
+  onCreatedByChange: (val: string) => void;
   startDate: string;
   onStartDateChange: (val: string) => void;
   endDate: string;
@@ -31,6 +37,12 @@ export function SellReturnsFilterAndKpis({
   onToggleFilter,
   locationId,
   onLocationChange,
+  customers,
+  contactId,
+  onContactChange,
+  users,
+  createdBy,
+  onCreatedByChange,
   startDate,
   onStartDateChange,
   endDate,
@@ -153,7 +165,7 @@ export function SellReturnsFilterAndKpis({
       </div>
 
       {showFilter && (
-        <div className="bg-white rounded-2xl border border-slate-500/15 shadow-2xs p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs items-end">
+        <div className="bg-white rounded-2xl border border-slate-500/15 shadow-2xs p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs items-end">
           <div>
             <label className="block font-semibold opacity-70 mb-1">
               {isBn ? 'ব্যবসার শাখা' : 'Business Location'}
@@ -164,6 +176,36 @@ export function SellReturnsFilterAndKpis({
               options={[
                 { value: '', label: isBn ? 'সব শাখা' : 'All Locations' },
                 ...locations.map((l) => ({ value: String(l.id), label: l.name })),
+              ]}
+            />
+          </div>
+
+          <div>
+            <label className="block font-semibold opacity-70 mb-1">
+              {isBn ? 'কাস্টমার' : 'Customer'}
+            </label>
+            <SelectField
+              value={contactId}
+              searchable={true}
+              onChange={onContactChange}
+              options={[
+                { value: '', label: isBn ? 'সব কাস্টমার' : 'All Customers' },
+                ...customers.map((c) => ({ value: String(c.id), label: c.name })),
+              ]}
+            />
+          </div>
+
+          <div>
+            <label className="block font-semibold opacity-70 mb-1">
+              {isBn ? 'ইউজার / স্টাফ' : 'User'}
+            </label>
+            <SelectField
+              value={createdBy}
+              searchable={true}
+              onChange={onCreatedByChange}
+              options={[
+                { value: '', label: isBn ? 'সব ইউজার' : 'All Users' },
+                ...users.map((u) => ({ value: String(u.id), label: u.name })),
               ]}
             />
           </div>

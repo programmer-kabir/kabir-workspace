@@ -44,6 +44,8 @@ export interface PosCustomerItem {
   name: string;
   mobile: string | null;
   contact_id: string;
+  advance_balance?: string | number;
+  is_default?: number | boolean;
   is_approved_investor?: boolean;
 }
 
@@ -98,14 +100,15 @@ export function usePosTerminalData(opts: {
 
   const { data: custRes } = useQuery({
     queryKey: ['admin-pos-customers'],
-    queryFn: () => apiRequest<{ contacts: PosCustomerItem[] }>('/contacts/list?type=customer'),
+    queryFn: () => apiRequest<{ contacts: PosCustomerItem[] }>('/contacts/list?type=customer&status=active'),
     enabled: registerOpen,
   });
 
   useEffect(() => {
     const list = custRes?.contacts ?? [];
     if (list.length > 0 && !list.some((c) => Number(c.id) === Number(contactId))) {
-      setContactId(Number(list[0].id));
+      const def = list.find((c) => Boolean(Number(c.is_default ?? 0))) ?? list[0];
+      setContactId(Number(def.id));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [custRes?.contacts, contactId]);

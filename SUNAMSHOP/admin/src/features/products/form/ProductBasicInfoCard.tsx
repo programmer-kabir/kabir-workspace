@@ -2,7 +2,7 @@ import type { Dispatch, SetStateAction } from 'react';
 import { Layers } from 'lucide-react';
 import { SelectField } from '../../../components/ui/SelectField';
 import { ProductField } from './ProductField';
-import type { ProductMeta } from './productFormTypes';
+import { BARCODE_TYPES, type ProductMeta } from './productFormTypes';
 
 interface ProductBasicInfoCardProps {
   isBn: boolean;
@@ -15,6 +15,8 @@ interface ProductBasicInfoCardProps {
   setNameEn: (v: string) => void;
   sku: string;
   setSku: (v: string) => void;
+  barcodeType: string;
+  setBarcodeType: (v: string) => void;
   unitId: string;
   setUnitId: (v: string) => void;
   brandId: string;
@@ -37,7 +39,7 @@ interface ProductBasicInfoCardProps {
 
 export function ProductBasicInfoCard({
   isBn, meta, mainCategories, subCategories,
-  name, setName, nameEn, setNameEn, sku, setSku,
+  name, setName, nameEn, setNameEn, sku, setSku, barcodeType, setBarcodeType,
   unitId, setUnitId, brandId, setBrandId, categoryId, setCategoryId,
   subCategoryId, setSubCategoryId, locationIds, setLocationIds,
   enableStock, setEnableStock, notForSelling, setNotForSelling,
@@ -72,6 +74,17 @@ export function ProductBasicInfoCard({
           onChange={setSku}
           placeholder={isBn ? 'ফাঁকা রাখলে স্বয়ংক্রিয়ভাবে তৈরি হবে' : 'Blank to auto-generate'}
         />
+        <div>
+          <label className="block text-xs font-semibold opacity-75 mb-1.5">
+            {isBn ? 'বারকোড ধরন (Barcode Type)' : 'Barcode Type *'}
+          </label>
+          <SelectField
+            value={barcodeType}
+            onChange={setBarcodeType}
+            searchable={false}
+            options={BARCODE_TYPES.map(([val, label]) => ({ value: val, label }))}
+          />
+        </div>
         <div>
           <label className="block text-xs font-semibold opacity-75 mb-1.5">{isBn ? 'ইউনিট *' : 'Unit *'}</label>
           <SelectField

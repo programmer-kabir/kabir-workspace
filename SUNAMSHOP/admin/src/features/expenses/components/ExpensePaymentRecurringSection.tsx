@@ -221,10 +221,10 @@ export function ExpenseSummaryPayment({
           </div>
           <div>
             <label className="block font-semibold opacity-80 mb-1.5">
-              {isBn ? 'পরিশোধের তারিখ *' : 'Paid On *'}
+              {isBn ? 'পরিশোধের তারিখ ও সময় *' : 'Paid On *'}
             </label>
             <input
-              type="date"
+              type="datetime-local"
               value={paidOn}
               onChange={(e) => setPaidOn(e.target.value)}
               className="w-full px-3.5 py-2.5 border border-slate-500/25 rounded-xl text-xs"

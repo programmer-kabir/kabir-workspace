@@ -105,10 +105,10 @@ export function PurchasePaymentAndFooter({
 
             <div>
               <label className="block font-semibold opacity-75 mb-1.5">
-                {isBn ? 'পরিশোধের তারিখ *' : 'Paid On *'}
+                {isBn ? 'পরিশোধের তারিখ ও সময় *' : 'Paid On *'}
               </label>
               <input
-                type="date"
+                type="datetime-local"
                 value={paidOn}
                 onChange={(e) => setPaidOn(e.target.value)}
                 className="w-full px-3 py-2 text-xs border border-slate-500/20 bg-slate-500/5 rounded-xl ss-num"

@@ -30,10 +30,7 @@ Database::transaction(function (PDO $db) use ($id, $businessId, $authUser, $inpu
             Response::error('Payment amount must be greater than 0.', 422);
         }
         $methodName = trim((string) ($input['method'] ?? 'cash'));
-        $paidOn     = trim((string) ($input['paid_on'] ?? date('Y-m-d H:i:s')));
-        if (strlen($paidOn) === 10) {
-            $paidOn .= ' ' . date('H:i:s');
-        }
+        $paidOn     = BusinessRules::normalizeDateTime((string) ($input['paid_on'] ?? ''));
         $db->prepare(
             'INSERT INTO transaction_payments (business_id, transaction_id, contact_id, amount, method, payment_ref_no, paid_on, note, created_by)
              VALUES (:biz, :tx, :cid, :amt, :method, :ref, :paid_on, :note, :uid)'

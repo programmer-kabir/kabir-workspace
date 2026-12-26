@@ -45,9 +45,17 @@ final class CatalogCrud
             $params = [':biz' => $businessId];
 
             foreach ($writableFields as $col => $cast) {
+                $casted = self::castValue($input[$col] ?? null, $cast);
+                if ($table === 'units' && $col === 'base_unit_id' && $casted !== null) {
+                    $buChk = $pdo->prepare('SELECT id FROM units WHERE id = :id AND business_id = :biz LIMIT 1');
+                    $buChk->execute([':id' => (int) $casted, ':biz' => $businessId]);
+                    if (!$buChk->fetch()) {
+                        Response::error('Invalid base unit.', 422);
+                    }
+                }
                 $cols[]  = $col;
                 $marks[] = ':' . $col;
-                $params[':' . $col] = self::castValue($input[$col] ?? null, $cast);
+                $params[':' . $col] = $casted;
             }
 
             $sql = sprintf(
@@ -71,8 +79,19 @@ final class CatalogCrud
             $params = [':id' => $id, ':biz' => $businessId];
             foreach ($writableFields as $col => $cast) {
                 if (array_key_exists($col, $input)) {
+                    $casted = self::castValue($input[$col], $cast);
+                    if ($table === 'units' && $col === 'base_unit_id' && $casted !== null) {
+                        if ((int) $casted === $id) {
+                            Response::error('A unit cannot reference itself as its base unit.', 422);
+                        }
+                        $buChk = $pdo->prepare('SELECT id FROM units WHERE id = :id AND business_id = :biz LIMIT 1');
+                        $buChk->execute([':id' => (int) $casted, ':biz' => $businessId]);
+                        if (!$buChk->fetch()) {
+                            Response::error('Invalid base unit.', 422);
+                        }
+                    }
                     $sets[] = "{$col} = :{$col}";
-                    $params[':' . $col] = self::castValue($input[$col], $cast);
+                    $params[':' . $col] = $casted;
                 }
             }
 
@@ -138,9 +157,7 @@ final class CatalogCrud
             if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true)) {
                 Response::error('Unsupported image format (use JPG, PNG, WEBP, or GIF).', 422);
             }
-            $publicRoot = is_dir(dirname(__DIR__, 2) . '/public_html')
-                ? dirname(__DIR__, 2) . '/public_html'
-                : dirname(__DIR__, 2) . '/public';
+            $publicRoot = ImageService::publicRoot();
             $dir = $publicRoot . '/uploads/' . $subdir;
             if (!is_dir($dir)) {
                 mkdir($dir, 0755, true);

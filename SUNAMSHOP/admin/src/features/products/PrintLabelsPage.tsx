@@ -30,7 +30,10 @@ export function PrintLabelsPage() {
   const [showPrice, setShowPrice] = useState(true);
   const [priceSize, setPriceSize] = useState(14);
   const [priceTaxMode, setPriceTaxMode] = useState<'inc' | 'exc'>('inc');
+  const [showBarcodeNumber, setShowBarcodeNumber] = useState(true);
   const [barcodeSize, setBarcodeSize] = useState(12);
+  const [showLotNumber, setShowLotNumber] = useState(false);
+  const [lotSize, setLotSize] = useState(10);
   const [sheetPreset, setSheetPreset] = useState('20');
 
   const { data } = useQuery({
@@ -169,8 +172,14 @@ export function PrintLabelsPage() {
           setPriceSize={setPriceSize}
           priceTaxMode={priceTaxMode}
           setPriceTaxMode={setPriceTaxMode}
+          showBarcodeNumber={showBarcodeNumber}
+          setShowBarcodeNumber={setShowBarcodeNumber}
           barcodeSize={barcodeSize}
           setBarcodeSize={setBarcodeSize}
+          showLotNumber={showLotNumber}
+          setShowLotNumber={setShowLotNumber}
+          lotSize={lotSize}
+          setLotSize={setLotSize}
           sheetPreset={sheetPreset}
           setSheetPreset={setSheetPreset}
           sheetOptions={sheetOptions}
@@ -191,7 +200,10 @@ export function PrintLabelsPage() {
         varSize={varSize}
         showPrice={showPrice}
         priceSize={priceSize}
+        showBarcodeNumber={showBarcodeNumber}
         barcodeSize={barcodeSize}
+        showLotNumber={showLotNumber}
+        lotSize={lotSize}
       />
     </div>
   );

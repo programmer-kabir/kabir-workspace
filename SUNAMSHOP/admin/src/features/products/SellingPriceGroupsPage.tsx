@@ -55,6 +55,10 @@ export function SellingPriceGroupsPage() {
     const res = await fetch(`${API_BASE}/products/price-group-io?export=1`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
+    if (!res.ok) {
+      setIoMsg(isBn ? 'CSV এক্সপোর্ট ব্যর্থ হয়েছে।' : `Export failed (${res.status}).`);
+      return;
+    }
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -67,18 +71,28 @@ export function SellingPriceGroupsPage() {
   const importGroupPrices = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!file) return;
-    const fd = new FormData();
-    fd.append('file', file);
-    const res = await apiRequest<{ updated: number }>('/products/price-group-io', {
-      method: 'POST',
-      body: fd,
-    });
-    setIoMsg(
-      isBn
-        ? `${res.updated}টি গ্রুপ প্রাইস এন্ট্রি আপডেট হয়েছে।`
-        : `Updated ${res.updated} group price entries.`
-    );
-    setFile(null);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await apiRequest<{ updated: number }>('/products/price-group-io', {
+        method: 'POST',
+        body: fd,
+      });
+      setIoMsg(
+        isBn
+          ? `${res.updated}টি গ্রুপ প্রাইস এন্ট্রি আপডেট হয়েছে।`
+          : `Updated ${res.updated} group price entries.`
+      );
+      setFile(null);
+    } catch (err) {
+      setIoMsg(
+        err instanceof Error
+          ? err.message
+          : isBn
+            ? 'গ্রুপ প্রাইস ইমপোর্ট ব্যর্থ হয়েছে।'
+            : 'Group price import failed.'
+      );
+    }
   };
 
   const rows = (data?.price_groups ?? []).filter((g) =>
@@ -215,6 +229,24 @@ export function SellingPriceGroupsPage() {
             <span>{isBn ? 'আপলোড করুন' : 'Import CSV'}</span>
           </button>
         </form>
+
+        <ol className="list-decimal list-inside space-y-1 text-[11px] text-slate-600 bg-slate-50/70 rounded-xl border border-slate-200 p-3">
+          <li>
+            {isBn
+              ? 'উপরের "গ্রুপ প্রাইস CSV ডাউনলোড" বাটনে ক্লিক করে বর্তমান পণ্যের ফাইল নামান।'
+              : 'Export the selling price group prices CSV using the button above.'}
+          </li>
+          <li>
+            {isBn
+              ? 'প্রতিটি পণ্যের পাশে সংশ্লিষ্ট প্রাইস গ্রুপের নতুন বিক্রয়মূল্য আপডেট করুন।'
+              : 'Update the selling price for each group column without changing SKU headers.'}
+          </li>
+          <li>
+            {isBn
+              ? 'আপডেট করা CSV ফাইলটি সিলেক্ট করে "আপলোড করুন" বাটনে ক্লিক করুন।'
+              : 'Choose the edited CSV file and click Import CSV to apply prices.'}
+          </li>
+        </ol>
       </div>
 
       <Modal

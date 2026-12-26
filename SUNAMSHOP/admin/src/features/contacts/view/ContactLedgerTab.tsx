@@ -46,11 +46,47 @@ export function ContactLedgerTab({
           {isBn ? 'কন্টাক্ট প্রোফাইল' : 'Contact Details'}
         </h2>
         <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center gap-1.5 pb-1">
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                Number(c.is_active ?? 1) === 1
+                  ? 'bg-emerald-500/12 text-emerald-700'
+                  : 'bg-rose-500/12 text-rose-700'
+              }`}
+            >
+              {Number(c.is_active ?? 1) === 1
+                ? isBn ? 'সক্রিয় (Active)' : 'Active'
+                : isBn ? 'নিষ্ক্রিয় (Inactive)' : 'Inactive'}
+            </span>
+            <span className="px-2 py-0.5 rounded-full bg-slate-500/10 text-[10px] font-semibold uppercase">
+              {c.contact_kind === 'business'
+                ? isBn ? 'ব্যবসা (Business)' : 'Business'
+                : isBn ? 'ব্যক্তিগত (Individual)' : 'Individual'}
+            </span>
+          </div>
           <ProfileRow icon={MapPin} label={isBn ? 'ঠিকানা' : 'Address'} value={fullAddress} />
+          {c.shipping_address && (
+            <ProfileRow icon={MapPin} label={isBn ? 'শিপিং ঠিকানা' : 'Shipping Address'} value={c.shipping_address} />
+          )}
           <ProfileRow icon={Phone} label={isBn ? 'মোবাইল' : 'Mobile'} value={c.mobile || '—'} mono />
+          {c.alternate_number && (
+            <ProfileRow icon={Phone} label={isBn ? 'বিকল্প মোবাইল' : 'Alternate Phone'} value={c.alternate_number} mono />
+          )}
+          {c.landline && (
+            <ProfileRow icon={Phone} label={isBn ? 'ল্যান্ডলাইন' : 'Landline'} value={c.landline} mono />
+          )}
           <ProfileRow icon={Mail} label={isBn ? 'ইমেইল' : 'Email'} value={c.email || '—'} />
+          {c.dob && (
+            <ProfileRow icon={Hash} label={isBn ? 'জন্ম তারিখ' : 'Date of Birth'} value={String(c.dob).slice(0, 10)} mono />
+          )}
           <ProfileRow icon={Hash} label={isBn ? 'ট্যাক্স নম্বর' : 'Tax Number'} value={c.tax_number || '—'} mono />
           <ProfileRow icon={Users} label={isBn ? 'ক্রেতার গ্রুপ' : 'Customer Group'} value={c.customer_group_name || '—'} />
+          {c.crm_source && (
+            <ProfileRow icon={Users} label={isBn ? 'CRM সোর্স' : 'CRM Source'} value={c.crm_source} />
+          )}
+          {c.life_stage && (
+            <ProfileRow icon={Users} label={isBn ? 'লাইফ স্টেজ' : 'Life Stage'} value={c.life_stage} />
+          )}
           <ProfileRow
             icon={Shield}
             label="Credit Limit"
@@ -63,6 +99,11 @@ export function ContactLedgerTab({
             value={formatBDT(Number(c.advance_balance || 0))}
             mono
           />
+          {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((idx) => {
+            const val = c.custom_fields_json?.[`custom_field_${idx}`];
+            if (!val) return null;
+            return <ProfileRow key={idx} icon={Hash} label={`CF ${idx}`} value={String(val)} />;
+          })}
         </div>
       </div>
 

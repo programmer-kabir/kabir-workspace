@@ -30,6 +30,7 @@ export interface CatalogMeta {
   categories: { id: number; name: string }[];
   brands: { id: number; name: string }[];
   units: { id: number; short_name: string }[];
+  tax_rates?: { id: number; name: string; amount: string }[];
 }
 
 export interface ProductListSummary {

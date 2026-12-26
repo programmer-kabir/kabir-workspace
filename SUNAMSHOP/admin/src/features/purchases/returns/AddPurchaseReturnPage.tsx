@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, FileUp, RotateCcw } from 'lucide-react';
 import { apiRequest } from '../../../lib/api';
+import { toLocalDateTimeInput } from '../../../lib/formatters';
 import type { SearchProductItem } from '../../../components/ui/ProductSearchBox';
 import { SelectField } from '../../../components/ui/SelectField';
 import { AddPurchaseReturnItemsCard } from './AddPurchaseReturnItemsCard';
@@ -27,7 +28,8 @@ export function AddPurchaseReturnPage() {
   const [supplierId, setSupplierId] = useState('');
   const [locationId, setLocationId] = useState('');
   const [refNo, setRefNo] = useState('');
-  const [txDate, setTxDate] = useState(new Date().toISOString().slice(0, 10));
+  const [txDate, setTxDate] = useState(() => toLocalDateTimeInput());
+  const [taxId, setTaxId] = useState('');
   const [taxAmount, setTaxAmount] = useState('0');
   const [docFile, setDocFile] = useState<File | null>(null);
   const [lines, setLines] = useState<PurchaseReturnLine[]>([]);
@@ -44,10 +46,14 @@ export function AddPurchaseReturnPage() {
       }>('/products/list'),
   });
 
+  const { data: taxRes } = useQuery({
+    queryKey: ['admin-tax-rates'],
+    queryFn: () => apiRequest<{ tax_rates: { id: number; name: string; amount: string }[] }>('/settings/tax-rates'),
+  });
+
   useEffect(() => {
     if (meta?.locations?.length && !locationId) setLocationId(String(meta.locations[0].id));
-    if (meta?.suppliers?.length && !supplierId) setSupplierId(String(meta.suppliers[0].id));
-  }, [meta, locationId, supplierId]);
+  }, [meta, locationId]);
 
   const addItem = (item: SearchProductItem) => {
     setLines((p) =>
@@ -59,14 +65,21 @@ export function AddPurchaseReturnPage() {
               product_id: item.product_id,
               variation_id: item.variation_id,
               name: item.product_name,
+              current_stock: Math.round(Number(item.qty_available || 0)),
               quantity: 1,
               unit_price: Number(item.default_purchase_price || 0),
+              lot_number: '',
             },
           ]
     );
   };
 
-  const total = lines.reduce((s, l) => s + l.quantity * l.unit_price, 0) + Number(taxAmount || 0);
+  const subTotal = lines.reduce((s, l) => s + l.quantity * l.unit_price, 0);
+  const selectedTaxRate = taxId
+    ? Number((taxRes?.tax_rates ?? []).find((t) => String(t.id) === taxId)?.amount ?? 0)
+    : 0;
+  const effectiveTax = taxId ? (subTotal * selectedTaxRate) / 100 : Number(taxAmount || 0);
+  const total = subTotal + effectiveTax;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -78,7 +91,8 @@ export function AddPurchaseReturnPage() {
       fd.append('location_id', locationId);
       fd.append('ref_no', refNo);
       fd.append('transaction_date', txDate);
-      fd.append('tax_amount', taxAmount);
+      if (taxId) fd.append('tax_id', taxId);
+      fd.append('tax_amount', String(effectiveTax));
       fd.append('items', JSON.stringify(lines));
       if (docFile) fd.append('document', docFile);
 
@@ -164,9 +178,9 @@ export function AddPurchaseReturnPage() {
         </div>
 
         <div>
-          <label className="block font-semibold opacity-75 mb-1.5">{isBn ? 'তারিখ *' : 'Return Date *'}</label>
+          <label className="block font-semibold opacity-75 mb-1.5">{isBn ? 'তারিখ ও সময় *' : 'Return Date & Time *'}</label>
           <input
-            type="date"
+            type="datetime-local"
             value={txDate}
             onChange={(e) => setTxDate(e.target.value)}
             required
@@ -176,18 +190,18 @@ export function AddPurchaseReturnPage() {
 
         <div className="md:col-span-2">
           <label className="block font-semibold opacity-75 mb-1.5">
-            {isBn ? 'ডকুমেন্ট যোগ করুন (Max 20 MB)' : 'Attach Document (Max 20 MB)'}
+            {isBn ? 'ডকুমেন্ট যোগ করুন (PDF/Image, Max 20 MB)' : 'Attach Document (PDF/Image, Max 20 MB)'}
           </label>
           <label className="flex items-center gap-2.5 px-3 py-2 border border-dashed border-slate-500/30 bg-slate-500/5 hover:bg-slate-500/10 rounded-xl cursor-pointer transition-colors">
             <FileUp className="w-4 h-4 opacity-60 shrink-0" />
             <span className="truncate opacity-80">
               {docFile
                 ? docFile.name
-                : isBn ? 'ইমেজ বা ডকুমেন্ট ফাইল নির্বাচন করুন...' : 'Choose an image or document file...'}
+                : isBn ? 'PDF বা ইমেজ ফাইল নির্বাচন করুন...' : 'Choose a PDF or image file...'}
             </span>
             <input
               type="file"
-              accept="image/*"
+              accept="application/pdf,image/*"
               onChange={(e) => setDocFile(e.target.files?.[0] ?? null)}
               className="hidden"
             />
@@ -205,8 +219,14 @@ export function AddPurchaseReturnPage() {
         lines={lines}
         setLines={setLines}
         onAddItem={addItem}
-        taxAmount={taxAmount}
-        setTaxAmount={setTaxAmount}
+        taxRates={taxRes?.tax_rates ?? []}
+        taxId={taxId}
+        setTaxId={setTaxId}
+        taxAmount={taxId ? effectiveTax.toFixed(2) : taxAmount}
+        setTaxAmount={(v) => {
+          setTaxId('');
+          setTaxAmount(v);
+        }}
         total={total}
         saving={saving}
       />

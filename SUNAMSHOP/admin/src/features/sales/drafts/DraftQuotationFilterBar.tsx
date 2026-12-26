@@ -6,6 +6,15 @@ interface DraftQuotationFilterBarProps {
   locations: { id: number; name: string }[];
   locationId: string;
   setLocationId: (val: string) => void;
+  customers: { id: number; name: string }[];
+  contactId: string;
+  setContactId: (val: string) => void;
+  users: { id: number; name: string }[];
+  createdBy: string;
+  setCreatedBy: (val: string) => void;
+  products: { id: number; name: string; sku?: string }[];
+  productId: string;
+  setProductId: (val: string) => void;
   startDate: string;
   setStartDate: (val: string) => void;
   endDate: string;
@@ -19,6 +28,15 @@ export function DraftQuotationFilterBar({
   locations,
   locationId,
   setLocationId,
+  customers,
+  contactId,
+  setContactId,
+  users,
+  createdBy,
+  setCreatedBy,
+  products,
+  productId,
+  setProductId,
   startDate,
   setStartDate,
   endDate,
@@ -41,6 +59,63 @@ export function DraftQuotationFilterBar({
           options={[
             { value: '', label: isBn ? 'সব শাখা' : 'All Locations' },
             ...locations.map((l) => ({ value: String(l.id), label: l.name })),
+          ]}
+        />
+      </div>
+
+      <div>
+        <label className="block font-semibold opacity-70 mb-1">
+          {isBn ? 'কাস্টমার' : 'Customer'}
+        </label>
+        <SelectField
+          value={contactId}
+          searchable={true}
+          onChange={(val) => {
+            setContactId(val);
+            setPage(1);
+          }}
+          options={[
+            { value: '', label: isBn ? 'সব কাস্টমার' : 'All Customers' },
+            ...customers.map((c) => ({ value: String(c.id), label: c.name })),
+          ]}
+        />
+      </div>
+
+      <div>
+        <label className="block font-semibold opacity-70 mb-1">
+          {isBn ? 'ইউজার / স্টাফ' : 'User'}
+        </label>
+        <SelectField
+          value={createdBy}
+          searchable={true}
+          onChange={(val) => {
+            setCreatedBy(val);
+            setPage(1);
+          }}
+          options={[
+            { value: '', label: isBn ? 'সব ইউজার' : 'All Users' },
+            ...users.map((u) => ({ value: String(u.id), label: u.name })),
+          ]}
+        />
+      </div>
+
+      <div>
+        <label className="block font-semibold opacity-70 mb-1">
+          {isBn ? 'পণ্য' : 'Product'}
+        </label>
+        <SelectField
+          value={productId}
+          searchable={true}
+          onChange={(val) => {
+            setProductId(val);
+            setPage(1);
+          }}
+          options={[
+            { value: '', label: isBn ? 'সব পণ্য' : 'All Products' },
+            ...products.map((p) => ({
+              value: String(p.id),
+              label: p.sku ? `${p.name} (${p.sku})` : p.name,
+            })),
           ]}
         />
       </div>
@@ -75,12 +150,15 @@ export function DraftQuotationFilterBar({
         />
       </div>
 
-      <div className="flex items-center justify-end">
+      <div className="sm:col-span-2 flex items-center justify-end">
         <button
           type="button"
           disabled={activeFilterCount === 0}
           onClick={() => {
             setLocationId('');
+            setContactId('');
+            setCreatedBy('');
+            setProductId('');
             setStartDate('');
             setEndDate('');
             setPage(1);

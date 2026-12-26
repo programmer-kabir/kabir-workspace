@@ -13,6 +13,42 @@ $pdo        = Database::connection();
 $businessId = (int) $authUser['business_id'];
 [$input, $imagePath] = CatalogCrud::parseJsonOrMultipartWithImage('image', 'products', 'prod_' . $businessId);
 
+// Optional product brochure upload (PDF / Image, max 10 MB) — Hostinger public_html aware
+$brochurePath = null;
+if (isset($_FILES['brochure']) && is_array($_FILES['brochure'])) {
+    $bFile = $_FILES['brochure'];
+    $bErr  = (int) ($bFile['error'] ?? UPLOAD_ERR_NO_FILE);
+    if ($bErr !== UPLOAD_ERR_NO_FILE) {
+        if ($bErr !== UPLOAD_ERR_OK) {
+            Response::error('Brochure upload failed (check file size limit).', 422);
+        }
+        $bSize = (int) ($bFile['size'] ?? 0);
+        $bTmp  = (string) ($bFile['tmp_name'] ?? '');
+        if ($bSize <= 0 || $bSize > 10 * 1024 * 1024) {
+            Response::error('Brochure size must be between 1 byte and 10 MB.', 422);
+        }
+        if ($bTmp === '' || !is_uploaded_file($bTmp)) {
+            Response::error('Invalid brochure upload.', 422);
+        }
+        $finfo = new finfo(FILEINFO_MIME_TYPE);
+        $bMime = $finfo->file($bTmp) ?: '';
+        $bExtMap = ['application/pdf' => 'pdf', 'image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
+        if (!isset($bExtMap[$bMime])) {
+            Response::error('Brochure must be a PDF, JPG, PNG, or WEBP file.', 422);
+        }
+        $publicRoot = ImageService::publicRoot();
+        $bDir = $publicRoot . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'brochures';
+        if (!is_dir($bDir) && !@mkdir($bDir, 0755, true) && !is_dir($bDir)) {
+            Response::error('Unable to create brochures upload folder.', 500);
+        }
+        $bName = 'brochure_' . $businessId . '_' . bin2hex(random_bytes(8)) . '.' . $bExtMap[$bMime];
+        if (!move_uploaded_file($bTmp, $bDir . DIRECTORY_SEPARATOR . $bName)) {
+            Response::error('Failed to store brochure file.', 500);
+        }
+        $brochurePath = 'uploads/brochures/' . $bName;
+    }
+}
+
 $name   = trim((string) ($input['name'] ?? ''));
 $unitId = (int) ($input['unit_id'] ?? 0);
 if ($name === '' || $unitId <= 0) {
@@ -73,19 +109,28 @@ if (empty($variationsInput)) {
     ]];
 }
 
+$subUnitIdsRaw = array_values(array_unique(array_filter(array_map('intval', (array) ($input['sub_unit_ids'] ?? [])))));
+$subUnitIdsStr = !empty($subUnitIdsRaw) ? implode(',', $subUnitIdsRaw) : null;
+$expPeriod     = isset($input['expiry_period']) && $input['expiry_period'] !== '' ? (float) $input['expiry_period'] : null;
+$expPeriodType = in_array((string) ($input['expiry_period_type'] ?? ''), ['days', 'months'], true) ? (string) $input['expiry_period_type'] : null;
+$comboItems    = is_array($input['combo_items'] ?? null) ? $input['combo_items'] : [];
+
 $productId = Database::transaction(function (PDO $db) use (
-    $businessId, $authUser, $input, $name, $type, $unitId, $taxId, $taxType,
-    $taxRate, $enableStock, $sku, $locationIds, $variationsInput, $imagePath
+    $businessId, $authUser, $input, $name, $type, $unitId, $subUnitIdsStr, $taxId, $taxType,
+    $taxRate, $enableStock, $sku, $locationIds, $variationsInput, $imagePath, $brochurePath,
+    $expPeriod, $expPeriodType, $comboItems
 ): int {
     $db->prepare(
         'INSERT INTO products (
-            business_id, name, name_en, type, unit_id, brand_id, category_id, sub_category_id,
-            tax_id, tax_type, enable_stock, alert_quantity, sku, barcode_type,
-            image, warranty_id, not_for_selling, description, description_en, custom_fields_json
+            business_id, name, name_en, type, unit_id, sub_unit_ids, brand_id, category_id, sub_category_id,
+            tax_id, tax_type, enable_stock, enable_imei, alert_quantity, sku, barcode_type,
+            weight, rack, row_pos, position, expiry_period, expiry_period_type,
+            image, brochure_path, warranty_id, not_for_selling, description, description_en, custom_fields_json
          ) VALUES (
-            :biz, :name, :name_en, :type, :unit, :brand, :cat, :subcat,
-            :tax, :tax_type, :enable_stock, :alert_qty, :sku, :barcode_type,
-            :image, :warranty, :nfs, :desc, :desc_en, :custom
+            :biz, :name, :name_en, :type, :unit, :sub_units, :brand, :cat, :subcat,
+            :tax, :tax_type, :enable_stock, :enable_imei, :alert_qty, :sku, :barcode_type,
+            :weight, :rack, :row_pos, :position, :exp_p, :exp_pt,
+            :image, :brochure, :warranty, :nfs, :desc, :desc_en, :custom
          )'
     )->execute([
         ':biz'          => $businessId,
@@ -93,16 +138,25 @@ $productId = Database::transaction(function (PDO $db) use (
         ':name_en'      => trim((string) ($input['name_en'] ?? '')) ?: null,
         ':type'         => $type,
         ':unit'         => $unitId,
+        ':sub_units'    => $subUnitIdsStr,
         ':brand'        => !empty($input['brand_id']) ? (int) $input['brand_id'] : null,
         ':cat'          => !empty($input['category_id']) ? (int) $input['category_id'] : null,
         ':subcat'       => !empty($input['sub_category_id']) ? (int) $input['sub_category_id'] : null,
         ':tax'          => $taxId,
         ':tax_type'     => $taxType,
         ':enable_stock' => $enableStock,
+        ':enable_imei'  => !empty($input['enable_imei']) ? 1 : 0,
         ':alert_qty'    => (float) ($input['alert_quantity'] ?? 0),
         ':sku'          => $sku,
-        ':barcode_type' => trim((string) ($input['barcode_type'] ?? 'C128')),
+        ':barcode_type' => trim((string) ($input['barcode_type'] ?? 'C128')) ?: 'C128',
+        ':weight'       => trim((string) ($input['weight'] ?? '')) ?: null,
+        ':rack'         => trim((string) ($input['rack'] ?? '')) ?: null,
+        ':row_pos'      => trim((string) ($input['row_pos'] ?? '')) ?: null,
+        ':position'     => trim((string) ($input['position'] ?? '')) ?: null,
+        ':exp_p'        => $expPeriod,
+        ':exp_pt'       => $expPeriodType,
         ':image'        => $imagePath,
+        ':brochure'     => $brochurePath,
         ':warranty'     => !empty($input['warranty_id']) ? (int) $input['warranty_id'] : null,
         ':nfs'          => !empty($input['not_for_selling']) ? 1 : 0,
         ':desc'         => trim((string) ($input['description'] ?? '')),
@@ -149,7 +203,8 @@ $productId = Database::transaction(function (PDO $db) use (
 
         $dppInc = $dpp * (1 + $taxRate / 100);
         $dspInc = $taxType === 'inclusive' ? $dsp : $dsp * (1 + $taxRate / 100);
-        $subSku = trim((string) ($v['sub_sku'] ?? ($idx === 0 ? $sku : $sku . '-' . ($idx + 1))));
+        $rawSubSku = trim((string) ($v['sub_sku'] ?? ''));
+        $subSku = $rawSubSku !== '' ? $rawSubSku : ($idx === 0 ? $sku : $sku . '-' . ($idx + 1));
 
         $insVar->execute([
             ':pid'     => $pid,
@@ -196,6 +251,43 @@ $productId = Database::transaction(function (PDO $db) use (
                     ':pp'     => $dpp,
                     ':pp_inc' => $dppInc,
                 ]);
+            }
+        }
+    }
+
+    if ($type === 'combo' && !empty($comboItems)) {
+        $mergedCombo = [];
+        foreach ($comboItems as $ci) {
+            $cvid = (int) ($ci['component_variation_id'] ?? $ci['variation_id'] ?? 0);
+            $cqty = max(0.0001, (float) ($ci['quantity'] ?? 1));
+            if ($cvid > 0) {
+                $mergedCombo[$cvid] = ($mergedCombo[$cvid] ?? 0.0) + $cqty;
+            }
+        }
+        if (!empty($mergedCombo)) {
+            $chkComp = $db->prepare(
+                'SELECT v.id AS variation_id, v.product_id
+                 FROM variations v
+                 INNER JOIN products p ON p.id = v.product_id
+                 WHERE v.id = :vid AND p.business_id = :biz AND p.id <> :self
+                 LIMIT 1'
+            );
+            $insCombo = $db->prepare(
+                'INSERT INTO combo_product_items (business_id, product_id, component_product_id, component_variation_id, quantity)
+                 VALUES (:biz, :pid, :cpid, :cvid, :qty)'
+            );
+            foreach ($mergedCombo as $cvid => $cqty) {
+                $chkComp->execute([':vid' => $cvid, ':biz' => $businessId, ':self' => $pid]);
+                $comp = $chkComp->fetch(PDO::FETCH_ASSOC);
+                if ($comp) {
+                    $insCombo->execute([
+                        ':biz'  => $businessId,
+                        ':pid'  => $pid,
+                        ':cpid' => (int) $comp['product_id'],
+                        ':cvid' => (int) $comp['variation_id'],
+                        ':qty'  => $cqty,
+                    ]);
+                }
             }
         }
     }

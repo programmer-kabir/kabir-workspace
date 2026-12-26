@@ -14,8 +14,8 @@ $id         = (int) ($_GET['id'] ?? 0);
 $nameExpr  = UserModel::nameExpr('u');
 $photoExpr = UserModel::publicPhotoExpr('u');
 $stmt = $pdo->prepare(
-    "SELECT c.*, u.prefix, u.first_name, u.middle_name, u.last_name,
-            {$nameExpr} AS name, u.email, u.phone AS mobile, {$photoExpr} AS image, u.is_active,
+    "SELECT c.*, c.is_active AS contact_is_active, u.prefix, u.first_name, u.middle_name, u.last_name,
+            {$nameExpr} AS name, u.email, u.phone AS mobile, {$photoExpr} AS image, u.is_active AS user_is_active,
             cg.name AS customer_group_name
      FROM contacts c
      INNER JOIN users u ON u.id = c.user_id
@@ -30,21 +30,28 @@ if (!$contact) {
     Response::error('Contact not found.', 404);
 }
 
-PermissionMiddleware::requirePermission(
+PermissionMiddleware::requireAnyPermission(
     $authUser,
-    $contact['type'] === 'supplier' ? 'supplier.view' : 'customer.view'
+    $contact['type'] === 'supplier'
+        ? ['supplier.view']
+        : ($contact['type'] === 'both' ? ['customer.view', 'supplier.view'] : ['customer.view'])
 );
 
-$contact['custom_fields_json'] = is_string($contact['custom_fields_json'])
+$contact['custom_fields_json'] = is_string($contact['custom_fields_json'] ?? null)
     ? (json_decode($contact['custom_fields_json'], true) ?? [])
     : [];
+$rawAssigned = is_string($contact['assigned_to_json'] ?? null)
+    ? (json_decode($contact['assigned_to_json'], true) ?? [])
+    : [];
+$contact['assigned_to'] = array_values(array_unique(array_filter(array_map('intval', is_array($rawAssigned) ? $rawAssigned : []))));
+$contact['is_active'] = (int) ($contact['contact_is_active'] ?? 1);
 
 $txStmt = $pdo->prepare(
     'SELECT id, type, status, payment_status, invoice_no, ref_no, transaction_date, final_total
      FROM transactions
      WHERE business_id = :biz AND contact_id = :cid
      ORDER BY transaction_date DESC, id DESC
-     LIMIT 100'
+     LIMIT 200'
 );
 $txStmt->execute([':biz' => $businessId, ':cid' => $id]);
 $transactions = $txStmt->fetchAll();
@@ -55,64 +62,87 @@ $payStmt = $pdo->prepare(
      LEFT JOIN transactions t ON t.id = tp.transaction_id
      WHERE tp.business_id = :biz AND tp.contact_id = :cid
      ORDER BY tp.paid_on DESC, tp.id DESC
-     LIMIT 100'
+     LIMIT 200'
 );
 $payStmt->execute([':biz' => $businessId, ':cid' => $id]);
 $payments = $payStmt->fetchAll();
 
-$totalSell           = 0.0;
-$totalSellReturn     = 0.0;
-$totalPurchase       = 0.0;
-$totalPurchaseReturn = 0.0;
+// Exact full-history SQL aggregates (fixes LIMIT 100 ledger truncation bug)
+$aggTxStmt = $pdo->prepare(
+    "SELECT
+        COALESCE(SUM(CASE WHEN type = 'sell' AND status = 'final' THEN final_total ELSE 0 END), 0) AS total_sell,
+        COALESCE(SUM(CASE WHEN type = 'sell_return' THEN final_total ELSE 0 END), 0) AS total_sell_return,
+        COALESCE(SUM(CASE WHEN type = 'purchase' AND status = 'received' THEN final_total ELSE 0 END), 0) AS total_purchase,
+        COALESCE(SUM(CASE WHEN type = 'purchase_return' THEN final_total ELSE 0 END), 0) AS total_purchase_return
+     FROM transactions
+     WHERE business_id = :biz AND contact_id = :cid"
+);
+$aggTxStmt->execute([':biz' => $businessId, ':cid' => $id]);
+$txAgg = $aggTxStmt->fetch(PDO::FETCH_ASSOC) ?: [];
 
-foreach ($transactions as $t) {
-    $amt = (float) $t['final_total'];
-    if ($t['type'] === 'sell' && $t['status'] === 'final') {
-        $totalSell += $amt;
-    } elseif ($t['type'] === 'sell_return') {
-        $totalSellReturn += $amt;
-    } elseif ($t['type'] === 'purchase' && $t['status'] === 'received') {
-        $totalPurchase += $amt;
-    } elseif ($t['type'] === 'purchase_return') {
-        $totalPurchaseReturn += $amt;
-    }
-}
+$aggPayStmt = $pdo->prepare(
+    "SELECT
+        COALESCE(SUM(CASE
+            WHEN t.type = 'purchase' AND t.status = 'received' THEN tp.amount
+            WHEN t.type = 'purchase_return' THEN -tp.amount
+            ELSE 0
+        END), 0) AS total_purchase_paid,
+        COALESCE(SUM(CASE
+            WHEN t.type = 'sell' AND t.status = 'final' THEN tp.amount
+            WHEN t.type = 'sell_return' THEN -tp.amount
+            ELSE 0
+        END), 0) AS total_sell_paid,
+        COALESCE(SUM(CASE WHEN tp.transaction_id IS NULL THEN tp.amount ELSE 0 END), 0) AS total_unlinked_paid
+     FROM transaction_payments tp
+     LEFT JOIN transactions t ON t.id = tp.transaction_id
+     WHERE tp.business_id = :biz AND tp.contact_id = :cid"
+);
+$aggPayStmt->execute([':biz' => $businessId, ':cid' => $id]);
+$payAgg = $aggPayStmt->fetch(PDO::FETCH_ASSOC) ?: [];
 
-$totalSellPaid     = 0.0;
-$totalPurchasePaid = 0.0;
-foreach ($payments as $p) {
-    $amt = (float) $p['amount'];
-    if (($p['tx_type'] ?? '') === 'purchase' || ($p['tx_type'] ?? '') === 'purchase_return') {
-        $totalPurchasePaid += (($p['tx_type'] === 'purchase_return') ? -$amt : $amt);
-    } else {
-        $totalSellPaid += ((($p['tx_type'] ?? '') === 'sell_return') ? -$amt : $amt);
-    }
+$totalSell           = (float) ($txAgg['total_sell'] ?? 0);
+$totalSellReturn     = (float) ($txAgg['total_sell_return'] ?? 0);
+$totalPurchase       = (float) ($txAgg['total_purchase'] ?? 0);
+$totalPurchaseReturn = (float) ($txAgg['total_purchase_return'] ?? 0);
+$totalSellPaid       = (float) ($payAgg['total_sell_paid'] ?? 0);
+$totalPurchasePaid   = (float) ($payAgg['total_purchase_paid'] ?? 0);
+$totalUnlinkedPaid   = (float) ($payAgg['total_unlinked_paid'] ?? 0);
+
+$docCount = 0;
+try {
+    $dcStmt = $pdo->prepare('SELECT COUNT(*) FROM contact_documents WHERE business_id = :biz AND contact_id = :cid');
+    $dcStmt->execute([':biz' => $businessId, ':cid' => $id]);
+    $docCount = (int) $dcStmt->fetchColumn();
+} catch (Throwable) {
+    $docCount = 0;
 }
 
 $opening = (float) $contact['opening_balance'];
 if ($contact['type'] === 'supplier') {
     $netInvoiced = $totalPurchase - $totalPurchaseReturn;
-    $totalPaid   = $totalPurchasePaid;
+    $totalPaid   = $totalPurchasePaid + $totalUnlinkedPaid;
     $totalRet    = $totalPurchaseReturn;
 } elseif ($contact['type'] === 'customer') {
     $netInvoiced = $totalSell - $totalSellReturn;
-    $totalPaid   = $totalSellPaid;
+    $totalPaid   = $totalSellPaid + $totalUnlinkedPaid;
     $totalRet    = $totalSellReturn;
 } else {
     $netInvoiced = ($totalSell - $totalSellReturn) - ($totalPurchase - $totalPurchaseReturn);
-    $totalPaid   = $totalSellPaid - $totalPurchasePaid;
+    $totalPaid   = ($totalSellPaid + $totalUnlinkedPaid) - $totalPurchasePaid;
     $totalRet    = $totalSellReturn + $totalPurchaseReturn;
 }
 
 Response::json([
-    'contact'      => $contact,
-    'ledger'       => [
+    'contact'          => $contact,
+    'documents_count'  => $docCount,
+    'ledger_truncated' => (count($transactions) >= 200 || count($payments) >= 200),
+    'ledger'           => [
         'opening_balance' => $opening,
         'total_invoiced'  => $netInvoiced,
         'total_returns'   => $totalRet,
         'total_paid'      => $totalPaid,
         'balance_due'     => $opening + $netInvoiced - $totalPaid,
     ],
-    'transactions' => $transactions,
-    'payments'     => $payments,
+    'transactions'    => $transactions,
+    'payments'        => $payments,
 ]);

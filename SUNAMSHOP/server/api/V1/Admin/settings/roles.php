@@ -10,6 +10,20 @@ $businessId = (int) $authUser['business_id'];
 if ($method === 'GET') {
     PermissionMiddleware::requirePermission($authUser, 'role.view');
 
+    // Ensure dedicated Company Agreement permissions exist in the matrix (idempotent)
+    $ensurePerms = [
+        ['agreement.view', 'Investors', 'View & Download Company Agreement'],
+        ['agreement.manage', 'Investors', 'Upload / Replace Company Agreement'],
+    ];
+    $chkPerm = $pdo->prepare('SELECT id FROM permissions WHERE name = :n LIMIT 1');
+    $insPerm = $pdo->prepare('INSERT INTO permissions (name, group_name, label) VALUES (:n, :g, :l)');
+    foreach ($ensurePerms as [$pName, $pGroup, $pLabel]) {
+        $chkPerm->execute([':n' => $pName]);
+        if (!$chkPerm->fetchColumn()) {
+            $insPerm->execute([':n' => $pName, ':g' => $pGroup, ':l' => $pLabel]);
+        }
+    }
+
     $permsStmt = $pdo->query('SELECT id, name, group_name, label FROM permissions ORDER BY id ASC');
     $allPermissions = $permsStmt->fetchAll();
 

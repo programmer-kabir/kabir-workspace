@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from '../../../lib/api';
+import { toLocalDateTimeInput } from '../../../lib/formatters';
 import { useAuth } from '../../../lib/auth-context';
 import type { SearchProductItem } from '../../../components/ui/ProductSearchBox';
 import type { PrintableSaleDetail } from '../../../components/print/ReceiptPrintModal';
@@ -29,10 +30,10 @@ export function useSaleForm(isBn: boolean, id?: string) {
   }, [queryStatus, isEdit]);
 
   const [locationId, setLocationId] = useState<number>(() => locations[0]?.id ?? 1);
-  const [contactId, setContactId] = useState<number>(1);
+  const [contactId, setContactId] = useState<number>(0);
   const [commissionAgent, setCommissionAgent] = useState('');
   const [invoiceNo, setInvoiceNo] = useState('');
-  const [txDate, setTxDate] = useState(new Date().toISOString().slice(0, 10));
+  const [txDate, setTxDate] = useState(() => toLocalDateTimeInput());
   const [lines, setLines] = useState<SaleLine[]>([]);
 
   const [discType, setDiscType] = useState<'fixed' | 'percentage'>('fixed');
@@ -46,7 +47,7 @@ export function useSaleForm(isBn: boolean, id?: string) {
   const [staffNote, setStaffNote] = useState('');
 
   const [paidAmount, setPaidAmount] = useState('0');
-  const [paidOn, setPaidOn] = useState(new Date().toISOString().slice(0, 10));
+  const [paidOn, setPaidOn] = useState(() => toLocalDateTimeInput());
   const [payMethod, setPayMethod] = useState('cash');
   const [payNote, setPayNote] = useState('');
 
@@ -54,6 +55,8 @@ export function useSaleForm(isBn: boolean, id?: string) {
   const [newCustName, setNewCustName] = useState('');
   const [newCustMobile, setNewCustMobile] = useState('');
   const [newCustEmail, setNewCustEmail] = useState('');
+  const [newCustAddress, setNewCustAddress] = useState('');
+  const [newCustMore, setNewCustMore] = useState({ businessName: '', taxNo: '', creditLimit: '', openingBalance: '' });
 
   const [printDocs, setPrintDocs] = useState<PrintableSaleDetail[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -69,7 +72,7 @@ export function useSaleForm(isBn: boolean, id?: string) {
   });
   const { data: custRes } = useQuery({
     queryKey: ['admin-sale-customers'],
-    queryFn: () => apiRequest<{ contacts: SaleCustomerItem[] }>('/contacts/list?type=customer'),
+    queryFn: () => apiRequest<{ contacts: SaleCustomerItem[] }>('/contacts/list?type=customer&status=active'),
   });
   const { data: taxRes } = useQuery({
     queryKey: ['admin-tax-rates'],
@@ -92,7 +95,8 @@ export function useSaleForm(isBn: boolean, id?: string) {
     if (isEdit) return;
     const list = custRes?.contacts ?? [];
     if (list.length > 0 && !list.some((c) => Number(c.id) === Number(contactId))) {
-      setContactId(Number(list[0].id));
+      const def = list.find((c) => Boolean(Number(c.is_default ?? 0))) ?? list[0];
+      setContactId(Number(def.id));
     }
   }, [custRes?.contacts, contactId, isEdit]);
 
@@ -104,7 +108,7 @@ export function useSaleForm(isBn: boolean, id?: string) {
     setContactId(Number(s.contact_id ?? 1));
     setCommissionAgent(s.commission_agent ? String(s.commission_agent) : '');
     setInvoiceNo(String(s.invoice_no ?? ''));
-    setTxDate(String(s.transaction_date ?? '').slice(0, 10) || new Date().toISOString().slice(0, 10));
+    setTxDate(s.transaction_date ? toLocalDateTimeInput(String(s.transaction_date)) : toLocalDateTimeInput());
     setDiscType(s.discount_type === 'percentage' ? 'percentage' : 'fixed');
     setDiscAmount(String(s.discount_amount ?? '0'));
     setOrderTaxId(s.tax_id ? String(s.tax_id) : '');
@@ -198,10 +202,10 @@ export function useSaleForm(isBn: boolean, id?: string) {
     [custRes?.contacts, contactId]
   );
   const netBeforeInvestorDiscount = Math.max(0, taxable + orderTaxAmt + Number(shippingCharges || 0));
-  const investorDiscountAmt = selectedCustomer?.is_approved_investor
-    ? Math.round(netBeforeInvestorDiscount * 0.02 * 100) / 100
-    : 0;
-  const grandTotal = Math.ceil(Math.max(0, Math.round((netBeforeInvestorDiscount - investorDiscountAmt) * 100) / 100));
+  // Turned off per official agreement Clause 9
+  void selectedCustomer;
+  const investorDiscountAmt = 0;
+  const grandTotal = Math.ceil(Math.max(0, Math.round(netBeforeInvestorDiscount * 100) / 100));
 
   const saveSale = async (mode: 'paid' | 'due' | 'print' | 'default') => {
     if (lines.length === 0) return setError('কমপক্ষে একটি পণ্য যোগ করুন।');
@@ -266,16 +270,30 @@ export function useSaleForm(isBn: boolean, id?: string) {
 
   const handleQuickCustomer = async (e: FormEvent) => {
     e.preventDefault();
-    if (!newCustName.trim()) return;
-    const created = await apiRequest<{ id: number }>('/contacts/create', {
-      method: 'POST',
-      body: JSON.stringify({
-        type: 'customer', first_name: newCustName.trim(), mobile: newCustMobile.trim(), email: newCustEmail.trim(),
-      }),
-    });
-    await qc.invalidateQueries({ queryKey: ['admin-sale-customers'] });
-    setContactId(created.id);
-    setNewCustName(''); setNewCustMobile(''); setNewCustEmail(''); setCustModal(false);
+    if (!newCustMobile.trim()) return;
+    try {
+      const created = await apiRequest<{ id: number }>('/contacts/create', {
+        method: 'POST',
+        body: JSON.stringify({
+          type: 'customer',
+          first_name: newCustName.trim(),
+          mobile: newCustMobile.trim(),
+          email: newCustEmail.trim(),
+          address_line_1: newCustAddress.trim(),
+          supplier_business_name: newCustMore.businessName.trim(),
+          tax_number: newCustMore.taxNo.trim(),
+          credit_limit: newCustMore.creditLimit !== '' ? Number(newCustMore.creditLimit) : undefined,
+          opening_balance: newCustMore.openingBalance !== '' ? Number(newCustMore.openingBalance) : 0,
+        }),
+      });
+      await qc.invalidateQueries({ queryKey: ['admin-sale-customers'] });
+      setContactId(created.id);
+      setNewCustName(''); setNewCustMobile(''); setNewCustEmail(''); setNewCustAddress('');
+      setNewCustMore({ businessName: '', taxNo: '', creditLimit: '', openingBalance: '' });
+      setCustModal(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'কাস্টমার যোগ করা যায়নি।');
+    }
   };
 
   return {
@@ -285,7 +303,9 @@ export function useSaleForm(isBn: boolean, id?: string) {
     shippingStatus, setShippingStatus, shippingDetails, setShippingDetails, deliveredTo, setDeliveredTo,
     saleNote, setSaleNote, staffNote, setStaffNote, paidAmount, setPaidAmount, paidOn, setPaidOn,
     payMethod, setPayMethod, payNote, setPayNote, custModal, setCustModal, newCustName, setNewCustName,
-    newCustMobile, setNewCustMobile, newCustEmail, setNewCustEmail, printDocs, setPrintDocs, error, saving,
+    newCustMobile, setNewCustMobile, newCustEmail, setNewCustEmail,
+    newCustAddress, setNewCustAddress, newCustMore, setNewCustMore,
+    printDocs, setPrintDocs, error, saving,
     bulkCatId, setBulkCatId, catalogRes, custRes, taxRates, agentRes, taxMap, addLine,
     itemsGross, productDiscountTotal, lineTaxTotal, discTotal, orderTaxAmt, investorDiscountAmt, grandTotal,
     saveSale, handleQuickCustomer,

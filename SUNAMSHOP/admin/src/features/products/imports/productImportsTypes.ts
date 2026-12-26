@@ -19,6 +19,11 @@ export interface ImportProductDraft {
   tax_type: 'exclusive' | 'inclusive';
   enable_stock: boolean;
   not_for_selling: boolean;
+  barcode_type?: string;
+  custom_field_1?: string;
+  custom_field_2?: string;
+  custom_field_3?: string;
+  custom_field_4?: string;
   imageFile: File | null;
   previewUrl: string | null;
   image_url: string;
@@ -105,6 +110,15 @@ export function mapCsvRowsToDrafts(
       );
 
       const rawImgUrl = (r[idx('image')] ?? r[idx('image_url')] ?? '').trim();
+      const rawBrand = (r[idx('brand')] ?? '').trim();
+      const matchedBrand = rawBrand
+        ? meta?.brands?.find((b) => b.name.toLowerCase() === rawBrand.toLowerCase())
+        : undefined;
+      const rawBarcode = (r[idx('barcode_type')] ?? 'C128').trim().toUpperCase();
+      const allowedBarcodes = ['C128', 'C39', 'EAN-13', 'EAN-8', 'UPC-A', 'UPC-E'];
+      const rawTaxType = (r[idx('tax_type')] ?? '').trim().toLowerCase();
+      const rawManageStock = (r[idx('manage_stock')] ?? '1').trim().toLowerCase();
+      const rawNfs = (r[idx('not_for_selling')] ?? '').trim().toLowerCase();
 
       return {
         id: `${Date.now()}-${i}`,
@@ -120,13 +134,18 @@ export function mapCsvRowsToDrafts(
         alert_quantity: (r[idx('alert_quantity')] ?? '10').trim(),
         description: (r[idx('description')] ?? '').trim(),
         description_en: (r[idx('description_en')] ?? '').trim(),
-        brand_id: '',
+        brand_id: matchedBrand ? String(matchedBrand.id) : '',
         warranty_id: '',
         tax_id: '',
         product_type: 'single' as const,
-        tax_type: 'exclusive' as const,
-        enable_stock: true,
-        not_for_selling: false,
+        tax_type: rawTaxType === 'inclusive' ? ('inclusive' as const) : ('exclusive' as const),
+        enable_stock: !['0', 'false', 'no'].includes(rawManageStock),
+        not_for_selling: ['1', 'true', 'yes'].includes(rawNfs),
+        barcode_type: allowedBarcodes.includes(rawBarcode) ? rawBarcode : 'C128',
+        custom_field_1: (r[idx('custom_field_1')] ?? '').trim(),
+        custom_field_2: (r[idx('custom_field_2')] ?? '').trim(),
+        custom_field_3: (r[idx('custom_field_3')] ?? '').trim(),
+        custom_field_4: (r[idx('custom_field_4')] ?? '').trim(),
         imageFile: null,
         previewUrl: /^https?:\/\//i.test(rawImgUrl) ? rawImgUrl : null,
         image_url: rawImgUrl,
@@ -137,31 +156,11 @@ export function mapCsvRowsToDrafts(
 
 export function getMissingDraftFields(
   d: ImportProductDraft,
-  meta?: ProductImportMeta
+  _meta?: ProductImportMeta
 ): string[] {
   const missing: string[] = [];
   if (!d.name.trim()) missing.push('name');
   if (!(Number(d.sell_price) > 0)) missing.push('sell_price');
   if (!d.unit.trim()) missing.push('unit');
-  const hasCat = Boolean(
-    meta?.categories?.some(
-      (c) =>
-        c.parent_id === 0 &&
-        d.category !== '' &&
-        c.name.toLowerCase() === d.category.toLowerCase()
-    )
-  );
-  if (!hasCat) missing.push('category');
-  const hasSub = Boolean(
-    meta?.categories?.some(
-      (c) =>
-        c.parent_id > 0 &&
-        d.sub_category !== '' &&
-        c.name.toLowerCase() === d.sub_category.toLowerCase()
-    )
-  );
-  if (!hasSub) missing.push('sub_category');
-  if (!(Number(d.purchase_price) > 0)) missing.push('purchase_price');
-  if (d.opening_stock.trim() === '') missing.push('opening_stock');
   return missing;
 }

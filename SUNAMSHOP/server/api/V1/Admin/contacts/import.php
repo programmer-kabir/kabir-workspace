@@ -20,19 +20,23 @@ if ($method !== 'POST') {
 }
 
 $authUser   = AuthMiddleware::requireAuth('admin');
-PermissionMiddleware::requirePermission($authUser, 'customer.create');
+PermissionMiddleware::requireAnyPermission($authUser, ['customer.create', 'supplier.create']);
 
 $pdo        = Database::connection();
 $businessId = (int) $authUser['business_id'];
 $rows       = CsvHelper::parseUploadedRows();
 
+$authPerms         = $authUser['permissions'] ?? [];
+$canCreateCustomer = in_array('*', $authPerms, true) || in_array('customer.create', $authPerms, true);
+$canCreateSupplier = in_array('*', $authPerms, true) || in_array('supplier.create', $authPerms, true);
+
 $imported = 0;
 $skipped  = 0;
 
-Database::transaction(function (PDO $db) use ($rows, $businessId, $authUser, &$imported, &$skipped): void {
-    $cntStmt = $db->prepare('SELECT COUNT(*) FROM contacts WHERE business_id = :biz');
-    $cntStmt->execute([':biz' => $businessId]);
-    $seq = (int) $cntStmt->fetchColumn();
+Database::transaction(function (PDO $db) use ($rows, $businessId, $authUser, $canCreateCustomer, $canCreateSupplier, &$imported, &$skipped): void {
+    $maxStmt = $db->prepare('SELECT COALESCE(MAX(id), 0) FROM contacts WHERE business_id = :biz');
+    $maxStmt->execute([':biz' => $businessId]);
+    $seq = (int) $maxStmt->fetchColumn();
 
     $dupStmt = $db->prepare('SELECT id FROM contacts WHERE business_id = :biz AND contact_id = :cid LIMIT 1');
     $uFindStmt = $db->prepare('SELECT id FROM users WHERE business_id = :biz AND ((:p <> "" AND phone = :p2) OR (:e <> "" AND email = :e2)) LIMIT 1');
@@ -43,37 +47,47 @@ Database::transaction(function (PDO $db) use ($rows, $businessId, $authUser, &$i
     );
     $ins = $db->prepare(
         'INSERT INTO contacts (
-            business_id, user_id, type, contact_id, supplier_business_name, tax_number,
+            business_id, user_id, type, alternate_number, landline, dob,
+            contact_id, supplier_business_name, tax_number,
             pay_term_number, pay_term_type, credit_limit, opening_balance,
             address_line_1, address_line_2, city, state, country, zip_code,
-            custom_fields_json, created_by
+            custom_fields_json, is_active, created_by
          ) VALUES (
-            :biz, :uid, :type, :cid, :biz_name, :tax,
+            :biz, :uid, :type, :alt_num, :landline, :dob,
+            :cid, :biz_name, :tax,
             :pt_num, :pt_type, :credit, :opening,
             :addr1, :addr2, :city, :state, :country, :zip,
-            :custom, :created_by
+            :custom, 1, :created_by
          )'
     );
 
     foreach ($rows as $r) {
         $rawType = strtolower(trim((string) ($r['contact_type'] ?? 'customer')));
         $type    = in_array($rawType, ['supplier', 'customer', 'both'], true) ? $rawType : 'customer';
+        if (($type === 'supplier' && !$canCreateSupplier) || ($type === 'customer' && !$canCreateCustomer) || ($type === 'both' && (!$canCreateCustomer || !$canCreateSupplier))) {
+            $skipped++;
+            continue;
+        }
         $fn      = trim((string) ($r['first_name'] ?? ''));
         $bizName = trim((string) ($r['business_name'] ?? ''));
         if ($fn === '' && $bizName === '') {
             $skipped++;
             continue;
         }
-        $seq++;
         $cid = trim((string) ($r['contact_id'] ?? ''));
         if ($cid === '') {
-            $cid = ($type === 'supplier' ? 'SU' : 'CO') . str_pad((string) $seq, 4, '0', STR_PAD_LEFT);
-        }
-
-        $dupStmt->execute([':biz' => $businessId, ':cid' => $cid]);
-        if ($dupStmt->fetch()) {
-            $skipped++;
-            continue;
+            $prefixCode = $type === 'supplier' ? 'SU' : 'CO';
+            do {
+                $seq++;
+                $cid = $prefixCode . str_pad((string) $seq, 4, '0', STR_PAD_LEFT);
+                $dupStmt->execute([':biz' => $businessId, ':cid' => $cid]);
+            } while ($dupStmt->fetch());
+        } else {
+            $dupStmt->execute([':biz' => $businessId, ':cid' => $cid]);
+            if ($dupStmt->fetch()) {
+                $skipped++;
+                continue;
+            }
         }
 
         $mob = trim((string) ($r['mobile'] ?? ''));
@@ -107,15 +121,26 @@ Database::transaction(function (PDO $db) use ($rows, $businessId, $authUser, &$i
             UserModel::ensureCustomerRole($db, $uid, $businessId);
         }
 
+        $rawDob = trim((string) ($r['dob'] ?? ''));
+        $dobVal = ($rawDob !== '' && preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $rawDob, $dm) === 1 && checkdate((int) $dm[2], (int) $dm[3], (int) $dm[1]))
+            ? $rawDob
+            : null;
+        $altNum = mb_substr(trim((string) ($r['alternate_number'] ?? '')), 0, 32);
+        $land   = mb_substr(trim((string) ($r['landline'] ?? '')), 0, 32);
+        $ptPeriod = strtolower(trim((string) ($r['pay_term_period'] ?? '')));
+
         $ins->execute([
             ':biz'        => $businessId,
             ':uid'        => $uid,
             ':type'       => $type,
+            ':alt_num'    => $altNum !== '' ? $altNum : null,
+            ':landline'   => $land !== '' ? $land : null,
+            ':dob'        => $dobVal,
             ':cid'        => $cid,
             ':biz_name'   => $bizName,
             ':tax'        => $r['tax_number'] ?? '',
             ':pt_num'     => ($r['pay_term'] ?? '') !== '' ? (int) $r['pay_term'] : null,
-            ':pt_type'    => in_array($r['pay_term_period'] ?? '', ['days', 'months'], true) ? $r['pay_term_period'] : null,
+            ':pt_type'    => in_array($ptPeriod, ['days', 'months'], true) ? $ptPeriod : null,
             ':credit'     => ($r['credit_limit'] ?? '') !== '' ? (float) $r['credit_limit'] : null,
             ':opening'    => (float) ($r['opening_balance'] ?? 0),
             ':addr1'      => $r['address_line_1'] ?? '',

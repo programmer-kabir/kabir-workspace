@@ -4,6 +4,7 @@ import { ArrowLeft, CheckCircle2, Loader2, Package, PlusCircle } from 'lucide-re
 import { LuxuryToast } from '../../components/ui/LuxuryToast';
 import { ProductBasicInfoCard } from './form/ProductBasicInfoCard';
 import { ProductPricingMediaCard } from './form/ProductPricingMediaCard';
+import { ProductExtraAndComboSection } from './form/ProductExtraAndComboSection';
 import { useProductForm } from './form/useProductForm';
 
 export function ProductFormPage() {
@@ -71,6 +72,8 @@ export function ProductFormPage() {
         setNameEn={f.setNameEn}
         sku={f.sku}
         setSku={f.setSku}
+        barcodeType={f.barcodeType}
+        setBarcodeType={f.setBarcodeType}
         unitId={f.unitId}
         setUnitId={f.setUnitId}
         brandId={f.brandId}
@@ -102,6 +105,7 @@ export function ProductFormPage() {
         setTaxId={f.setTaxId}
         taxType={f.taxType}
         setTaxType={f.setTaxType}
+        taxRate={f.taxRate}
         unitProfit={f.unitProfit}
         variations={f.variations}
         setVariations={f.setVariations}
@@ -125,6 +129,41 @@ export function ProductFormPage() {
         setImageFile={f.setImageFile}
         isDraggingImage={f.isDraggingImage}
         setIsDraggingImage={f.setIsDraggingImage}
+      />
+
+      <ProductExtraAndComboSection
+        isBn={isBn}
+        type={f.type}
+        meta={f.meta}
+        unitId={f.unitId}
+        subUnitIds={f.subUnitIds}
+        setSubUnitIds={f.setSubUnitIds}
+        enableImei={f.enableImei}
+        setEnableImei={f.setEnableImei}
+        weight={f.weight}
+        setWeight={f.setWeight}
+        rack={f.rack}
+        setRack={f.setRack}
+        rowPos={f.rowPos}
+        setRowPos={f.setRowPos}
+        position={f.position}
+        setPosition={f.setPosition}
+        expiryPeriod={f.expiryPeriod}
+        setExpiryPeriod={f.setExpiryPeriod}
+        expiryPeriodType={f.expiryPeriodType}
+        setExpiryPeriodType={f.setExpiryPeriodType}
+        customFields={f.customFields}
+        setCustomFields={f.setCustomFields}
+        brochureFile={f.brochureFile}
+        setBrochureFile={f.setBrochureFile}
+        existingBrochure={f.existingBrochure}
+        comboItems={f.comboItems}
+        setComboItems={f.setComboItems}
+        onApplyComboTotals={(pp, sp) => {
+          f.setPurchasePrice(pp.toFixed(2));
+          f.setSellPrice(sp.toFixed(2));
+          f.recalcMarginFromSell(pp.toFixed(2), sp.toFixed(2));
+        }}
       />
 
       {/* Footer Actions Card */}

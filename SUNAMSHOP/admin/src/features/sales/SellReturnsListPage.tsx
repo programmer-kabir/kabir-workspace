@@ -23,6 +23,8 @@ export function SellReturnsListPage() {
 
   const [showFilter, setShowFilter] = useState(false);
   const [locationId, setLocationId] = useState('');
+  const [contactId, setContactId] = useState('');
+  const [createdBy, setCreatedBy] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [search, setSearch] = useState('');
@@ -87,16 +89,22 @@ export function SellReturnsListPage() {
 
   const qs = new URLSearchParams();
   if (locationId) qs.set('location_id', locationId);
+  if (contactId) qs.set('contact_id', contactId);
+  if (createdBy) qs.set('created_by', createdBy);
   if (startDate) qs.set('start_date', startDate);
   if (endDate) qs.set('end_date', endDate);
 
   const { data, isLoading } = useQuery({
-    queryKey: ['admin-sell-returns', locationId, startDate, endDate],
+    queryKey: ['admin-sell-returns', locationId, contactId, createdBy, startDate, endDate],
     queryFn: () => apiRequest<{ sell_returns: SellReturnRow[] }>(`/sales/returns?${qs.toString()}`),
   });
   const { data: custRes } = useQuery({
     queryKey: ['admin-return-customers'],
-    queryFn: () => apiRequest<{ contacts: { id: number; name: string }[] }>('/contacts/list?type=customer'),
+    queryFn: () =>
+      apiRequest<{
+        contacts: { id: number; name: string }[];
+        staff_users?: { id: number; name: string }[];
+      }>('/contacts/list?type=customer'),
   });
 
   const rows = useMemo(() => {
@@ -118,7 +126,7 @@ export function SellReturnsListPage() {
     return { count, totalReturned, totalRefunded, totalDue };
   }, [rows]);
 
-  const activeFilterCount = [locationId, startDate, endDate].filter(Boolean).length;
+  const activeFilterCount = [locationId, contactId, createdBy, startDate, endDate].filter(Boolean).length;
   const totalReturnVal = retItems.reduce((s, x) => s + x.quantity * x.unit_price, 0);
 
   const handleAddSearchProduct = (item: SearchProductItem) => {
@@ -196,6 +204,18 @@ export function SellReturnsListPage() {
           setLocationId(val);
           setPage(1);
         }}
+        customers={custRes?.contacts ?? []}
+        contactId={contactId}
+        onContactChange={(val) => {
+          setContactId(val);
+          setPage(1);
+        }}
+        users={custRes?.staff_users ?? []}
+        createdBy={createdBy}
+        onCreatedByChange={(val) => {
+          setCreatedBy(val);
+          setPage(1);
+        }}
         startDate={startDate}
         onStartDateChange={(val) => {
           setStartDate(val);
@@ -209,6 +229,8 @@ export function SellReturnsListPage() {
         activeFilterCount={activeFilterCount}
         onResetFilters={() => {
           setLocationId('');
+          setContactId('');
+          setCreatedBy('');
           setStartDate('');
           setEndDate('');
           setPage(1);

@@ -6,19 +6,18 @@ $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
 if ($method === 'GET' && isset($_GET['template'])) {
     CsvHelper::sendCsvDownload('import_sales_template.csv', [
-        'invoice_no', 'customer_name', 'customer_phone', 'customer_email',
-        'sale_date', 'product_name', 'sku', 'quantity', 'unit_price',
+        'invoice_no', 'customer_name', 'customer_phone', 'customer_email', 'customer_address',
+        'sale_date', 'product_name', 'product_unit', 'sku', 'quantity', 'unit_price',
         'item_tax', 'item_discount', 'item_description', 'order_total',
     ]);
 }
 
 $authUser   = AuthMiddleware::requireAuth('admin');
-PermissionMiddleware::requireAnyPermission($authUser, ['sell.create', 'sell.view']);
-
 $pdo        = Database::connection();
 $businessId = (int) $authUser['business_id'];
 
 if ($method === 'GET') {
+    PermissionMiddleware::requireAnyPermission($authUser, ['sell.create', 'sell.view']);
     $stmt = $pdo->prepare(
         'SELECT t.import_batch,
                 MIN(t.created_at) AS import_time,
@@ -36,6 +35,93 @@ if ($method === 'GET') {
     Response::json(['imports' => $stmt->fetchAll()]);
 }
 
+if ($method === 'DELETE') {
+    PermissionMiddleware::requireAnyPermission($authUser, ['sell.delete', 'pos.delete']);
+    $batch = trim((string) ($_GET['batch'] ?? ''));
+    if ($batch === '') {
+        Response::error('Import batch ID is required.', 422);
+    }
+
+    $deletedCount = Database::transaction(function (PDO $db) use ($businessId, $batch, $authUser): int {
+        $stmt = $db->prepare(
+            'SELECT * FROM transactions
+             WHERE business_id = :biz AND type = "sell" AND import_batch = :batch
+             FOR UPDATE'
+        );
+        $stmt->execute([':biz' => $businessId, ':batch' => $batch]);
+        $sales = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        if (empty($sales)) {
+            Response::error('Import batch not found.', 404);
+        }
+
+        $retChk = $db->prepare('SELECT COUNT(*) FROM transactions WHERE return_parent_id = :id AND type = "sell_return"');
+        $linesStmt = $db->prepare(
+            'SELECT tsl.product_id, tsl.variation_id, (tsl.quantity - tsl.quantity_returned) AS net_qty, p.enable_stock
+             FROM transaction_sell_lines tsl
+             INNER JOIN products p ON p.id = tsl.product_id
+             WHERE tsl.transaction_id = :tx'
+        );
+
+        foreach ($sales as $sale) {
+            BusinessRules::enforceLocationAccess($authUser, (int) $sale['location_id']);
+            BusinessRules::enforceTransactionEditDays($db, $businessId, (string) $sale['transaction_date']);
+
+            $retChk->execute([':id' => (int) $sale['id']]);
+            if ((int) $retChk->fetchColumn() > 0) {
+                throw new RuntimeException('Cannot rollback batch: invoice ' . ($sale['invoice_no'] ?? $sale['id']) . ' already has sell returns.');
+            }
+        }
+
+        foreach ($sales as $sale) {
+            $sid = (int) $sale['id'];
+            if ($sale['status'] === 'final') {
+                $linesStmt->execute([':tx' => $sid]);
+                foreach ($linesStmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $l) {
+                    if ((int) $l['enable_stock'] === 1 && (float) $l['net_qty'] > 0) {
+                        StockService::adjustLocationStock(
+                            $db,
+                            (int) $l['product_id'],
+                            (int) $l['variation_id'],
+                            (int) $sale['location_id'],
+                            (float) $l['net_qty'],
+                            false
+                        );
+                        StockService::releaseFifoLines(
+                            $db,
+                            $businessId,
+                            (int) $sale['location_id'],
+                            (int) $l['variation_id'],
+                            (float) $l['net_qty'],
+                            'quantity_sold'
+                        );
+                    }
+                }
+            }
+
+            $db->prepare('DELETE FROM cash_register_transactions WHERE transaction_id = :tx AND transaction_type = "sell"')
+               ->execute([':tx' => $sid]);
+            $db->prepare('DELETE FROM transaction_payments WHERE transaction_id = :tx AND business_id = :biz')
+               ->execute([':tx' => $sid, ':biz' => $businessId]);
+            $db->prepare('DELETE FROM transactions WHERE id = :id AND business_id = :biz')
+               ->execute([':id' => $sid, ':biz' => $businessId]);
+        }
+
+        $db->prepare(
+            'INSERT INTO activity_logs (business_id, user_id, subject_type, subject_id, action, description)
+             VALUES (:biz, :uid, :subj, 0, "sales_import_rollback", :desc)'
+        )->execute([
+            ':biz'  => $businessId,
+            ':uid'  => $authUser['id'],
+            ':subj' => 'App\\Transaction',
+            ':desc' => 'Rolled back import batch ' . $batch . ' (' . count($sales) . ' invoices)',
+        ]);
+
+        return count($sales);
+    });
+
+    Response::json(['message' => "Rolled back {$deletedCount} invoice(s) from batch {$batch}.", 'deleted' => $deletedCount]);
+}
+
 if ($method !== 'POST') {
     Response::error('Method not allowed.', 405);
 }
@@ -46,11 +132,12 @@ $rows = CsvHelper::parseUploadedRows();
 $defLoc = (int) ($pdo->query("SELECT id FROM business_locations WHERE business_id = {$businessId} ORDER BY id ASC LIMIT 1")->fetchColumn() ?: 1);
 $defCust = (int) ($pdo->query("SELECT id FROM contacts WHERE business_id = {$businessId} AND type IN ('customer','both') ORDER BY is_default DESC, id ASC LIMIT 1")->fetchColumn() ?: 1);
 
-$batchId  = 'IMP-' . date('YmdHis');
+$batchId  = 'IMP-' . date('YmdHis') . '-' . strtoupper(bin2hex(random_bytes(2)));
 $imported = 0;
 $skipped  = 0;
+$warnings = [];
 
-Database::transaction(function (PDO $db) use ($rows, $businessId, $authUser, $defLoc, $defCust, $batchId, &$imported, &$skipped): void {
+Database::transaction(function (PDO $db) use ($rows, $businessId, $authUser, $defLoc, $defCust, $batchId, &$imported, &$skipped, &$warnings): void {
     // Group rows by invoice_no (or auto-assign per row when invoice_no blank)
     $grouped = [];
     foreach ($rows as $idx => $r) {
@@ -75,7 +162,11 @@ Database::transaction(function (PDO $db) use ($rows, $businessId, $authUser, $de
     $custLookup = $db->prepare(
         "SELECT c.id FROM contacts c
          INNER JOIN users u ON u.id = c.user_id
-         WHERE c.business_id = :biz AND (u.phone = :m OR {$nameExpr} = :n) LIMIT 1"
+         WHERE c.business_id = :biz AND (
+            (:m <> '' AND u.phone = :m2)
+            OR (:e <> '' AND u.email = :e2)
+            OR (:n <> '' AND {$nameExpr} = :n2)
+         ) LIMIT 1"
     );
 
     foreach ($grouped as $invKey => $groupRows) {
@@ -83,8 +174,15 @@ Database::transaction(function (PDO $db) use ($rows, $businessId, $authUser, $de
         $contactId = $defCust;
         $cName  = trim((string) ($first['customer_name'] ?? ''));
         $cPhone = trim((string) ($first['customer_phone'] ?? ''));
-        if ($cName !== '' || $cPhone !== '') {
-            $custLookup->execute([':biz' => $businessId, ':m' => $cPhone, ':n' => $cName]);
+        $cEmail = trim((string) ($first['customer_email'] ?? ''));
+        $cAddr  = trim((string) ($first['customer_address'] ?? ''));
+        if ($cName !== '' || $cPhone !== '' || $cEmail !== '') {
+            $custLookup->execute([
+                ':biz' => $businessId,
+                ':m'   => $cPhone, ':m2' => $cPhone,
+                ':e'   => $cEmail, ':e2' => $cEmail,
+                ':n'   => $cName,  ':n2' => $cName,
+            ]);
             $foundCid = (int) ($custLookup->fetchColumn() ?: 0);
             if ($foundCid > 0) {
                 $contactId = $foundCid;
@@ -97,11 +195,17 @@ Database::transaction(function (PDO $db) use ($rows, $businessId, $authUser, $de
             $prodLookup->execute([':biz' => $businessId, ':s1' => $sku, ':s2' => $sku]);
             $p = $prodLookup->fetch();
             if (!$p) {
+                $warnings[] = "SKU not found: {$sku}";
                 continue;
             }
             $up = isset($gr['unit_price']) && $gr['unit_price'] !== ''
                 ? (float) $gr['unit_price']
                 : (float) $p['default_sell_price'];
+            $unit = trim((string) ($gr['product_unit'] ?? ''));
+            $desc = trim((string) ($gr['item_description'] ?? ''));
+            if ($unit !== '') {
+                $desc = $desc !== '' ? "{$desc} [Unit: {$unit}]" : "[Unit: {$unit}]";
+            }
             $items[] = [
                 'product_id'                 => (int) $p['product_id'],
                 'variation_id'               => (int) $p['variation_id'],
@@ -109,7 +213,7 @@ Database::transaction(function (PDO $db) use ($rows, $businessId, $authUser, $de
                 'unit_price_before_discount' => $up,
                 'line_discount_type'         => 'fixed',
                 'line_discount_amount'       => (float) ($gr['item_discount'] ?? 0),
-                'sell_line_note'             => trim((string) ($gr['item_description'] ?? '')),
+                'sell_line_note'             => $desc,
             ];
         }
 
@@ -119,13 +223,14 @@ Database::transaction(function (PDO $db) use ($rows, $businessId, $authUser, $de
         }
 
         $invNo = str_starts_with($invKey, 'ROW-') ? '' : $invKey;
-        $saleDate = trim((string) ($first['sale_date'] ?? date('Y-m-d')));
+        $saleDate = BusinessRules::normalizeDateTime((string) ($first['sale_date'] ?? ''));
         SalesService::createOrUpdateSale($db, $authUser, [
             'location_id'      => !empty($first['location_id']) ? (int) $first['location_id'] : $defLoc,
             'contact_id'       => $contactId,
             'status'           => 'final',
             'invoice_no'       => $invNo,
             'transaction_date' => $saleDate,
+            'shipping_details' => $cAddr !== '' ? $cAddr : null,
             'import_batch'     => $batchId,
             'items'            => $items,
             'save_mode'        => 'due',
@@ -138,4 +243,5 @@ Response::json([
     'batch_id' => $batchId,
     'imported' => $imported,
     'skipped'  => $skipped,
+    'warnings' => array_values(array_unique($warnings)),
 ]);

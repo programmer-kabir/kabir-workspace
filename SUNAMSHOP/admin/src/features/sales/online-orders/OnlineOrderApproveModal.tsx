@@ -129,7 +129,7 @@ export function OnlineOrderApproveModal({
             )}
             {approveSummary.invDisc > 0 && (
               <div className="flex justify-between font-semibold text-emerald-700">
-                <span>Investor Extra Discount (2%)</span>
+                <span>Investor Extra Discount</span>
                 <span>-{fmtBDT2(approveSummary.invDisc)}</span>
               </div>
             )}

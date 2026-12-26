@@ -19,6 +19,9 @@ export function UnitsPage() {
   const [actualName, setActualName] = useState('');
   const [shortName, setShortName] = useState('');
   const [allowDecimal, setAllowDecimal] = useState('0');
+  const [isMultiple, setIsMultiple] = useState(false);
+  const [baseUnitId, setBaseUnitId] = useState('');
+  const [baseUnitMultiplier, setBaseUnitMultiplier] = useState('1');
 
   const { pageSize, setPageSize, page, setPage, paginateRows } = useDataTableState(25);
 
@@ -37,22 +40,34 @@ export function UnitsPage() {
     setActualName(String(row?.actual_name ?? ''));
     setShortName(String(row?.short_name ?? ''));
     setAllowDecimal(String(row?.allow_decimal ?? '0'));
+    const hasBase = Boolean(row?.base_unit_id);
+    setIsMultiple(hasBase);
+    setBaseUnitId(hasBase ? String(row?.base_unit_id) : '');
+    setBaseUnitMultiplier(hasBase && row?.base_unit_multiplier ? String(row.base_unit_multiplier) : '1');
     setOpen(true);
   };
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isMultiple && (!baseUnitId || !(Number(baseUnitMultiplier) > 0))) {
+      window.alert(isBn ? 'অনুগ্রহ করে মূল ইউনিট ও সঠিক গুণিতক নির্বাচন করুন।' : 'Please select a base unit and a valid multiplier.');
+      return;
+    }
     await apiRequest(editing ? `/products/units?id=${editing.id}` : '/products/units', {
       method: editing ? 'PUT' : 'POST',
       body: JSON.stringify({
         actual_name: actualName,
         short_name: shortName,
         allow_decimal: Number(allowDecimal),
+        base_unit_id: isMultiple && baseUnitId ? Number(baseUnitId) : null,
+        base_unit_multiplier: isMultiple && baseUnitId ? Number(baseUnitMultiplier) : null,
       }),
     });
     setOpen(false);
     void qc.invalidateQueries({ queryKey: ['admin-units'] });
   };
+
+  const unitMap = new Map((data?.units ?? []).map((u) => [Number(u.id), String(u.short_name)]));
 
   const rows = (data?.units ?? []).filter((u) =>
     `${u.actual_name} ${u.short_name}`.toLowerCase().includes(search.toLowerCase())
@@ -94,19 +109,20 @@ export function UnitsPage() {
             <th className="py-3 px-4 font-bold">{isBn ? 'নাম' : 'Name'}</th>
             <th className="py-3 px-4 font-bold">{isBn ? 'সংক্ষিপ্ত নাম' : 'Short Name'}</th>
             <th className="py-3 px-4 font-bold">{isBn ? 'দশমিক অনুমোদন' : 'Allow Decimal'}</th>
+            <th className="py-3 px-4 font-bold">{isBn ? 'রূপান্তর (Base Unit)' : 'Conversion'}</th>
             <th className="py-3 px-4 font-bold text-right no-print">{isBn ? 'অ্যাকশন' : 'Actions'}</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-500/12">
           {isLoading ? (
             <tr>
-              <td colSpan={4} className="py-10 text-center opacity-55">
+              <td colSpan={5} className="py-10 text-center opacity-55">
                 {isBn ? 'লোড হচ্ছে...' : 'Loading units...'}
               </td>
             </tr>
           ) : pagedRows.length === 0 ? (
             <tr>
-              <td colSpan={4} className="py-10 text-center opacity-55">
+              <td colSpan={5} className="py-10 text-center opacity-55">
                 {isBn ? 'কোনো ইউনিট পাওয়া যায়নি।' : 'No units found.'}
               </td>
             </tr>
@@ -129,6 +145,15 @@ export function UnitsPage() {
                   >
                     {Number(r.allow_decimal) ? (isBn ? 'হ্যাঁ' : 'Yes') : isBn ? 'না' : 'No'}
                   </span>
+                </td>
+                <td className="py-3 px-4 ss-num">
+                  {r.base_unit_id && r.base_unit_multiplier ? (
+                    <span className="inline-flex px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[11px] font-semibold">
+                      1 {String(r.short_name)} = {Number(r.base_unit_multiplier)} {unitMap.get(Number(r.base_unit_id)) ?? ''}
+                    </span>
+                  ) : (
+                    <span className="opacity-45">—</span>
+                  )}
                 </td>
                 <ActionButtons
                   isBn={isBn}
@@ -169,6 +194,47 @@ export function UnitsPage() {
               ]}
             />
           </div>
+          <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
+            <input
+              type="checkbox"
+              checked={isMultiple}
+              onChange={(e) => setIsMultiple(e.target.checked)}
+            />
+            <span>{isBn ? 'অন্য ইউনিটের গুণিতক হিসেবে যোগ করুন' : 'Add as multiple of other unit'}</span>
+          </label>
+          {isMultiple && (
+            <div className="grid grid-cols-12 gap-2 items-end rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+              <div className="col-span-5">
+                <ModalInput
+                  label={`1 ${shortName || 'Unit'} =`}
+                  type="number"
+                  value={baseUnitMultiplier}
+                  onChange={setBaseUnitMultiplier}
+                  required
+                />
+              </div>
+              <div className="col-span-7">
+                <label className="block font-semibold opacity-75 mb-1.5">
+                  {isBn ? 'মূল ইউনিট (Base Unit) *' : 'Base Unit *'}
+                </label>
+                <SelectField
+                  size="sm"
+                  searchable={false}
+                  value={baseUnitId}
+                  onChange={setBaseUnitId}
+                  options={[
+                    { value: '', label: isBn ? 'বাছাই করুন' : 'Select Base Unit' },
+                    ...(data?.units ?? [])
+                      .filter((u) => Number(u.id) !== Number(editing?.id ?? 0))
+                      .map((u) => ({
+                        value: String(u.id),
+                        label: `${String(u.actual_name)} (${String(u.short_name)})`,
+                      })),
+                  ]}
+                />
+              </div>
+            </div>
+          )}
           <ModalActions isBn={isBn} onClose={() => setOpen(false)} />
         </form>
       </Modal>

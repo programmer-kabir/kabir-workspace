@@ -106,6 +106,8 @@
     "subscription": "Package Subscription",
     "stock_repair": "Stock Repair",
     "investors": "ইনভেস্টর (১০০ শেয়ার)",
+    "profit_distribution": "মুনাফা বণ্টন (Profit Distribution)",
+    "company_agreement": "চুক্তিপত্র ও পলিসি",
     "user_guides": "ইউজার গাইড"
   },
   "auth": {

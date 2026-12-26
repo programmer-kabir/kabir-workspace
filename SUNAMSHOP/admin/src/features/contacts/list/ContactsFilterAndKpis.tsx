@@ -34,7 +34,12 @@ interface ContactsFilterAndKpisProps {
   onGroupFilterChange: (v: string) => void;
   dueFilter: string;
   onDueFilterChange: (v: string) => void;
+  statusFilter: string;
+  onStatusFilterChange: (v: string) => void;
+  assignedFilter: string;
+  onAssignedFilterChange: (v: string) => void;
   customerGroups: { id: number; name: string }[];
+  staffUsers: { id: number; name: string }[];
   onResetFilters: () => void;
 }
 
@@ -53,7 +58,12 @@ export function ContactsFilterAndKpis({
   onGroupFilterChange,
   dueFilter,
   onDueFilterChange,
+  statusFilter,
+  onStatusFilterChange,
+  assignedFilter,
+  onAssignedFilterChange,
   customerGroups,
+  staffUsers,
   onResetFilters,
 }: ContactsFilterAndKpisProps) {
   return (
@@ -209,7 +219,7 @@ export function ContactsFilterAndKpis({
       </div>
 
       {showFilters && (
-        <div className="bg-white rounded-2xl border border-slate-500/15 shadow-2xs p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs items-end">
+        <div className="bg-white rounded-2xl border border-slate-500/15 shadow-2xs p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs items-end">
           {!isSupplier && (
             <div>
               <label className="block font-semibold opacity-70 mb-1">
@@ -231,7 +241,7 @@ export function ContactsFilterAndKpis({
 
           <div>
             <label className="block font-semibold opacity-70 mb-1">
-              {isBn ? 'বকেয়া অবস্থা' : 'Due Status'}
+              {isBn ? 'ব্যালেন্স / বকেয়া ফিল্টার' : 'Balance / Due Filter'}
             </label>
             <SelectField
               value={dueFilter}
@@ -241,6 +251,43 @@ export function ContactsFilterAndKpis({
                 { value: '', label: isBn ? 'সব কন্টাক্ট' : 'All Contacts' },
                 { value: 'has_due', label: isBn ? 'বকেয়া আছে (> 0)' : 'Has Due (> 0)' },
                 { value: 'no_due', label: isBn ? 'বকেয়া নেই (0)' : 'No Due (0)' },
+                { value: 'return_due', label: isBn ? 'রিটার্ন বাকি (> 0)' : 'Return Due (> 0)' },
+                { value: 'advance', label: isBn ? 'অ্যাডভান্স ব্যালেন্স (> 0)' : 'Advance Balance (> 0)' },
+                { value: 'opening', label: isBn ? 'ওপেনিং ব্যালেন্স (> 0)' : 'Opening Balance (> 0)' },
+              ]}
+            />
+          </div>
+
+          <div>
+            <label className="block font-semibold opacity-70 mb-1">
+              {isBn ? 'অবস্থা (Status)' : 'Status'}
+            </label>
+            <SelectField
+              value={statusFilter}
+              onChange={onStatusFilterChange}
+              searchable={false}
+              options={[
+                { value: '', label: isBn ? 'সব অবস্থা' : 'All Statuses' },
+                { value: 'active', label: isBn ? 'সক্রিয় (Active)' : 'Active' },
+                { value: 'inactive', label: isBn ? 'নিষ্ক্রিয় (Inactive)' : 'Inactive' },
+              ]}
+            />
+          </div>
+
+          <div>
+            <label className="block font-semibold opacity-70 mb-1">
+              {isBn ? 'দায়িত্বপ্রাপ্ত স্টাফ' : 'Assigned To'}
+            </label>
+            <SelectField
+              value={assignedFilter}
+              onChange={onAssignedFilterChange}
+              searchable={true}
+              options={[
+                { value: '', label: isBn ? 'সব স্টাফ' : 'All Staff' },
+                ...staffUsers.map((u) => ({
+                  value: String(u.id),
+                  label: u.name || `User #${u.id}`,
+                })),
               ]}
             />
           </div>

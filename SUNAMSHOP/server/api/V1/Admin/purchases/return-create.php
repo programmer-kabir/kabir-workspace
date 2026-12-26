@@ -21,16 +21,31 @@ if (is_string($itemsRaw)) {
 
 $locationId = (int) ($input['location_id'] ?? 0);
 $contactId  = (int) ($input['contact_id'] ?? 0);
+$taxId      = !empty($input['tax_id']) ? (int) $input['tax_id'] : null;
 $taxAmount  = (float) ($input['tax_amount'] ?? 0);
 
 if ($locationId <= 0 || $contactId <= 0 || empty($itemsRaw)) {
     Response::error('Supplier, branch, and return items are required.', 422);
 }
 
-$txDate = trim((string) ($input['transaction_date'] ?? date('Y-m-d H:i:s')));
-if (strlen($txDate) === 10) {
-    $txDate .= ' ' . date('H:i:s');
+$locChk = $pdo->prepare('SELECT id FROM business_locations WHERE id = :id AND business_id = :biz LIMIT 1');
+$locChk->execute([':id' => $locationId, ':biz' => $businessId]);
+if (!$locChk->fetch()) {
+    Response::error('Invalid business location.', 422);
 }
+BusinessRules::enforceLocationAccess($authUser, $locationId);
+
+$supChk = $pdo->prepare('SELECT id, is_active FROM contacts WHERE id = :id AND business_id = :biz LIMIT 1');
+$supChk->execute([':id' => $contactId, ':biz' => $businessId]);
+$supRow = $supChk->fetch(PDO::FETCH_ASSOC);
+if (!$supRow) {
+    Response::error('Invalid supplier.', 422);
+}
+if (isset($supRow['is_active']) && (int) $supRow['is_active'] === 0) {
+    Response::error('Selected supplier is inactive. Activate the supplier first.', 422);
+}
+
+$txDate = BusinessRules::normalizeDateTime((string) ($input['transaction_date'] ?? ''));
 
 $docPath = null;
 if (!empty($_FILES['document']['tmp_name'])) {
@@ -39,12 +54,12 @@ if (!empty($_FILES['document']['tmp_name'])) {
         Response::error('Document exceeds 20 MB limit.', 422);
     }
     $ext = strtolower(pathinfo((string) $_FILES['document']['name'], PATHINFO_EXTENSION));
-    if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'avif'], true)) {
-        Response::error('Unsupported document image format.', 422);
+    if (!in_array($ext, ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'avif'], true)) {
+        Response::error('Unsupported document format (use PDF or image).', 422);
     }
-    $dir = dirname(__DIR__, 4) . '/public/uploads/documents';
-    if (!is_dir($dir)) {
-        mkdir($dir, 0755, true);
+    $dir = ImageService::publicRoot() . '/uploads/documents';
+    if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
+        Response::error('Unable to create document upload folder.', 500);
     }
     $fname = 'pr_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
     if (move_uploaded_file($_FILES['document']['tmp_name'], $dir . '/' . $fname)) {
@@ -59,6 +74,7 @@ foreach ($itemsRaw as $item) {
     $vid  = (int) ($item['variation_id'] ?? 0);
     $qty  = (float) ($item['quantity'] ?? 0);
     $cost = (float) ($item['unit_price'] ?? 0);
+    $lot  = trim((string) ($item['lot_number'] ?? ''));
     if ($pid <= 0 || $vid <= 0 || $qty <= 0) {
         continue;
     }
@@ -68,6 +84,7 @@ foreach ($itemsRaw as $item) {
         'variation_id' => $vid,
         'quantity'     => $qty,
         'unit_price'   => $cost,
+        'lot_number'   => $lot !== '' ? mb_substr($lot, 0, 100) : null,
     ];
 }
 
@@ -79,7 +96,7 @@ $finalTotal = max(0, $subTotal + $taxAmount);
 
 $res = Database::transaction(function (PDO $db) use (
     $businessId, $locationId, $contactId, $authUser, $input,
-    $txDate, $subTotal, $taxAmount, $finalTotal, $docPath, $parsed
+    $txDate, $subTotal, $taxId, $taxAmount, $finalTotal, $docPath, $parsed
 ): array {
     $refNo = trim((string) ($input['ref_no'] ?? ''));
     if ($refNo === '') {
@@ -89,10 +106,10 @@ $res = Database::transaction(function (PDO $db) use (
     $db->prepare(
         'INSERT INTO transactions (
             business_id, location_id, type, status, payment_status, contact_id, ref_no,
-            transaction_date, total_before_tax, tax_amount, final_total, document, created_by
+            transaction_date, total_before_tax, tax_id, tax_amount, final_total, document, created_by
          ) VALUES (
             :biz, :lid, "purchase_return", "final", "due", :cid, :ref,
-            :tx_date, :sub, :tax, :total, :doc, :uid
+            :tx_date, :sub, :tax_id, :tax, :total, :doc, :uid
          )'
     )->execute([
         ':biz'     => $businessId,
@@ -101,6 +118,7 @@ $res = Database::transaction(function (PDO $db) use (
         ':ref'     => $refNo,
         ':tx_date' => $txDate,
         ':sub'     => $subTotal,
+        ':tax_id'  => $taxId,
         ':tax'     => $taxAmount,
         ':total'   => $finalTotal,
         ':doc'     => $docPath,
@@ -109,8 +127,8 @@ $res = Database::transaction(function (PDO $db) use (
 
     $txId = (int) $db->lastInsertId();
     $insLine = $db->prepare(
-        'INSERT INTO purchase_lines (transaction_id, product_id, variation_id, quantity, purchase_price, purchase_price_inc_tax)
-         VALUES (:tx, :pid, :vid, :qty, :pp, :pp2)'
+        'INSERT INTO purchase_lines (transaction_id, product_id, variation_id, quantity, purchase_price, purchase_price_inc_tax, lot_number)
+         VALUES (:tx, :pid, :vid, :qty, :pp, :pp2, :lot)'
     );
 
     foreach ($parsed as $line) {
@@ -138,6 +156,7 @@ $res = Database::transaction(function (PDO $db) use (
             ':qty' => $line['quantity'],
             ':pp'  => $line['unit_price'],
             ':pp2' => $line['unit_price'],
+            ':lot' => $line['lot_number'],
         ]);
     }
 

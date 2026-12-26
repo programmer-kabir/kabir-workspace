@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
+import { apiRequest } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
 import { LuxuryToast, useLuxuryToast } from '../../components/ui/LuxuryToast';
 import { ReceiptPrintModal, type PrintableSaleDetail } from '../../components/print/ReceiptPrintModal';
@@ -28,7 +29,7 @@ export function PosTerminalPage() {
   const payAmountRef = useRef<HTMLInputElement>(null);
 
   const [locationId, setLocationId] = useState<number>(() => locations[0]?.id ?? 1);
-  const [contactId, setContactId] = useState<number>(1);
+  const [contactId, setContactId] = useState<number>(0);
   const [priceGroupId, setPriceGroupId] = useState<number>(0);
   const [barcodeQuery, setBarcodeQuery] = useState('');
   const [catFilter, setCatFilter] = useState<string>('');
@@ -39,6 +40,8 @@ export function PosTerminalPage() {
   const [discValue, setDiscValue] = useState('0');
   const [taxId, setTaxId] = useState<string>('');
   const [shippingCharges, setShippingCharges] = useState('0');
+  const [shippingStatus, setShippingStatus] = useState('');
+  const [suspendedId, setSuspendedId] = useState<number | null>(null);
   const [saleNote, setSaleNote] = useState('');
 
   const [payModal, setPayModal] = useState(false);
@@ -48,6 +51,7 @@ export function PosTerminalPage() {
 
   const [closeModal, setCloseModal] = useState(false);
   const [suspModal, setSuspModal] = useState(false);
+  const [historyModal, setHistoryModal] = useState(false);
   const [custModal, setCustModal] = useState(false);
 
   const [printDocs, setPrintDocs] = useState<PrintableSaleDetail[] | null>(null);
@@ -97,11 +101,11 @@ export function PosTerminalPage() {
     0,
     subtotal - orderDiscount + orderTaxAmt + Number(shippingCharges || 0)
   );
-  const investorDiscountAmt = selectedCustomer?.is_approved_investor
-    ? Math.round(netBeforeInvestorDiscount * 0.02 * 100) / 100
-    : 0;
+  // Turned off per official agreement Clause 9
+  void selectedCustomer;
+  const investorDiscountAmt = 0;
   const grandTotal = Math.ceil(
-    Math.max(0, Math.round((netBeforeInvestorDiscount - investorDiscountAmt) * 100) / 100)
+    Math.max(0, Math.round(netBeforeInvestorDiscount * 100) / 100)
   );
 
   const totalTendered = payments.reduce((s, p) => s + Math.max(0, Number(p.amount || 0)), 0);
@@ -126,6 +130,10 @@ export function PosTerminalPage() {
     setDiscValue,
     setTaxId,
     setShippingCharges,
+    shippingStatus,
+    setShippingStatus,
+    suspendedId,
+    setSuspendedId,
     setSaleNote,
     grandTotal,
     barcodeQuery,
@@ -159,6 +167,13 @@ export function PosTerminalPage() {
         priceGroups={priceGroups}
         suspendedCount={regRes?.suspended_sales.length ?? 0}
         onOpenSuspended={() => setSuspModal(true)}
+        onOpenHistory={() => setHistoryModal(true)}
+        onRefresh={() => {
+          void qc.invalidateQueries({ queryKey: ['admin-pos-products'] });
+          void qc.invalidateQueries({ queryKey: ['admin-register-status'] });
+          void qc.invalidateQueries({ queryKey: ['admin-pos-customers'] });
+        }}
+        onScanBarcode={() => barcodeRef.current?.focus()}
         onOpenCloseRegister={() => setCloseModal(true)}
       />
 
@@ -192,6 +207,14 @@ export function PosTerminalPage() {
             taxRates={taxRates}
             shippingCharges={shippingCharges}
             setShippingCharges={setShippingCharges}
+            shippingStatus={shippingStatus}
+            setShippingStatus={setShippingStatus}
+            saleNote={saleNote}
+            setSaleNote={setSaleNote}
+            advanceBalance={Number(
+              customers.find((c) => Number(c.id) === Number(contactId))?.advance_balance ?? 0
+            )}
+            changeReturn={changeReturn}
             itemsCount={cart.length}
             totalQty={totalQty}
             investorDiscountAmt={investorDiscountAmt}
@@ -201,14 +224,14 @@ export function PosTerminalPage() {
             onSubmitQuotation={() => void submitSale({ status: 'quotation' })}
             onSubmitSuspend={() => void submitSale({ status: 'draft', isSuspended: true })}
             onSubmitDue={() => void submitSale({ status: 'final', saveMode: 'due', printAfter: false })}
+            onQuickPay={(method) => {
+              const rows = [{ amount: grandTotal.toFixed(2), method, note: '' }];
+              setPayments(rows);
+              void submitSale({ status: 'final', saveMode: 'paid', printAfter: true, overridePayments: rows });
+            }}
             onOpenMultiPay={() => {
               setPayments([{ amount: grandTotal.toFixed(2), method: 'cash', note: '' }]);
               setPayModal(true);
-            }}
-            onCashAndPrint={() => {
-              const cashRows = [{ amount: grandTotal.toFixed(2), method: 'cash', note: '' }];
-              setPayments(cashRows);
-              void submitSale({ status: 'final', saveMode: 'paid', printAfter: true, overridePayments: cashRows });
             }}
           />
         </div>
@@ -255,10 +278,24 @@ export function PosTerminalPage() {
         suspModal={suspModal}
         onCloseSuspModal={() => setSuspModal(false)}
         suspendedSales={regRes?.suspended_sales ?? []}
-        onResumeSuspended={(locId, custId, lines) => {
+        onResumeSuspended={(sId, locId, custId, lines) => {
+          setSuspendedId(sId);
           setLocationId(locId);
           setContactId(custId);
           setCart(lines);
+        }}
+        historyModal={historyModal}
+        onCloseHistoryModal={() => setHistoryModal(false)}
+        onPrintSale={(saleId) => {
+          void (async () => {
+            try {
+              const receipt = await apiRequest<PrintableSaleDetail>(`/pos/receipt?id=${saleId}`);
+              setPrintDocs([receipt]);
+              setHistoryModal(false);
+            } catch {
+              setError('রিসিট লোড করা যায়নি।');
+            }
+          })();
         }}
       />
 

@@ -13,6 +13,16 @@ interface ShipmentsFilterAndKpisProps {
   showFilter: boolean;
   locationId: string;
   onLocationChange: (val: string) => void;
+  customers: { id: number; name: string }[];
+  contactId: string;
+  onContactChange: (val: string) => void;
+  users: { id: number; name: string }[];
+  createdBy: string;
+  onCreatedByChange: (val: string) => void;
+  startDate: string;
+  onStartDateChange: (val: string) => void;
+  endDate: string;
+  onEndDateChange: (val: string) => void;
   shipStatus: string;
   onShipStatusChange: (val: string) => void;
   payStatus: string;
@@ -28,6 +38,16 @@ export function ShipmentsFilterAndKpis({
   showFilter,
   locationId,
   onLocationChange,
+  customers,
+  contactId,
+  onContactChange,
+  users,
+  createdBy,
+  onCreatedByChange,
+  startDate,
+  onStartDateChange,
+  endDate,
+  onEndDateChange,
   shipStatus,
   onShipStatusChange,
   payStatus,
@@ -106,6 +126,36 @@ export function ShipmentsFilterAndKpis({
 
           <div>
             <label className="block font-semibold opacity-70 mb-1">
+              {isBn ? 'কাস্টমার' : 'Customer'}
+            </label>
+            <SelectField
+              value={contactId}
+              searchable={true}
+              onChange={onContactChange}
+              options={[
+                { value: '', label: isBn ? 'সব কাস্টমার' : 'All Customers' },
+                ...customers.map((c) => ({ value: String(c.id), label: c.name })),
+              ]}
+            />
+          </div>
+
+          <div>
+            <label className="block font-semibold opacity-70 mb-1">
+              {isBn ? 'ইউজার / স্টাফ' : 'User'}
+            </label>
+            <SelectField
+              value={createdBy}
+              searchable={true}
+              onChange={onCreatedByChange}
+              options={[
+                { value: '', label: isBn ? 'সব ইউজার' : 'All Users' },
+                ...users.map((u) => ({ value: String(u.id), label: u.name })),
+              ]}
+            />
+          </div>
+
+          <div>
+            <label className="block font-semibold opacity-70 mb-1">
               {isBn ? 'ডেলিভারির অবস্থা' : 'Shipping Status'}
             </label>
             <SelectField
@@ -131,6 +181,30 @@ export function ShipmentsFilterAndKpis({
                 { value: 'partial', label: 'Partial' },
                 { value: 'due', label: 'Due' },
               ]}
+            />
+          </div>
+
+          <div>
+            <label className="block font-semibold opacity-70 mb-1">
+              {isBn ? 'শুরুর তারিখ' : 'Start Date'}
+            </label>
+            <input
+              type="date"
+              value={startDate}
+              onChange={(e) => onStartDateChange(e.target.value)}
+              className="w-full px-3 py-2 border border-slate-500/20 bg-slate-500/5 rounded-xl"
+            />
+          </div>
+
+          <div>
+            <label className="block font-semibold opacity-70 mb-1">
+              {isBn ? 'শেষ তারিখ' : 'End Date'}
+            </label>
+            <input
+              type="date"
+              value={endDate}
+              onChange={(e) => onEndDateChange(e.target.value)}
+              className="w-full px-3 py-2 border border-slate-500/20 bg-slate-500/5 rounded-xl"
             />
           </div>
 

@@ -25,7 +25,7 @@ export function matchDraftsWithMeta(
     );
     return {
       ...d,
-      unit: matchedUnit?.short_name ?? meta.units?.[0]?.short_name ?? d.unit,
+      unit: matchedUnit?.short_name ?? d.unit,
       category: matchedCat?.name ?? d.category,
       sub_category: matchedSub?.name ?? d.sub_category,
     };
@@ -36,10 +36,11 @@ export async function saveImportDrafts(
   drafts: ImportProductDraft[],
   meta: ProductImportMeta | undefined,
   onProgress: (done: number, total: number) => void
-): Promise<number> {
+): Promise<{ savedCount: number; failed: Array<{ name: string; error: string }> }> {
   const defaultUnitId = meta?.units?.[0]?.id ?? 1;
   const defaultLocId = meta?.locations?.[0]?.id ?? 1;
   let savedCount = 0;
+  const failed: Array<{ name: string; error: string }> = [];
 
   for (let i = 0; i < drafts.length; i++) {
     const d = drafts[i];
@@ -48,20 +49,45 @@ export async function saveImportDrafts(
         u.short_name.toLowerCase() === d.unit.toLowerCase() ||
         u.actual_name.toLowerCase() === d.unit.toLowerCase()
     );
-    const matchedCat = meta?.categories?.find(
-      (c) => c.parent_id === 0 && c.name.toLowerCase().includes(d.category.toLowerCase())
-    );
-    const matchedSub = meta?.categories?.find(
-      (c) => c.parent_id > 0 && c.name.toLowerCase().includes(d.sub_category.toLowerCase())
-    );
+    const matchedCat =
+      d.category.trim() !== ''
+        ? meta?.categories?.find(
+            (c) => c.parent_id === 0 && c.name.toLowerCase() === d.category.trim().toLowerCase()
+          ) ??
+          meta?.categories?.find(
+            (c) => c.parent_id === 0 && c.name.toLowerCase().includes(d.category.trim().toLowerCase())
+          )
+        : undefined;
+    const matchedSub =
+      d.sub_category.trim() !== ''
+        ? meta?.categories?.find(
+            (c) =>
+              c.parent_id > 0 &&
+              (!matchedCat || c.parent_id === matchedCat.id) &&
+              c.name.toLowerCase() === d.sub_category.trim().toLowerCase()
+          ) ??
+          meta?.categories?.find(
+            (c) =>
+              c.parent_id > 0 &&
+              (!matchedCat || c.parent_id === matchedCat.id) &&
+              c.name.toLowerCase().includes(d.sub_category.trim().toLowerCase())
+          )
+        : undefined;
     const pp = Number(d.purchase_price) || 0;
     const sp = Number(d.sell_price) || 0;
     const profitPct = pp > 0 ? (((sp - pp) / pp) * 100).toFixed(2) : '0';
+
+    const customFields: Record<string, string> = {};
+    if (d.custom_field_1?.trim()) customFields.custom_field_1 = d.custom_field_1.trim();
+    if (d.custom_field_2?.trim()) customFields.custom_field_2 = d.custom_field_2.trim();
+    if (d.custom_field_3?.trim()) customFields.custom_field_3 = d.custom_field_3.trim();
+    if (d.custom_field_4?.trim()) customFields.custom_field_4 = d.custom_field_4.trim();
 
     const payload = {
       name: d.name,
       name_en: d.name_en,
       sku: d.sku || undefined,
+      barcode_type: d.barcode_type || 'C128',
       unit_id: matchedUnit?.id ?? defaultUnitId,
       category_id: matchedCat?.id ?? null,
       sub_category_id: matchedSub?.id ?? null,
@@ -80,6 +106,7 @@ export async function saveImportDrafts(
       default_sell_price: sp,
       description: d.description,
       description_en: d.description_en,
+      ...(Object.keys(customFields).length > 0 ? { custom_fields: customFields } : {}),
       ...(d.imageFile ? {} : d.image_url.trim() ? { image_url: d.image_url.trim() } : {}),
     };
 
@@ -89,11 +116,14 @@ export async function saveImportDrafts(
       if (d.imageFile) fd.append('image', d.imageFile);
       await apiRequest('/products/create', { method: 'POST', body: fd });
       savedCount++;
-    } catch {
-      // continue with remaining products
+    } catch (err) {
+      failed.push({
+        name: d.name || `Row #${i + 1}`,
+        error: err instanceof Error ? err.message : 'Failed to save product',
+      });
     }
     onProgress(i + 1, drafts.length);
   }
 
-  return savedCount;
+  return { savedCount, failed };
 }
