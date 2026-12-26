@@ -57,7 +57,7 @@ $totRec      = (float) ($s['total_recovered'] ?? 0);
 $totExp      = (float) ($s['total_expense'] ?? 0);
 
 $grossProfit = ($closingStock + $totSell + $totPurRet - $totSellDisc)
-             - ($openingStock + $totPurchase + $totSellRet - $totPurDisc);
+             - ($openingStock + $totPurchase + $totSellRet);
 $netProfit   = $grossProfit + $totShip + $totRec - $totAdj - $totExp;
 
 $cNameExpr = UserModel::nameExpr('cu');

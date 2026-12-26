@@ -60,9 +60,10 @@ export function DataTablePagination({
         )}
       </div>
 
+      {totalPages > 1 && (
       <nav
         aria-label={isBn ? 'টেবিল পেজিনেশন' : 'Table pagination'}
-        className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-500/8 border border-slate-500/15"
+        className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-500/8 border border-slate-500/15"
       >
         <button
           type="button"
@@ -70,7 +71,7 @@ export function DataTablePagination({
           aria-label={isBn ? 'প্রথম পৃষ্ঠা' : 'First page'}
           disabled={safePage <= 1}
           onClick={() => onPageChange(1)}
-          className="inline-flex items-center justify-center w-8 h-8 rounded-lg hover:bg-slate-500/12 disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
+          className="inline-flex items-center justify-center w-7 h-7 rounded-md hover:bg-slate-500/12 disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
         >
           <ChevronsLeft className="w-3.5 h-3.5" />
         </button>
@@ -81,7 +82,7 @@ export function DataTablePagination({
           aria-label={isBn ? 'আগের পৃষ্ঠা' : 'Previous page'}
           disabled={safePage <= 1}
           onClick={() => onPageChange(safePage - 1)}
-          className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg hover:bg-slate-500/12 disabled:opacity-35 disabled:pointer-events-none font-medium transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1 h-7 px-2 rounded-md hover:bg-slate-500/12 disabled:opacity-35 disabled:pointer-events-none font-medium transition-colors cursor-pointer"
         >
           <ChevronLeft className="w-3.5 h-3.5" />
           <span className="hidden sm:inline">{isBn ? 'আগের' : 'Prev'}</span>
@@ -149,6 +150,7 @@ export function DataTablePagination({
           <ChevronsRight className="w-3.5 h-3.5" />
         </button>
       </nav>
+      )}
     </div>
   );
 }

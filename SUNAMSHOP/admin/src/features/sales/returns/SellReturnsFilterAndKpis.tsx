@@ -1,4 +1,4 @@
-import { CheckCircle2, Clock, DollarSign, Filter, Plus, RotateCcw } from 'lucide-react';
+import { CheckCircle2, Clock, DollarSign, Filter, RotateCcw } from 'lucide-react';
 import { formatBDT } from '../../../lib/formatters';
 import { SelectField } from '../../../components/ui/SelectField';
 
@@ -12,7 +12,7 @@ interface SellReturnsFilterAndKpisProps {
   };
   showFilter: boolean;
   onToggleFilter: () => void;
-  onAddReturn: () => void;
+  onAddReturn?: () => void;
   locationId: string;
   onLocationChange: (val: string) => void;
   startDate: string;
@@ -29,7 +29,6 @@ export function SellReturnsFilterAndKpis({
   summary,
   showFilter,
   onToggleFilter,
-  onAddReturn,
   locationId,
   onLocationChange,
   startDate,
@@ -83,15 +82,7 @@ export function SellReturnsFilterAndKpis({
             )}
           </button>
 
-          <button
-            type="button"
-            onClick={onAddReturn}
-            style={{ backgroundColor: 'var(--ss-accent)', color: 'var(--ss-sidebar-active-text)' }}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl hover:brightness-110 text-xs font-semibold shadow-xs transition-all cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>{isBn ? 'নতুন রিটার্ন' : 'Add Sell Return'}</span>
-          </button>
+          {/* Add Sell Return disabled here; returns should be created from All Sales */}
         </div>
       </div>
 

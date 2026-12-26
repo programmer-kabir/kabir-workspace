@@ -237,6 +237,10 @@ export function SellReturnsListPage() {
         isColVisible={isColVisible}
         onViewDetail={setDetailTarget}
         onPreviewParentSale={handlePreviewParentSale}
+        onDelete={async (row) => {
+          await apiRequest(`/sales/returns?id=${row.id}`, { method: 'DELETE' });
+          await qc.invalidateQueries({ queryKey: ['admin-sell-returns'] });
+        }}
       />
 
       <CreateSellReturnModal

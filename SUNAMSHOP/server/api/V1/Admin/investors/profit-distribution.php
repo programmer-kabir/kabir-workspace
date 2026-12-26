@@ -64,7 +64,7 @@ if ($method === 'GET') {
 
     // Fetch active investors + their shopping in [startDate, endDate]
     $invStmt = $pdo->prepare(
-        "SELECT i.id, i.slot_code, i.full_name, i.phone, i.user_id, i.contact_id,
+        "SELECT i.id, i.slot_code, COALESCE(NULLIF(TRIM(CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, ''))), ''), i.slot_code) AS full_name, '' AS phone, i.user_id, i.contact_id,
                 COALESCE((
                     SELECT SUM(t.final_total)
                     FROM transactions t
@@ -75,6 +75,7 @@ if ($method === 'GET') {
                       AND DATE(t.transaction_date) BETWEEN :s1 AND :e1
                 ), 0) AS shopping_amount
          FROM investors i
+         LEFT JOIN users u ON u.id = i.user_id
          WHERE i.status IN ('approved', 'active', 'verified')
            AND i.slot_code IS NOT NULL AND i.slot_code <> ''
          ORDER BY i.slot_code ASC, i.id ASC"
@@ -113,9 +114,39 @@ if ($method === 'GET') {
         $payouts = $pStmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
+    // Auto-calculate net profit for the selected period (Sales - COGS - Expenses)
+    $revStmt = $pdo->prepare(
+        "SELECT
+            COALESCE(SUM(tsl.quantity * tsl.unit_price_inc_tax), 0) AS sales_total,
+            COALESCE(SUM(tsl.quantity * COALESCE(v.default_purchase_price, 0)), 0) AS cogs_total
+         FROM transactions t
+         INNER JOIN transaction_sell_lines tsl ON tsl.transaction_id = t.id
+         LEFT JOIN variations v ON v.id = tsl.variation_id
+         WHERE t.business_id = :biz
+           AND t.type = 'sell'
+           AND t.status = 'final'
+           AND DATE(t.transaction_date) BETWEEN :sd AND :ed"
+    );
+    $revStmt->execute([':biz' => $businessId, ':sd' => $startDate, ':ed' => $endDate]);
+    $revRow = $revStmt->fetch(PDO::FETCH_ASSOC) ?: ['sales_total' => 0, 'cogs_total' => 0];
+
+    $expStmt = $pdo->prepare(
+        "SELECT COALESCE(SUM(final_total), 0)
+         FROM transactions
+         WHERE business_id = :biz
+           AND type = 'expense'
+           AND status = 'final'
+           AND DATE(transaction_date) BETWEEN :sd AND :ed"
+    );
+    $expStmt->execute([':biz' => $businessId, ':sd' => $startDate, ':ed' => $endDate]);
+    $expensesTotal = (float) $expStmt->fetchColumn();
+
+    $calculatedNetProfit = max(0.0, round((float) $revRow['sales_total'] - (float) $revRow['cogs_total'] - $expensesTotal, 2));
+
     Response::json([
         'start_date'             => $startDate,
         'end_date'               => $endDate,
+        'calculated_net_profit'  => $calculatedNetProfit,
         'cumulative_distributed' => round($cumulativeDistributed, 2),
         'recovery_target'        => 2000000.0,
         'phase'                  => $phase,
@@ -160,7 +191,7 @@ if ($method === 'POST') {
         $companyShare = $netProfit * ($companyPct / 100.0);
 
         $invStmt = $pdo->prepare(
-            "SELECT i.id, i.slot_code, i.full_name, i.phone, i.contact_id,
+            "SELECT i.id, i.slot_code, COALESCE(NULLIF(TRIM(CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, ''))), ''), i.slot_code) AS full_name, '' AS phone, i.contact_id,
                     COALESCE((
                         SELECT SUM(t.final_total)
                         FROM transactions t
@@ -171,6 +202,7 @@ if ($method === 'POST') {
                           AND DATE(t.transaction_date) BETWEEN :s1 AND :e1
                     ), 0) AS shopping_amount
              FROM investors i
+             LEFT JOIN users u ON u.id = i.user_id
              WHERE i.status IN ('approved', 'active', 'verified')
                AND i.slot_code IS NOT NULL AND i.slot_code <> ''
              ORDER BY i.slot_code ASC"

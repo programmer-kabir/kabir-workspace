@@ -1,4 +1,4 @@
-import { Eye, Printer } from 'lucide-react';
+import { Eye, Printer, Trash2 } from 'lucide-react';
 import { formatBDDateTime, formatBDT } from '../../../lib/formatters';
 import { DataTablePagination, DataTableToolbar } from '../../../components/ui/DataTableToolbar';
 import { statusPillClasses, type SellReturnRow } from './returnShipmentTypes';
@@ -21,6 +21,7 @@ interface SellReturnsTableSectionProps {
   isColVisible: (key: string) => boolean;
   onViewDetail: (row: SellReturnRow) => void;
   onPreviewParentSale: (parentId: number) => Promise<void>;
+  onDelete?: (row: SellReturnRow) => void;
 }
 
 export function SellReturnsTableSection({
@@ -41,6 +42,7 @@ export function SellReturnsTableSection({
   isColVisible,
   onViewDetail,
   onPreviewParentSale,
+  onDelete,
 }: SellReturnsTableSectionProps) {
   const returnColumns = [
     { key: 'actions', label: isBn ? 'অ্যাকশন' : 'Actions' },
@@ -167,6 +169,16 @@ export function SellReturnsTableSection({
                               <Printer className="w-3.5 h-3.5" />
                             </button>
                           ) : null}
+                          {onDelete && (
+                            <button
+                              type="button"
+                              onClick={() => onDelete(r)}
+                              className="p-1.5 rounded-lg bg-rose-500/10 text-rose-600 hover:bg-rose-500/20 transition-colors cursor-pointer"
+                              title={isBn ? 'ডিলিট করুন' : 'Delete'}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     )}

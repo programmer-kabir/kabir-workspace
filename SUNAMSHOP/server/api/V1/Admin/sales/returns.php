@@ -246,4 +246,26 @@ if ($method === 'POST') {
     Response::json($res, 201);
 }
 
+if ($method === 'DELETE') {
+    PermissionMiddleware::requirePermission($authUser, 'sell.delete');
+    $id = (int) ($_GET['id'] ?? 0);
+    if ($id <= 0) {
+        Response::error('Invalid sell return id.', 422);
+    }
+
+    $deleted = Database::transaction(function (PDO $db) use ($id, $businessId): int {
+        $db->prepare('DELETE FROM transaction_payments WHERE transaction_id = :tid')
+           ->execute([':tid' => $id]);
+        $stmt = $db->prepare("DELETE FROM transactions WHERE id = :id AND business_id = :biz AND type = 'sell_return'");
+        $stmt->execute([':id' => $id, ':biz' => $businessId]);
+        return $stmt->rowCount();
+    });
+
+    if ($deleted === 0) {
+        Response::error('Sell return not found.', 404);
+    }
+
+    Response::json(['message' => 'Sell return deleted successfully.']);
+}
+
 Response::error('Method not allowed.', 405);
