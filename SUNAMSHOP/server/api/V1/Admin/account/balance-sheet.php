@@ -55,7 +55,7 @@ if ($hasEnd) $payParams[':end_dt'] = $endCut;
 $payLocSql = $locationId > 0 ? ' AND (t.location_id = :lid OR tp.transaction_id IS NULL)' : '';
 
 $payAggStmt = $pdo->prepare(
-    "SELECT tp.contact_id,
+    "SELECT COALESCE(t.contact_id, tp.contact_id) AS eff_contact_id,
             COALESCE(SUM(CASE
                 WHEN t.type = 'purchase' AND t.status = 'received' THEN tp.amount
                 WHEN t.type = 'purchase_return' THEN -tp.amount
@@ -78,19 +78,21 @@ $payAggStmt = $pdo->prepare(
             END), 0) AS unlinked_sup_paid
      FROM transaction_payments tp
      LEFT JOIN transactions t ON t.id = tp.transaction_id
-     WHERE tp.business_id = :biz AND tp.contact_id IS NOT NULL {$payLocSql} {$payDateSql}
-     GROUP BY tp.contact_id"
+     WHERE tp.business_id = :biz AND COALESCE(t.contact_id, tp.contact_id) IS NOT NULL {$payLocSql} {$payDateSql}
+     GROUP BY COALESCE(t.contact_id, tp.contact_id)"
 );
 $payAggStmt->execute($payParams);
 $payByContact = [];
 foreach ($payAggStmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
-    $payByContact[(int) $row['contact_id']] = $row;
+    $payByContact[(int) $row['eff_contact_id']] = $row;
 }
 
 $customerDue     = 0.0;
 $supplierDue     = 0.0;
 $customerAdvance = 0.0;
 $supplierAdvance = 0.0;
+$supplierOpening = 0.0;
+$customerOpening = 0.0;
 
 foreach ($contacts as $c) {
     $cid     = (int) $c['id'];
@@ -111,16 +113,19 @@ foreach ($contacts as $c) {
         $due = $opening + $purNet - ($pPaid + $uSup + $uCust);
         if ($due > 0) $supplierDue += $due;
         $supplierAdvance += $adv;
+        $supplierOpening += max(0.0, $opening);
     } elseif ($cType === 'customer') {
         $due = $opening + $sellNet - ($sPaid + $uCust + $uSup);
         if ($due > 0) $customerDue += $due;
         $customerAdvance += $adv;
+        $customerOpening += max(0.0, $opening);
     } else {
         $cDue = $opening + $sellNet - ($sPaid + $uCust);
         $sDue = $purNet - ($pPaid + $uSup);
         if ($cDue > 0) $customerDue += $cDue;
         if ($sDue > 0) $supplierDue += $sDue;
         $customerAdvance += $adv;
+        $customerOpening += max(0.0, $opening);
     }
 }
 
@@ -187,17 +192,19 @@ Response::json([
         ? ['Historical end_date uses current contact opening/advance balances and current closing stock because those fields are not stored as time-series snapshots.']
         : [],
     'liabilities' => [
-        'supplier_due'     => round($supplierDue, 2),
-        'customer_advance' => round($customerAdvance, 2),
-        'total'            => $totalLiabilities,
+        'supplier_due'             => round($supplierDue, 2),
+        'supplier_opening_balance' => round($supplierOpening, 2),
+        'customer_advance'         => round($customerAdvance, 2),
+        'total'                    => $totalLiabilities,
     ],
     'assets' => [
-        'customer_due'     => round($customerDue, 2),
-        'supplier_advance' => round($supplierAdvance, 2),
-        'closing_stock'    => $closingStock,
-        'account_balances' => $accountBalances,
-        'accounts_total'   => round($totalAccounts, 2),
-        'total'            => $totalAssets,
+        'customer_due'             => round($customerDue, 2),
+        'customer_opening_balance' => round($customerOpening, 2),
+        'supplier_advance'         => round($supplierAdvance, 2),
+        'closing_stock'            => $closingStock,
+        'account_balances'         => $accountBalances,
+        'accounts_total'           => round($totalAccounts, 2),
+        'total'                    => $totalAssets,
     ],
     'net_worth' => round($totalAssets - $totalLiabilities, 2),
 ]);

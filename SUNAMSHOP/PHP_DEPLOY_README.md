@@ -168,5 +168,10 @@
 
 ---
 
+### ধাপ ১৬: Full-Flow UI QA Bug Fixes
+- [ ] *(আগের তালিকাভুক্ত `server/api/V1/Admin/account/balance-sheet.php` ফাইলটি আপডেট করা হয়েছে — linked payment attribution `COALESCE(t.contact_id, tp.contact_id)` ও `supplier_opening_balance`/`customer_opening_balance` ব্রেকডাউন যোগ করা হয়েছে।)*
+
+---
+
 **মোট:** **৩টি SQL Migration** + **৮৩টি PHP ফাইল** (১১টি নতুন ফাইল সহ)।  
-**সর্বশেষ যাচাই:** Parity Polish-এর **৩ / ৩টি** PHP ফাইলে `php -l` পাস (`FAIL=0`), এবং `admin` অ্যাপে `tsc --noEmit` (`ADMIN_TSC=OK`) ও `vite build` (`8.27s`) পাস।
+**সর্বশেষ যাচাই:** `balance-sheet.php` `php -l` পাস (`BALANCE_SHEET_PHP=OK`), এবং `admin` অ্যাপে `tsc --noEmit` (`ADMIN_TSC=OK`) ও `vite build` (`7.53s`) পাস।

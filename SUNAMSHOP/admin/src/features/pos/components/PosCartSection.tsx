@@ -38,8 +38,9 @@ export function PosCartSection({
           <div className="flex-1 min-w-0">
             <SelectField
               ariaLabel="কাস্টমার নির্বাচন"
-              value={contactId}
-              onChange={(val) => setContactId(Number(val))}
+              placeholder="কাস্টমার নির্বাচন করুন"
+              value={contactId > 0 ? String(contactId) : ''}
+              onChange={(val) => setContactId(Number(val || 0))}
               searchable={true}
               options={customers.map((c) => ({
                 value: String(c.id),

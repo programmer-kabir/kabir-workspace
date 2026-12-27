@@ -158,6 +158,10 @@ export function usePosActions(params: UsePosActionsParams) {
     printAfter?: boolean;
     overridePayments?: PaymentLineDraft[];
   }) => {
+    if (!contactId || contactId <= 0) {
+      setError('অনুগ্রহ করে একজন কাস্টমার নির্বাচন করুন।');
+      return;
+    }
     if (cart.length === 0) {
       setError('কার্টে কমপক্ষে একটি পণ্য যোগ করুন।');
       return;

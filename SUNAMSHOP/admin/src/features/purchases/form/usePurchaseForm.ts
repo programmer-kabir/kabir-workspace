@@ -168,6 +168,12 @@ export function usePurchaseForm(id?: string) {
       setError('At least one product with quantity > 0 is required.');
       return;
     }
+    if (!isEdit && mode === 'due' && Number(paidAmount || 0) > 0) {
+      setError(
+        `আপনি পরিশোধের ঘরে ${paidAmount} লিখেছেন। আংশিক/পূর্ণ পরিশোধসহ সেভ করতে ডানপাশের "Save" বাটনে ক্লিক করুন, অথবা পুরো বাকি রাখতে Paid ঘরে 0 লিখুন।`
+      );
+      return;
+    }
     setError(null);
     setSaving(true);
     try {

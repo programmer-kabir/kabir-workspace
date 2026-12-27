@@ -96,8 +96,11 @@ export function useSaleForm(isBn: boolean, id?: string) {
     if (isEdit) return;
     const list = custRes?.contacts ?? [];
     if (list.length > 0 && !list.some((c) => Number(c.id) === Number(contactId))) {
-      const def = list.find((c) => Boolean(Number(c.is_default ?? 0))) ?? list[0];
-      setContactId(Number(def.id));
+      const def =
+        list.find((c) => Boolean(Number(c.is_default ?? 0))) ??
+        list.find((c) => /walk[\s-]*in/i.test(String(c.name ?? ''))) ??
+        list.find((c) => !c.is_approved_investor);
+      setContactId(def ? Number(def.id) : 0);
     }
   }, [custRes?.contacts, contactId, isEdit]);
 
@@ -209,6 +212,9 @@ export function useSaleForm(isBn: boolean, id?: string) {
   const grandTotal = Math.ceil(Math.max(0, Math.round(netBeforeInvestorDiscount * 100) / 100));
 
   const saveSale = async (mode: 'paid' | 'due' | 'print' | 'default') => {
+    if (!contactId || contactId <= 0) {
+      return setError(isBn ? 'অনুগ্রহ করে একজন কাস্টমার নির্বাচন করুন।' : 'Please select a customer.');
+    }
     if (lines.length === 0) return setError('কমপক্ষে একটি পণ্য যোগ করুন।');
     if (status === 'final') {
       const invalidLine = lines.find(

@@ -198,7 +198,7 @@ export function PurchasePaymentAndFooter({
                 className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-amber-500/15 text-amber-700 border border-amber-500/25 hover:bg-amber-500/25 disabled:opacity-45 text-xs font-bold transition-colors cursor-pointer"
               >
                 <Clock className="w-4 h-4" />
-                <span>{isBn ? 'বাকিতে সেভ করুন (Due)' : 'Save Purchase (Due)'}</span>
+                <span>{isBn ? 'পুরো বাকি (৳ 0 Paid)' : 'Save Full Due (৳ 0 Paid)'}</span>
               </button>
               <button
                 type="button"
@@ -211,7 +211,19 @@ export function PurchasePaymentAndFooter({
                 className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-xl hover:brightness-110 disabled:opacity-45 text-xs font-bold shadow-xs transition-all cursor-pointer"
               >
                 {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-                <span>{isBn ? 'পরিশোধসহ সেভ করুন (Paid)' : 'Save Purchase (Paid)'}</span>
+                <span>
+                  {Number(paidAmount || 0) <= 0
+                    ? isBn
+                      ? 'ক্রয় সেভ করুন (Save)'
+                      : 'Save Purchase'
+                    : dueAmount > 0.009
+                      ? isBn
+                        ? `আংশিক পরিশোধসহ সেভ (${formatBDT(Number(paidAmount || 0))})`
+                        : `Save Partial Paid (${formatBDT(Number(paidAmount || 0))})`
+                      : isBn
+                        ? 'পরিশোধসহ সেভ করুন (Paid)'
+                        : 'Save Purchase (Paid)'}
+                </span>
               </button>
             </>
           )}
