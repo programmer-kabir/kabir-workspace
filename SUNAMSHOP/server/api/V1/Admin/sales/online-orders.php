@@ -94,7 +94,9 @@ if ($method === 'GET') {
         $o['investor_discount_amount']  = round((float) ($o['investor_discount_amount'] ?? 0), 2);
         $o['final_total']               = round((float) $o['final_total'], 2);
         $o['paid_amount']               = round((float) $o['paid_amount'], 2);
-        $o['due_amount']                = max(0.0, round($o['final_total'] - $o['paid_amount'], 2));
+        $o['due_amount']                = ($o['status'] === 'cancelled')
+            ? 0.0
+            : max(0.0, round($o['final_total'] - $o['paid_amount'], 2));
         $o['is_approved_investor']      = (bool) ($o['is_approved_investor'] ?? false);
         $o['item_count']                = (int) $o['item_count'];
 
@@ -151,14 +153,25 @@ if ($method === 'POST') {
 
             $locationId = (int) ($order['location_id'] ?: 1);
             $linesStmt  = $db->prepare(
-                "SELECT tsl.product_id, tsl.variation_id, tsl.quantity, tsl.unit_price_inc_tax, p.name, p.enable_stock,
-                        COALESCE(vld.qty_available, 0) AS qty_available
+                "SELECT tsl.product_id, tsl.variation_id, tsl.quantity, tsl.unit_price_inc_tax, p.name, p.type AS product_type, p.enable_stock,
+                        CASE
+                          WHEN p.type = 'combo' AND EXISTS (
+                            SELECT 1 FROM combo_product_items ci0 WHERE ci0.business_id = p.business_id AND ci0.product_id = p.id
+                          ) THEN COALESCE((
+                            SELECT MIN(FLOOR(COALESCE(vld_c.qty_available, 0) / GREATEST(0.0001, ci.quantity)))
+                            FROM combo_product_items ci
+                            INNER JOIN products pc ON pc.id = ci.component_product_id AND pc.business_id = p.business_id
+                            LEFT JOIN variation_location_details vld_c ON vld_c.variation_id = ci.component_variation_id AND vld_c.location_id = :loc_combo
+                            WHERE ci.business_id = p.business_id AND ci.product_id = p.id AND pc.enable_stock = 1
+                          ), 999999)
+                          ELSE COALESCE(vld.qty_available, 0)
+                        END AS qty_available
                  FROM transaction_sell_lines tsl
                  INNER JOIN products p ON p.id = tsl.product_id
                  LEFT JOIN variation_location_details vld ON vld.variation_id = tsl.variation_id AND vld.location_id = :loc
                  WHERE tsl.transaction_id = :tid"
             );
-            $linesStmt->execute([':loc' => $locationId, ':tid' => $id]);
+            $linesStmt->execute([':loc' => $locationId, ':loc_combo' => $locationId, ':tid' => $id]);
             $lines = $linesStmt->fetchAll(PDO::FETCH_ASSOC);
 
             $subTotal = 0.0;
@@ -331,7 +344,7 @@ if ($method === 'POST') {
                 'pay_method'      => $payMethod,
                 'invoice_no'      => (string) $order['invoice_no'],
                 'contact_id'      => (int) ($order['contact_id'] ?? 0),
-                'send_receipt'    => true,
+                'send_receipt'    => $applied > 0,
                 'message'         => 'Order approved, stock deducted & checkout saved.',
             ];
         }
@@ -433,7 +446,10 @@ if ($method === 'POST') {
                 throw new RuntimeException('Approve the order before updating delivery status.');
             }
             $newShipping = trim((string) ($input['shipping_status'] ?? ''));
-            if (!in_array($newShipping, ['ordered', 'packed', 'shipped', 'delivered', 'cancelled'], true)) {
+            if ($newShipping === 'cancelled') {
+                throw new RuntimeException('Approved orders cannot be cancelled here. Use Sell Return or Sales Delete to properly reverse stock and payments.');
+            }
+            if (!in_array($newShipping, ['ordered', 'packed', 'shipped', 'delivered'], true)) {
                 throw new RuntimeException('Invalid delivery status.');
             }
             $db->prepare(
@@ -474,16 +490,21 @@ if ($method === 'POST') {
                 'cancelled' => ['অর্ডার বাতিল করা হয়েছে', 'Order Cancelled', "আপনার অর্ডার #{$invNo} বাতিল করা হয়েছে।", "Your order #{$invNo} has been cancelled."],
             ];
             if ($action === 'approve') {
+                $withPayment = !empty($result['send_receipt']);
                 NotificationService::send(
                     $pdo,
                     $businessId,
                     'user',
                     $targetUid,
-                    'status',
-                    'অর্ডার অনুমোদিত হয়েছে!',
-                    'Order Approved!',
-                    "আপনার অর্ডার #{$invNo} অনুমোদন করা হয়েছে এবং প্রসেসিং শুরু হয়েছে।",
-                    "Your order #{$invNo} has been approved and is being processed.",
+                    $withPayment ? 'payment' : 'status',
+                    $withPayment ? 'অর্ডার অনুমোদিত ও পেমেন্ট গৃহীত!' : 'অর্ডার অনুমোদিত হয়েছে!',
+                    $withPayment ? 'Order Approved & Payment Received!' : 'Order Approved!',
+                    $withPayment
+                        ? "আপনার অর্ডার #{$invNo} অনুমোদন করা হয়েছে এবং পেমেন্ট সফলভাবে গ্রহণ করা হয়েছে।"
+                        : "আপনার অর্ডার #{$invNo} অনুমোদন করা হয়েছে এবং প্রসেসিং শুরু হয়েছে।",
+                    $withPayment
+                        ? "Your order #{$invNo} has been approved and payment has been received."
+                        : "Your order #{$invNo} has been approved and is being processed.",
                     '/purchases'
                 );
             } elseif ($st !== '' && isset($statusMap[$st])) {
@@ -494,22 +515,24 @@ if ($method === 'POST') {
     }
 
     if (!empty($result['send_receipt']) && !empty($result['contact_id'])) {
-        $uPayStmt = $pdo->prepare('SELECT user_id FROM contacts WHERE id = :cid LIMIT 1');
-        $uPayStmt->execute([':cid' => (int) $result['contact_id']]);
-        $payUid = (int) ($uPayStmt->fetchColumn() ?: 0);
-        if ($payUid > 0) {
-            NotificationService::send(
-                $pdo,
-                $businessId,
-                'user',
-                $payUid,
-                'payment',
-                'পেমেন্ট গ্রহণ করা হয়েছে',
-                'Payment Received',
-                'আপনার অর্ডারের পেমেন্ট সফলভাবে গ্রহণ করা হয়েছে।',
-                'Your order payment has been received successfully.',
-                '/purchases'
-            );
+        if ($action !== 'approve') {
+            $uPayStmt = $pdo->prepare('SELECT user_id FROM contacts WHERE id = :cid LIMIT 1');
+            $uPayStmt->execute([':cid' => (int) $result['contact_id']]);
+            $payUid = (int) ($uPayStmt->fetchColumn() ?: 0);
+            if ($payUid > 0) {
+                NotificationService::send(
+                    $pdo,
+                    $businessId,
+                    'user',
+                    $payUid,
+                    'payment',
+                    'পেমেন্ট গ্রহণ করা হয়েছে',
+                    'Payment Received',
+                    'আপনার অর্ডারের পেমেন্ট সফলভাবে গ্রহণ করা হয়েছে।',
+                    'Your order payment has been received successfully.',
+                    '/purchases'
+                );
+            }
         }
         $uNameExpr = UserModel::nameExpr('u');
         $cStmt = $pdo->prepare(

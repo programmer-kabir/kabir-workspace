@@ -119,50 +119,6 @@ export function OverviewTab({ onSelectTab }: { onSelectTab: (tab: string) => voi
 
   return (
     <div className="space-y-5">
-      {/* Quick Actions Bar */}
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-        <button
-          type="button"
-          onClick={() => onSelectTab('order')}
-          className="flex items-center justify-between rounded-2xl border border-indigo-200/80 bg-indigo-600 px-4 py-3 text-left text-white shadow-xs hover:bg-indigo-700 cursor-pointer transition"
-        >
-          <div>
-            <div className="text-xs font-bold">{lang === 'bn' ? 'নতুন অর্ডার করুন' : 'Place New Order'}</div>
-            <div className="text-[11px] text-indigo-100">{lang === 'bn' ? 'পণ্য দেখে অর্ডার দিন' : 'Browse catalog & order'}</div>
-          </div>
-          <ArrowRight className="h-4 w-4 shrink-0" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onSelectTab('dues')}
-          className="flex items-center justify-between rounded-2xl border border-slate-200/90 bg-white px-4 py-3 text-left shadow-2xs hover:border-slate-300 cursor-pointer transition"
-        >
-          <div>
-            <div className="text-xs font-bold text-slate-900">{lang === 'bn' ? 'বকেয়া ও পেমেন্ট' : 'Dues & Payments'}</div>
-            <div className="text-[11px] text-slate-500">
-              {dueAmount > 0
-                ? `${lang === 'bn' ? 'বাকি:' : 'Due:'} ${formatMoney(dueAmount)}`
-                : lang === 'bn'
-                  ? 'কোনো বকেয়া নেই'
-                  : 'All clear'}
-            </div>
-          </div>
-          <ArrowRight className="h-4 w-4 shrink-0 text-slate-400" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onSelectTab('purchases')}
-          className="flex items-center justify-between rounded-2xl border border-slate-200/90 bg-white px-4 py-3 text-left shadow-2xs hover:border-slate-300 cursor-pointer transition"
-        >
-          <div>
-            <div className="text-xs font-bold text-slate-900">{lang === 'bn' ? 'আমার অর্ডারসমূহ' : 'My Purchases'}</div>
-            <div className="text-[11px] text-slate-500">{lang === 'bn' ? 'ইনভয়েস ও রি-অর্ডার' : 'Invoices & re-order'}</div>
-          </div>
-          <ArrowRight className="h-4 w-4 shrink-0 text-slate-400" />
-        </button>
-      </div>
       {/* Executive Welcome Hero + Quick Action Bar */}
       <section className="relative overflow-hidden rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6">
         <div className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-indigo-500/8 blur-3xl" />
@@ -325,21 +281,35 @@ export function OverviewTab({ onSelectTab }: { onSelectTab: (tab: string) => voi
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-indigo-100 bg-indigo-50/50 p-3.5 transition hover:bg-indigo-50">
-                <div className="text-[11px] font-semibold text-indigo-700">{t('investorSavings')}</div>
-                <div className="mt-1 text-lg font-extrabold tabular-nums text-indigo-700">
-                  {formatMoney(cs?.total_investor_savings ?? 0)}
+              {Number(cs?.total_investor_savings ?? 0) > 0 ? (
+                <div className="rounded-2xl border border-indigo-100 bg-indigo-50/50 p-3.5 transition hover:bg-indigo-50">
+                  <div className="text-[11px] font-semibold text-indigo-700">{t('investorSavings')}</div>
+                  <div className="mt-1 text-lg font-extrabold tabular-nums text-indigo-700">
+                    {formatMoney(cs?.total_investor_savings ?? 0)}
+                  </div>
+                  <div className="mt-0.5 text-[10px] font-medium text-indigo-500">
+                    {lang === 'bn' ? 'পূর্ববর্তী অর্ডারের সাশ্রয়' : 'Historical savings'}
+                  </div>
                 </div>
-                <div className="mt-0.5 text-[10px] font-medium text-indigo-500">
-                  {isApprovedInvestor
-                    ? lang === 'bn'
-                      ? 'চুক্তি অনুযায়ী মুনাফা অংশীদারিত্ব সক্রিয়'
-                      : 'Profit-sharing partnership active'
-                    : lang === 'bn'
-                      ? 'অনুমোদিত ইনভেস্টরে চালু হবে'
-                      : 'Unlocks when approved'}
+              ) : (
+                <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-3.5 transition hover:bg-slate-50">
+                  <div className="text-[11px] font-semibold text-slate-500">{t('advance')}</div>
+                  <div className="mt-1 text-lg font-extrabold tabular-nums text-slate-900">
+                    {formatMoney(cs?.advance_balance ?? 0)}
+                  </div>
+                  <div className="mt-0.5 text-[10px] font-medium text-slate-400">
+                    {Number(cs?.total_returns ?? 0) > 0
+                      ? `${t('totalReturns')}: ${formatMoney(cs?.total_returns ?? 0)}`
+                      : isApprovedInvestor
+                        ? lang === 'bn'
+                          ? 'চুক্তি অনুযায়ী মুনাফা অংশীদারিত্ব সক্রিয়'
+                          : 'Profit-sharing active'
+                        : lang === 'bn'
+                          ? 'অগ্রিম জমা ব্যালেন্স'
+                          : 'Available credit'}
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           </div>
         </section>

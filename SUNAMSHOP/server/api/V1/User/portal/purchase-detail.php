@@ -8,6 +8,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
 
 $authUser      = AuthMiddleware::requireAuth('user');
 $userId        = (int) $authUser['id'];
+$businessId    = (int) ($authUser['business_id'] ?? 1);
 $transactionId = (int) ($_GET['id'] ?? 0);
 
 if ($transactionId <= 0) {
@@ -30,10 +31,10 @@ $stmt = $pdo->prepare(
      INNER JOIN contacts c ON c.id = t.contact_id
      INNER JOIN users cu ON cu.id = c.user_id
      LEFT JOIN business_locations bl ON bl.id = t.location_id
-     WHERE t.id = :tid AND c.user_id = :uid AND t.type = 'sell'
+     WHERE t.id = :tid AND t.business_id = :biz AND c.business_id = :cbiz AND c.user_id = :uid AND t.type = 'sell'
      LIMIT 1"
 );
-$stmt->execute([':tid' => $transactionId, ':uid' => $userId]);
+$stmt->execute([':tid' => $transactionId, ':biz' => $businessId, ':cbiz' => $businessId, ':uid' => $userId]);
 $invoice = $stmt->fetch(PDO::FETCH_ASSOC);
 
 if (!$invoice) {
@@ -41,11 +42,13 @@ if (!$invoice) {
 }
 
 $linesStmt = $pdo->prepare(
-    "SELECT tsl.id, p.name AS product_name, p.sku, v.name AS variation_name,
+    "SELECT tsl.id, tsl.variation_id, p.name AS product_name, p.sku, v.name AS variation_name,
             tsl.quantity, tsl.quantity_returned,
             tsl.unit_price_before_discount, tsl.line_discount_type, tsl.line_discount_amount,
             tsl.item_tax, tsl.unit_price, tsl.unit_price_inc_tax,
-            ROUND(tsl.quantity * tsl.unit_price_inc_tax, 2) AS line_total
+            ROUND(tsl.quantity * tsl.unit_price_inc_tax, 2) AS line_total,
+            GREATEST(0, tsl.quantity - COALESCE(tsl.quantity_returned, 0)) AS net_quantity,
+            ROUND(GREATEST(0, tsl.quantity - COALESCE(tsl.quantity_returned, 0)) * tsl.unit_price_inc_tax, 2) AS net_line_total
      FROM transaction_sell_lines tsl
      INNER JOIN products p ON p.id = tsl.product_id
      LEFT JOIN variations v ON v.id = tsl.variation_id

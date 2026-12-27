@@ -51,7 +51,7 @@ $payStmt = $pdo->prepare(
             verified_at, refund_note, created_at
      FROM investor_payments
      WHERE investor_id = :iid
-       AND payment_status IN ('verified', 'pending_verification')
+       AND payment_status IN ('verified', 'pending_verification', 'refunded', 'rejected', 'expired')
      ORDER BY id DESC"
 );
 $payStmt->execute([':iid' => (int) $investor['id']]);

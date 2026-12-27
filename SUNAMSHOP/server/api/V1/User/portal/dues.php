@@ -6,12 +6,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
     Response::error('Method not allowed.', 405);
 }
 
-$authUser = AuthMiddleware::requireAuth('user');
-$userId   = (int) $authUser['id'];
-$pdo      = Database::connection();
+$authUser   = AuthMiddleware::requireAuth('user');
+$userId     = (int) $authUser['id'];
+$businessId = (int) ($authUser['business_id'] ?? 1);
+$pdo        = Database::connection();
 
-$cStmt = $pdo->prepare('SELECT id, opening_balance, advance_balance FROM contacts WHERE user_id = :uid');
-$cStmt->execute([':uid' => $userId]);
+$cStmt = $pdo->prepare('SELECT id, opening_balance, advance_balance FROM contacts WHERE user_id = :uid AND business_id = :biz');
+$cStmt->execute([':uid' => $userId, ':biz' => $businessId]);
 $contacts = $cStmt->fetchAll(PDO::FETCH_ASSOC);
 
 $summary = [
@@ -35,17 +36,17 @@ if (!empty($contacts)) {
     $purchStmt = $pdo->prepare(
         "SELECT COALESCE(SUM(final_total), 0)
          FROM transactions
-         WHERE contact_id IN ({$inPlaceholders}) AND type = 'sell' AND status = 'final'"
+         WHERE business_id = ? AND contact_id IN ({$inPlaceholders}) AND type = 'sell' AND status = 'final'"
     );
-    $purchStmt->execute($contactIds);
+    $purchStmt->execute(array_merge([$businessId], $contactIds));
     $totalPurchases = (float) $purchStmt->fetchColumn();
 
     $retStmt = $pdo->prepare(
         "SELECT COALESCE(SUM(final_total), 0)
          FROM transactions
-         WHERE contact_id IN ({$inPlaceholders}) AND type = 'sell_return' AND status = 'final'"
+         WHERE business_id = ? AND contact_id IN ({$inPlaceholders}) AND type = 'sell_return' AND status = 'final'"
     );
-    $retStmt->execute($contactIds);
+    $retStmt->execute(array_merge([$businessId], $contactIds));
     $totalReturns = (float) $retStmt->fetchColumn();
 
     $payAgg = $pdo->prepare(
@@ -57,13 +58,13 @@ if (!empty($contacts)) {
          ), 0)
          FROM transaction_payments tp
          LEFT JOIN transactions t ON t.id = tp.transaction_id
-         WHERE (
+         WHERE tp.business_id = ? AND (
            (t.contact_id IN ({$inPlaceholders}) AND t.type IN ('sell', 'sell_return') AND t.status = 'final')
            OR (tp.transaction_id IS NULL AND tp.contact_id IN ({$inPlaceholders}) AND tp.is_return = 0
                AND (tp.payment_ref_no IS NULL OR (tp.payment_ref_no NOT LIKE 'ADV-%' AND tp.payment_ref_no NOT LIKE 'PP-%')))
          )"
     );
-    $payAgg->execute(array_merge($contactIds, $contactIds));
+    $payAgg->execute(array_merge([$businessId], $contactIds, $contactIds));
     $totalPaid = (float) $payAgg->fetchColumn();
 
     $netDue = max(0.0, round($openingBalance + $totalPurchases - $totalReturns - $totalPaid - $advanceBalance, 2));
@@ -81,13 +82,14 @@ if (!empty($contacts)) {
         "SELECT t.id, t.invoice_no, t.transaction_date, t.final_total, t.payment_status,
                 COALESCE((SELECT SUM(tp.amount) FROM transaction_payments tp WHERE tp.transaction_id = t.id), 0) AS paid_amount
          FROM transactions t
-         WHERE t.contact_id IN ({$inPlaceholders})
+         WHERE t.business_id = ?
+           AND t.contact_id IN ({$inPlaceholders})
            AND t.type = 'sell'
            AND t.status = 'final'
-           AND t.payment_status IN ('due', 'partial')
+         HAVING paid_amount < (t.final_total - 0.009)
          ORDER BY t.transaction_date ASC, t.id ASC"
     );
-    $dueStmt->execute($contactIds);
+    $dueStmt->execute(array_merge([$businessId], $contactIds));
     $dueInvoices = $dueStmt->fetchAll(PDO::FETCH_ASSOC);
 
     foreach ($dueInvoices as &$d) {
@@ -97,19 +99,21 @@ if (!empty($contacts)) {
     }
     unset($d);
 
-    // Match summary filter strictly (status = 'final') so totals and list always agree
+    // Match summary filter strictly (including sell_return refunds & unlinked opening-balance payments)
     $payHistStmt = $pdo->prepare(
         "SELECT tp.id, tp.amount, tp.method, tp.paid_on, tp.payment_ref_no, tp.note,
-                t.id AS transaction_id, t.invoice_no
+                t.id AS transaction_id, t.invoice_no, COALESCE(t.type, 'opening_payment') AS tx_type
          FROM transaction_payments tp
-         INNER JOIN transactions t ON t.id = tp.transaction_id
-         WHERE t.contact_id IN ({$inPlaceholders})
-           AND t.type = 'sell'
-           AND t.status = 'final'
+         LEFT JOIN transactions t ON t.id = tp.transaction_id
+         WHERE tp.business_id = ? AND (
+           (t.contact_id IN ({$inPlaceholders}) AND t.type IN ('sell', 'sell_return') AND t.status = 'final')
+           OR (tp.transaction_id IS NULL AND tp.contact_id IN ({$inPlaceholders}) AND tp.is_return = 0
+               AND (tp.payment_ref_no IS NULL OR (tp.payment_ref_no NOT LIKE 'ADV-%' AND tp.payment_ref_no NOT LIKE 'PP-%')))
+         )
          ORDER BY tp.paid_on DESC, tp.id DESC
          LIMIT 100"
     );
-    $payHistStmt->execute($contactIds);
+    $payHistStmt->execute(array_merge([$businessId], $contactIds, $contactIds));
     $payments = $payHistStmt->fetchAll(PDO::FETCH_ASSOC);
 }
 

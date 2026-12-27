@@ -119,7 +119,7 @@ export function PosTotalsBar({
           }}
           className="rounded-xl px-3.5 py-2 flex flex-col justify-center text-right shadow-xs"
         >
-          <div className="flex items-center justify-between text-[10px] opacity-80">
+          <div className="flex items-center justify-between gap-2 text-[10px] opacity-80 whitespace-nowrap">
             <span>{itemsCount} items ({totalQty})</span>
             <span>Payable</span>
           </div>

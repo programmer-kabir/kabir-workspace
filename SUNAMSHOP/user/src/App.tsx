@@ -13,7 +13,7 @@ import {
   User as UserIcon,
 } from 'lucide-react';
 import { UserAvatar } from './components/UserAvatar';
-import { getDevApiTarget, isDevMode, setDevApiTarget, userApi } from './lib/api';
+import { API_BASE, getUserToken, setDevApiTarget, getDevApiTarget, isDevMode, userApi } from './lib/api';
 import { AuthProvider, useAuth } from './lib/auth';
 import { LangProvider, useLang } from './lib/i18n';
 import { DuesTab } from './pages/DuesTab';
@@ -49,27 +49,57 @@ function PortalShell() {
   const [notifOpen, setNotifOpen] = useState(false);
   const [liveToast, setLiveToast] = useState<{ title: string; message: string } | null>(null);
   const notifRef = useRef<HTMLDivElement | null>(null);
+  const langRef = useRef(lang);
+  const toastTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (!user?.id) return;
-    const pusher = new Pusher('ae92842eca9bd405883a', { cluster: 'ap2' });
-    const channelName = `sunamshop-user-${user.id}`;
+    langRef.current = lang;
+  }, [lang]);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const pusherKey = String(import.meta.env.VITE_PUSHER_KEY ?? '').trim();
+    const pusherCluster = String(import.meta.env.VITE_PUSHER_CLUSTER ?? 'ap2').trim() || 'ap2';
+    const token = getUserToken();
+    if (!user?.id || !pusherKey || !token) return;
+
+    const pusher = new Pusher(pusherKey, {
+      cluster: pusherCluster,
+      authEndpoint: `${API_BASE}/portal/pusher-auth.php`,
+      auth: { headers: { Authorization: `Bearer ${token}` } },
+    });
+    const channelName = `private-sunamshop-user-${user.id}`;
     const channel = pusher.subscribe(channelName);
     channel.bind('notification', (payload: { title_bn?: string; title_en?: string; message_bn?: string; message_en?: string }) => {
       void qc.invalidateQueries({ queryKey: ['user-notifications'] });
-      void qc.invalidateQueries({ queryKey: ['user-purchases'] });
-      void qc.invalidateQueries({ queryKey: ['user-overview'] });
-      const title = lang === 'bn' ? (payload?.title_bn || payload?.title_en || 'New Notification') : (payload?.title_en || payload?.title_bn || 'New Notification');
-      const message = lang === 'bn' ? (payload?.message_bn || payload?.message_en || '') : (payload?.message_en || payload?.message_bn || '');
+      void qc.invalidateQueries({ queryKey: ['portal-purchases'] });
+      void qc.invalidateQueries({ queryKey: ['portal-overview'] });
+      void qc.invalidateQueries({ queryKey: ['portal-dues'] });
+      const isBn = langRef.current === 'bn';
+      const title = isBn ? (payload?.title_bn || payload?.title_en || 'New Notification') : (payload?.title_en || payload?.title_bn || 'New Notification');
+      const message = isBn ? (payload?.message_bn || payload?.message_en || '') : (payload?.message_en || payload?.message_bn || '');
       setLiveToast({ title, message });
-      window.setTimeout(() => setLiveToast(null), 5000);
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      toastTimerRef.current = window.setTimeout(() => {
+        setLiveToast(null);
+        toastTimerRef.current = null;
+      }, 5000);
     });
     return () => {
       channel.unbind_all();
       pusher.unsubscribe(channelName);
       pusher.disconnect();
     };
-  }, [qc, user?.id, lang]);
+  }, [qc, user?.id]);
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
@@ -94,6 +124,7 @@ function PortalShell() {
           message_en: string;
           link: string | null;
           is_read: number;
+          is_broadcast?: boolean;
           created_at: string;
         }>;
         unread_count: number;
@@ -102,7 +133,59 @@ function PortalShell() {
     refetchInterval: 30_000,
   });
 
-  const markNotifRead = async (id?: number) => {
+  const broadcastStorageKey = user?.id ? `sunamshop_read_broadcasts_${user.id}` : '';
+  const [readBroadcastIds, setReadBroadcastIds] = useState<number[]>([]);
+
+  useEffect(() => {
+    if (!broadcastStorageKey) {
+      setReadBroadcastIds([]);
+      return;
+    }
+    try {
+      const raw = localStorage.getItem(broadcastStorageKey);
+      const parsed = raw ? JSON.parse(raw) : [];
+      setReadBroadcastIds(Array.isArray(parsed) ? parsed.map(Number).filter(Boolean) : []);
+    } catch {
+      setReadBroadcastIds([]);
+    }
+  }, [broadcastStorageKey]);
+
+  const notificationsWithRead = useMemo(() => {
+    return (notifQuery.data?.notifications ?? []).map((n) => ({
+      ...n,
+      is_read: n.is_broadcast && readBroadcastIds.includes(n.id) ? 1 : n.is_read,
+    }));
+  }, [notifQuery.data?.notifications, readBroadcastIds]);
+
+  const unreadNotifCount = useMemo(
+    () => notificationsWithRead.filter((n) => n.is_read === 0).length,
+    [notificationsWithRead]
+  );
+
+  const persistBroadcastRead = (ids: number[]) => {
+    if (!broadcastStorageKey) return;
+    const unique = Array.from(new Set(ids)).slice(-100);
+    setReadBroadcastIds(unique);
+    try {
+      localStorage.setItem(broadcastStorageKey, JSON.stringify(unique));
+    } catch {
+      // ignore storage quota errors
+    }
+  };
+
+  const markNotifRead = async (id?: number, isBroadcast?: boolean) => {
+    if (id && isBroadcast) {
+      persistBroadcastRead([...readBroadcastIds, id]);
+      return;
+    }
+    if (!id) {
+      const bIds = notificationsWithRead
+        .filter((n) => n.is_broadcast && n.is_read === 0)
+        .map((n) => n.id);
+      if (bIds.length > 0) {
+        persistBroadcastRead([...readBroadcastIds, ...bIds]);
+      }
+    }
     try {
       await userApi('/portal/notifications.php', {
         method: 'POST',
@@ -386,19 +469,19 @@ function PortalShell() {
                   className="relative inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-1.5 text-slate-600 shadow-2xs transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700"
                 >
                   <Bell className="h-4 w-4" />
-                  {(notifQuery.data?.unread_count ?? 0) > 0 && (
+                  {unreadNotifCount > 0 && (
                     <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white ring-2 ring-white">
-                      {notifQuery.data?.unread_count}
+                      {unreadNotifCount}
                     </span>
                   )}
                 </button>
                 {notifOpen && (
-                  <div className="absolute right-0 top-full z-50 mt-2 w-96 sm:w-[400px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
+                  <div className="fixed inset-x-3 top-16 z-50 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[400px]">
                     <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5">
                       <span className="text-xs font-extrabold text-slate-800">
                         {lang === 'bn' ? 'নোটিফিকেশন' : 'Notifications'}
                       </span>
-                      {(notifQuery.data?.unread_count ?? 0) > 0 && (
+                      {unreadNotifCount > 0 && (
                         <button
                           type="button"
                           onClick={() => void markNotifRead()}
@@ -409,17 +492,17 @@ function PortalShell() {
                       )}
                     </div>
                     <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
-                      {(notifQuery.data?.notifications ?? []).length === 0 ? (
+                      {notificationsWithRead.length === 0 ? (
                         <div className="p-6 text-center text-xs text-slate-400">
                           {lang === 'bn' ? 'কোনো নোটিফিকেশন নেই' : 'No notifications'}
                         </div>
                       ) : (
-                        (notifQuery.data?.notifications ?? []).map((n) => (
+                        notificationsWithRead.map((n) => (
                           <button
                             key={n.id}
                             type="button"
                             onClick={() => {
-                              if (!n.is_read) void markNotifRead(n.id);
+                              if (!n.is_read) void markNotifRead(n.id, n.is_broadcast);
                               setNotifOpen(false);
                               if (n.link && PATH_TO_TAB[n.link]) {
                                 setActiveTab(PATH_TO_TAB[n.link]);

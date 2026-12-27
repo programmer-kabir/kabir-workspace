@@ -14,6 +14,9 @@ if ($login === '' || $password === '') {
     Response::error('Phone/Username/Email and password are required.', 422);
 }
 
+$pdo = Database::connection();
+InvestorService::enforceRateLimit($pdo, 'user_portal_login', 20, 600);
+
 $user = UserModel::findByLogin($login);
 if (!$user) {
     Response::error('Invalid credentials.', 401);
@@ -23,11 +26,21 @@ if (!(int) $user['is_active'] || !(int) $user['allow_login']) {
     Response::error('Account is inactive or login is disabled.', 403);
 }
 
-if (!empty($user['locked_until']) && strtotime((string) $user['locked_until']) > time()) {
+$lockStmt = $pdo->prepare('SELECT (locked_until IS NOT NULL AND locked_until > NOW()) FROM users WHERE id = :id LIMIT 1');
+$lockStmt->execute([':id' => (int) $user['id']]);
+if ((int) $lockStmt->fetchColumn() === 1) {
     Response::error('Too many failed attempts. Account is temporarily locked for 15 minutes.', 423);
 }
 
-$pdo = Database::connection();
+// Block unapproved lead-only accounts from signing into the User Portal
+$roleNames = (array) ($user['role_names'] ?? []);
+if (!in_array('customer', $roleNames, true) && in_array('investor', $roleNames, true)) {
+    $leadChk = $pdo->prepare('SELECT status FROM investors WHERE user_id = :uid ORDER BY id DESC LIMIT 1');
+    $leadChk->execute([':uid' => (int) $user['id']]);
+    if ((string) $leadChk->fetchColumn() === 'lead') {
+        Response::error('Your inquiry is awaiting admin review. Login is not enabled yet.', 403);
+    }
+}
 
 if (!password_verify($password, (string) $user['password'])) {
     $attempts = ((int) ($user['failed_login_attempts'] ?? 0)) + 1;

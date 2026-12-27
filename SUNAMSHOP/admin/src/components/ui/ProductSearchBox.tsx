@@ -8,6 +8,7 @@ export interface SearchProductItem {
   product_id: number;
   product_name: string;
   sku: string;
+  product_type?: string;
   enable_stock?: number;
   not_for_selling?: number;
   category_id?: number | null;

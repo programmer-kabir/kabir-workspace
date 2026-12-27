@@ -40,6 +40,7 @@ interface DuesResponse {
     paid_on: string;
     payment_ref_no: string | null;
     invoice_no: string | null;
+    tx_type?: string | null;
   }>;
   investor_payments?: Array<{
     id: number;
@@ -60,7 +61,37 @@ export function DuesTab() {
   const { t, lang } = useLang();
   const bn = lang === 'bn';
   const [payFilter, setPayFilter] = useState<'all' | 'shop' | 'share'>('all');
-  const [copied, setCopied] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<'bkash' | 'nagad' | null>(null);
+
+  const copyAccountNumber = (key: 'bkash' | 'nagad', value: string) => {
+    const done = () => {
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 2000);
+    };
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(value).then(done).catch(() => {
+        const el = document.createElement('textarea');
+        el.value = value;
+        el.style.position = 'fixed';
+        el.style.opacity = '0';
+        document.body.appendChild(el);
+        el.select();
+        try { document.execCommand('copy'); } catch { /* ignore */ }
+        document.body.removeChild(el);
+        done();
+      });
+    } else {
+      const el = document.createElement('textarea');
+      el.value = value;
+      el.style.position = 'fixed';
+      el.style.opacity = '0';
+      document.body.appendChild(el);
+      el.select();
+      try { document.execCommand('copy'); } catch { /* ignore */ }
+      document.body.removeChild(el);
+      done();
+    }
+  };
 
   const { data, isLoading } = useQuery({
     queryKey: ['portal-dues'],
@@ -86,19 +117,31 @@ export function DuesTab() {
   const paidPct = totalPurchases > 0 ? Math.min(100, Math.round((totalPaid / totalPurchases) * 100)) : 100;
 
   const unifiedPayments = [
-    ...shopPayments.map((p) => ({
-      key: `shop-${p.id}`,
-      kind: 'shop' as const,
-      date: p.paid_on,
-      ref: p.payment_ref_no || p.invoice_no || '—',
-      label: p.invoice_no ? `#${p.invoice_no}` : t('shopPayments'),
-      method: p.method,
-      status: 'paid',
-      amount: Number(p.amount),
-    })),
+    ...shopPayments.map((p) => {
+      const isRefund = p.tx_type === 'sell_return';
+      const isOpening = p.tx_type === 'opening_payment' || !p.invoice_no;
+      return {
+        key: `shop-${p.id}`,
+        kind: 'shop' as const,
+        isRefund,
+        date: p.paid_on,
+        ref: p.payment_ref_no || p.invoice_no || '—',
+        label: isRefund
+          ? `${bn ? 'রিটার্ন রিফান্ড' : 'Return Refund'}${p.invoice_no ? ` #${p.invoice_no}` : ''}`
+          : p.invoice_no
+            ? `#${p.invoice_no}`
+            : isOpening
+              ? bn ? 'পূর্বের বকেয়া পরিশোধ' : 'Opening Due Payment'
+              : t('shopPayments'),
+        method: p.method,
+        status: isRefund ? 'refund' : 'paid',
+        amount: Number(p.amount),
+      };
+    }),
     ...sharePayments.map((p) => ({
       key: `share-${p.id}`,
       kind: 'share' as const,
+      isRefund: false,
       date: p.created_at,
       ref: p.transaction_id || p.slot_code || '—',
       label: p.slot_code ? `${t('sharePayments')} (${p.slot_code})` : t('sharePayments'),
@@ -129,31 +172,21 @@ export function DuesTab() {
             {data?.payment_accounts?.bkash_number && (
               <button
                 type="button"
-                onClick={() => {
-                  const num = data.payment_accounts?.bkash_number ?? '';
-                  void navigator.clipboard?.writeText(num);
-                  setCopied(true);
-                  setTimeout(() => setCopied(false), 2000);
-                }}
+                onClick={() => copyAccountNumber('bkash', data.payment_accounts?.bkash_number ?? '')}
                 className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs font-bold text-amber-900 shadow-2xs hover:bg-amber-100/50 cursor-pointer transition"
               >
-                {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-                <span>bKash: {copied ? (bn ? 'কপি হয়েছে!' : 'Copied!') : data.payment_accounts.bkash_number}</span>
+                {copiedKey === 'bkash' ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                <span>bKash: {copiedKey === 'bkash' ? (bn ? 'কপি হয়েছে!' : 'Copied!') : data.payment_accounts.bkash_number}</span>
               </button>
             )}
             {data?.payment_accounts?.nagad_number && (
               <button
                 type="button"
-                onClick={() => {
-                  const num = data.payment_accounts?.nagad_number ?? '';
-                  void navigator.clipboard?.writeText(num);
-                  setCopied(true);
-                  setTimeout(() => setCopied(false), 2000);
-                }}
+                onClick={() => copyAccountNumber('nagad', data.payment_accounts?.nagad_number ?? '')}
                 className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs font-bold text-amber-900 shadow-2xs hover:bg-amber-100/50 cursor-pointer transition"
               >
-                {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-                <span>Nagad: {copied ? (bn ? 'কপি হয়েছে!' : 'Copied!') : data.payment_accounts.nagad_number}</span>
+                {copiedKey === 'nagad' ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                <span>Nagad: {copiedKey === 'nagad' ? (bn ? 'কপি হয়েছে!' : 'Copied!') : data.payment_accounts.nagad_number}</span>
               </button>
             )}
           </div>
@@ -451,19 +484,26 @@ export function DuesTab() {
                   <div className="shrink-0 text-right">
                     <div
                       className={`text-sm font-extrabold tabular-nums ${
-                        isPending ? 'text-amber-600' : 'text-emerald-700'
+                        p.isRefund ? 'text-rose-600' : isPending ? 'text-amber-600' : 'text-emerald-700'
                       }`}
                     >
-                      {formatMoney(p.amount)}
+                      {p.isRefund ? '- ' : ''}{formatMoney(p.amount)}
                     </div>
                     <span
                       className={`mt-0.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                        isPending
-                          ? 'bg-amber-100 text-amber-800'
-                          : 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/70'
+                        p.isRefund
+                          ? 'bg-rose-50 text-rose-700 ring-1 ring-rose-200/70'
+                          : isPending
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/70'
                       }`}
                     >
-                      {isPending ? (
+                      {p.isRefund ? (
+                        <>
+                          <RotateCcw className="h-2.5 w-2.5" />
+                          {bn ? 'রিফান্ড' : 'Refund'}
+                        </>
+                      ) : isPending ? (
                         <>
                           <Clock className="h-2.5 w-2.5" />
                           {bn ? 'যাচাইাধীন' : 'Pending'}

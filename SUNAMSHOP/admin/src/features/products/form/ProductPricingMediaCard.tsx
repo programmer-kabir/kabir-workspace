@@ -1,5 +1,7 @@
 import { useState, type Dispatch, type SetStateAction } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { ImagePlus, Plus, Trash2, X } from 'lucide-react';
+import { apiRequest } from '../../../lib/api';
 import { formatBDT } from '../../../lib/formatters';
 import { SelectField } from '../../../components/ui/SelectField';
 import { ProductField } from './ProductField';
@@ -53,6 +55,31 @@ export function ProductPricingMediaCard({
 }: ProductPricingMediaCardProps) {
   const [ppIncDraft, setPpIncDraft] = useState<string | null>(null);
   const [spIncDraft, setSpIncDraft] = useState<string | null>(null);
+  const [selectedTemplateId, setSelectedTemplateId] = useState('');
+  const { data: varTplRes } = useQuery({
+    queryKey: ['admin-variation-templates'],
+    queryFn: () =>
+      apiRequest<{ variations: Array<{ id: number; name: string; values: Array<{ id: number; name: string }> }> }>(
+        '/products/variations'
+      ),
+    enabled: type === 'variable',
+  });
+  const varTemplates = varTplRes?.variations ?? [];
+  const applyVariationTemplate = (tid: string) => {
+    setSelectedTemplateId(tid);
+    const tpl = varTemplates.find((t) => String(t.id) === tid);
+    if (!tpl || tpl.values.length === 0) return;
+    setVariations(
+      tpl.values.map((val) => ({
+        name: val.name,
+        sub_sku: '',
+        default_purchase_price: '0',
+        profit_percent: '25.00',
+        default_sell_price: '0',
+        opening_stock: '0',
+      }))
+    );
+  };
   const ppIncComputed = (Number(purchasePrice || 0) * (1 + taxRate / 100)).toFixed(2);
   const spIncComputed = (
     taxType === 'inclusive' ? Number(sellPrice || 0) : Number(sellPrice || 0) * (1 + taxRate / 100)
@@ -114,21 +141,39 @@ export function ProductPricingMediaCard({
 
       {type === 'variable' ? (
         <div className="space-y-3 pt-2 border-t border-slate-500/12">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-bold">{isBn ? 'পণ্যের ভ্যারিয়েশন' : 'Product Variations'}</span>
-            <button
-              type="button"
-              onClick={() =>
-                setVariations((p) => [
-                  ...p,
-                  { name: '', sub_sku: '', default_purchase_price: '0', profit_percent: '25.00', default_sell_price: '0', opening_stock: '0' },
-                ])
-              }
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/12 text-sky-700 hover:bg-sky-500/20 font-semibold transition-colors cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>{isBn ? 'ভ্যারিয়েশন যোগ করুন' : 'Add Variation Row'}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {varTemplates.length > 0 && !isEdit && (
+                <div className="w-48">
+                  <SelectField
+                    ariaLabel={isBn ? 'ভ্যারিয়েশন টেমপ্লেট' : 'Variation Template'}
+                    size="sm"
+                    value={selectedTemplateId}
+                    placeholder={isBn ? 'টেমপ্লেট বাছাই করুন...' : 'Apply template...'}
+                    onChange={applyVariationTemplate}
+                    searchable={false}
+                    options={varTemplates.map((t) => ({
+                      value: String(t.id),
+                      label: `${t.name} (${t.values.length})`,
+                    }))}
+                  />
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() =>
+                  setVariations((p) => [
+                    ...p,
+                    { name: '', sub_sku: '', default_purchase_price: '0', profit_percent: '25.00', default_sell_price: '0', opening_stock: '0' },
+                  ])
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/12 text-sky-700 hover:bg-sky-500/20 font-semibold transition-colors cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{isBn ? 'ভ্যারিয়েশন যোগ করুন' : 'Add Variation Row'}</span>
+              </button>
+            </div>
           </div>
 
           <div className="overflow-x-auto rounded-xl border border-slate-500/15 ss-thin-scroll">
@@ -176,7 +221,19 @@ export function ProductPricingMediaCard({
                       />
                     </td>
                     <td className="py-2 px-3">
-                      <input type="number" step="any" value={v.default_sell_price} onChange={(e) => onUpdateVar(idx, { default_sell_price: e.target.value })} className="w-24 px-2.5 py-1.5 border border-slate-500/20 bg-slate-500/5 rounded-lg ss-num" />
+                      <input
+                        type="number"
+                        step="any"
+                        value={v.default_sell_price}
+                        onChange={(e) => {
+                          const spVal = e.target.value;
+                          const pp = Number(v.default_purchase_price || 0);
+                          const sp = Number(spVal || 0);
+                          const margin = pp > 0 ? (((sp - pp) / pp) * 100).toFixed(2) : v.profit_percent;
+                          onUpdateVar(idx, { default_sell_price: spVal, profit_percent: margin });
+                        }}
+                        className="w-24 px-2.5 py-1.5 border border-slate-500/20 bg-slate-500/5 rounded-lg ss-num"
+                      />
                     </td>
                     {!isEdit && enableStock && (
                       <td className="py-2 px-3">

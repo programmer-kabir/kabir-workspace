@@ -173,5 +173,45 @@
 
 ---
 
-**মোট:** **৩টি SQL Migration** + **৮৩টি PHP ফাইল** (১১টি নতুন ফাইল সহ)।  
-**সর্বশেষ যাচাই:** `balance-sheet.php` `php -l` পাস (`BALANCE_SHEET_PHP=OK`), এবং `admin` অ্যাপে `tsc --noEmit` (`ADMIN_TSC=OK`) ও `vite build` (`7.53s`) পাস।
+### ধাপ ১৭: QA Run #2 Fixes — Combo Available Stock & Cost
+- [ ] `server/api/V1/Admin/products/search.php` *(NEW entry in guide)* — `p.type = 'combo'`-এর জন্য কম্পোনেন্ট স্টক অনুযায়ী ডাইনামিক `qty_available` (`MIN(FLOOR(comp_stock / comp_qty))`) এবং `product_type` রিটার্ন।
+- [ ] *(আগের তালিকাভুক্ত `server/api/V1/Admin/products/list.php`-তে combo `current_stock` ও `computed_purchase_price` যুক্ত করা হয়েছে।)*
+
+---
+
+### ধাপ ১৮: User Portal Microscopic Audit — CRITICAL Fixes (#1–#6)
+- [ ] `server/api/V1/User/portal/pusher-auth.php` *(NEW)* — ইউজার প্রাইভেট Pusher চ্যানেল Auth (`private-sunamshop-user-{id}`)।
+- [ ] `server/api/V1/Admin/pusher-auth.php` *(NEW)* — অ্যাডমিন প্রাইভেট Pusher চ্যানেল Auth (`private-sunamshop-admin-{biz}`)।
+- [ ] `server/api/V1/User/public/book-slot.php` — বিদ্যমান `users` অ্যাকাউন্ট হাইজ্যাক ব্লক (`409`)।
+- [ ] `server/api/V1/User/public/lead.php` — বিদ্যমান `users` অ্যাকাউন্ট ব্লক (`409`) ও `allow_login = 0`।
+- [ ] `server/api/V1/User/auth/login.php` — `lead`-only অ্যাকাউন্ট লগইন ব্লক (`403`)।
+- [ ] `server/api/V1/User/portal/catalog.php` — Combo পণ্যের কম্পোনেন্ট-ভিত্তিক `stock_qty` হিসাব।
+- [ ] *(আগের তালিকাভুক্ত `InvestorService.php`, `NotificationService.php`, `place-order.php`, `online-orders.php` ফাইলগুলোও এই ধাপে আপডেট করা হয়েছে।)*
+
+---
+
+### ধাপ ১৯: User Portal Microscopic Audit — HIGH Fixes (#7–#12, #14–#15)
+- [ ] `server/api/V1/User/portal/purchase-detail.php` — রি-অর্ডারের জন্য `tsl.variation_id` রিটার্ন।
+- [ ] `server/api/V1/User/portal/profile.php` — BD ফোন ভ্যালিডেশন, `email`/`phone` ডুপ্লিকেট চেক (`409`), এবং নিরাপদ `500` এরর মেসেজ।
+- [ ] `server/api/V1/User/portal/change-password.php` — min password `8` এবং পাসওয়ার্ড বদলালে অন্যান্য সেশন টোকেন বাতিল।
+- [ ] *(আগের তালিকাভুক্ত `catalog.php`, `dues.php`, `reviews.php`, `place-order.php`, `User/auth/login.php`, `Admin/contacts/show.php` ফাইলগুলোও এই ধাপে আপডেট করা হয়েছে।)*
+
+---
+
+### ধাপ ২০: User Portal Microscopic Audit — MEDIUM Fixes (#16–#28)
+- [ ] `server/api/V1/User/portal/purchases.php` — `business_id` স্কোপিং।
+- [ ] `server/api/V1/User/portal/investor.php` — `refunded`/`rejected`/`expired` পেমেন্ট হিস্ট্রি রিটার্ন।
+- [ ] `server/api/V1/User/portal/notifications.php` — `is_broadcast` ফ্ল্যাগ ও `Response::requestJson()`।
+- [ ] `server/api/V1/User/portal/investor-doc.php` — `type=slip` `realpath` + `finfo` MIME allowlist এবং `uploads/` প্রোফাইল ছবি সার্ভিং।
+- [ ] *(আগের তালিকাভুক্ত `catalog.php`, `place-order.php`, `overview.php`, `dues.php`, `purchase-detail.php`, `profile.php`, `InvestorService.php`, `online-orders.php` ফাইলগুলোও এই ধাপে আপডেট করা হয়েছে।)*
+
+---
+
+### ধাপ ২১: User Portal Microscopic Audit — LOW Fixes (#29–#34)
+- [ ] `server/api/V1/User/public/summary.php` — IP rate limiting (`60` রিকোয়েস্ট/মিনিট)।
+- [ ] *(আগের তালিকাভুক্ত `online-orders.php`-এ পেমেন্টসহ অ্যাপ্রুভে সম্মিলিত একক নোটিফিকেশন যুক্ত করা হয়েছে।)*
+
+---
+
+**মোট:** **৩টি SQL Migration** + **৯৮টি PHP ফাইল** (১৩টি নতুন ফাইল সহ)।  
+**সর্বশেষ যাচাই:** User Portal LOW ফিক্সের **২ / ২টি** PHP ফাইলে `php -l` পাস (`FAIL=0`); `user` অ্যাপে `tsc -b && vite build` (`4.34s`) পাস। (**USER_PORTAL_AUDIT_ISSUES.md: ৩৫ / ৩৫ সম্পন্ন!**)

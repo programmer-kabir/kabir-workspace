@@ -131,6 +131,22 @@ try {
         );
     }
 
+    $uMatchParts = ['phone = :u_phone'];
+    $uMatchParams = [':u_phone' => $phone];
+    if (!empty($email)) {
+        $uMatchParts[] = 'email = :u_email';
+        $uMatchParams[':u_email'] = $email;
+    }
+    $uDupStmt = $pdo->prepare('SELECT id FROM users WHERE ' . implode(' OR ', $uMatchParts) . ' LIMIT 1');
+    $uDupStmt->execute($uMatchParams);
+    if ($uDupStmt->fetchColumn()) {
+        $pdo->rollBack();
+        InvestorService::jsonError(
+            'এই মোবাইল নম্বর বা ইমেইল দিয়ে ইতিমধ্যে একটি অ্যাকাউন্ট রয়েছে। অনুগ্রহ করে লগইন করুন অথবা অ্যাডমিনের সাথে যোগাযোগ করুন।',
+            409
+        );
+    }
+
     $txStmt = $pdo->prepare('SELECT id FROM investor_payments WHERE active_tx_id = UPPER(TRIM(:tx_id)) LIMIT 1');
     $txStmt->execute([':tx_id' => $transactionId]);
     if ($txStmt->fetch()) {
@@ -165,7 +181,8 @@ try {
         'phone'         => $phone,
         'email'         => $email ?? '',
         'password_hash' => password_hash($password, PASSWORD_DEFAULT),
-    ]);
+        'allow_login'   => 1,
+    ], false);
 
     $insertInvestor = $pdo->prepare(
         "INSERT INTO investors (

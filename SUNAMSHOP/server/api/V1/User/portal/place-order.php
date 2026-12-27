@@ -9,7 +9,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
 $authUser   = AuthMiddleware::requireAuth('user');
 $userId     = (int) $authUser['id'];
 $businessId = (int) ($authUser['business_id'] ?? 1);
-$locationId = 1;
 $input      = Response::requestJson();
 $items      = $input['items'] ?? [];
 $note       = trim((string) ($input['note'] ?? ''));
@@ -24,8 +23,18 @@ if (!is_array($items) || empty($items)) {
 
 $pdo = Database::connection();
 
+$locStmt = $pdo->prepare('SELECT id FROM business_locations WHERE business_id = :biz AND is_active = 1 ORDER BY id ASC LIMIT 1');
+$locStmt->execute([':biz' => $businessId]);
+$locationId = (int) ($locStmt->fetchColumn() ?: 1);
+
 // Ensure user has a linked contact record (auto-create one if needed)
-$contactName = trim(($authUser['prefix'] ?? '') . ' ' . ($authUser['first_name'] ?? '') . ' ' . ($authUser['middle_name'] ?? '') . ' ' . ($authUser['last_name'] ?? '')) ?: $authUser['username'];
+$nameParts   = array_filter([
+    trim((string) ($authUser['prefix'] ?? '')),
+    trim((string) ($authUser['first_name'] ?? '')),
+    trim((string) ($authUser['middle_name'] ?? '')),
+    trim((string) ($authUser['last_name'] ?? '')),
+], static fn(string $s): bool => $s !== '');
+$contactName = !empty($nameParts) ? implode(' ', $nameParts) : (string) $authUser['username'];
 $contactId   = UserModel::ensureCustomerContact($pdo, $userId, [
     'business_id' => $businessId,
     'address'     => $address,
@@ -47,23 +56,39 @@ $result = Database::transaction(function (PDO $db) use (
     $resolvedLines  = [];
 
     $varStmt = $db->prepare(
-        "SELECT v.id AS variation_id, v.product_id, v.sell_price_inc_tax, p.name, p.enable_stock,
-                COALESCE(vld.qty_available, 0) AS qty_available
+        "SELECT v.id AS variation_id, v.product_id, v.sell_price_inc_tax, p.name, p.type AS product_type, p.enable_stock,
+                CASE
+                  WHEN p.type = 'combo' AND EXISTS (
+                    SELECT 1 FROM combo_product_items ci0 WHERE ci0.business_id = p.business_id AND ci0.product_id = p.id
+                  ) THEN COALESCE((
+                    SELECT MIN(FLOOR(COALESCE(vld_c.qty_available, 0) / GREATEST(0.0001, ci.quantity)))
+                    FROM combo_product_items ci
+                    INNER JOIN products pc ON pc.id = ci.component_product_id AND pc.business_id = p.business_id
+                    LEFT JOIN variation_location_details vld_c ON vld_c.variation_id = ci.component_variation_id AND vld_c.location_id = :loc_combo
+                    WHERE ci.business_id = p.business_id AND ci.product_id = p.id AND pc.enable_stock = 1
+                  ), 999999)
+                  ELSE COALESCE(vld.qty_available, 0)
+                END AS qty_available
          FROM variations v
          INNER JOIN products p ON p.id = v.product_id
          LEFT JOIN variation_location_details vld ON vld.variation_id = v.id AND vld.location_id = :loc
-         WHERE v.id = :vid AND p.business_id = :biz AND p.is_inactive = 0
+         WHERE v.id = :vid AND p.business_id = :biz AND p.is_inactive = 0 AND p.not_for_selling = 0
          LIMIT 1"
     );
 
+    // Aggregate duplicate variation_ids first so stock check cannot be bypassed via split lines
+    $qtyByVariation = [];
     foreach ($items as $raw) {
         $vid = (int) ($raw['variation_id'] ?? 0);
         $qty = (float) ($raw['quantity'] ?? 0);
-        if ($vid <= 0 || $qty <= 0) {
+        if ($vid <= 0 || !is_finite($qty) || $qty <= 0) {
             continue;
         }
+        $qtyByVariation[$vid] = ($qtyByVariation[$vid] ?? 0.0) + $qty;
+    }
 
-        $varStmt->execute([':loc' => $locationId, ':vid' => $vid, ':biz' => $businessId]);
+    foreach ($qtyByVariation as $vid => $qty) {
+        $varStmt->execute([':loc' => $locationId, ':loc_combo' => $locationId, ':vid' => $vid, ':biz' => $businessId]);
         $prod = $varStmt->fetch(PDO::FETCH_ASSOC);
         if (!$prod) {
             throw new RuntimeException('Selected product not found.');
@@ -166,7 +191,7 @@ $result = Database::transaction(function (PDO $db) use (
 if (class_exists('NotificationService')) {
     $custName = trim((string) ($authUser['name'] ?? $authUser['first_name'] ?? 'Customer'));
     $custMob  = trim((string) ($authUser['phone'] ?? $authUser['mobile'] ?? ''));
-    $itemCnt  = count($items);
+    $itemCnt  = count($resolvedLines);
     $payLabel = ucfirst(str_replace('_', ' ', $payMethod !== '' ? $payMethod : 'cash'));
     $amtStr   = number_format((float) $result['final_total'], 0);
     $whoStr   = $custMob !== '' ? "{$custName} ({$custMob})" : $custName;

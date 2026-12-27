@@ -21,9 +21,13 @@ if ($type === 'profile_photo') {
         Response::error('Profile photo not found.', 404);
     }
 
-    $baseDir = InvestorService::kycDocsPath();
+    $isPublicUpload = str_starts_with($filename, 'uploads/');
+    $baseDir = $isPublicUpload ? ImageService::publicRoot() : InvestorService::kycDocsPath();
     $realBase = realpath($baseDir);
-    $realTarget = realpath($baseDir . DIRECTORY_SEPARATOR . basename($filename));
+    $candidate = $isPublicUpload
+        ? ($baseDir . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, ltrim($filename, '/')))
+        : ($baseDir . DIRECTORY_SEPARATOR . basename($filename));
+    $realTarget = realpath($candidate);
     if (
         $realBase === false ||
         $realTarget === false ||
@@ -73,17 +77,29 @@ if ($type === 'slip') {
         Response::error('Payment slip not found.', 404);
     }
 
-    $path = InvestorService::kycDocsPath() . DIRECTORY_SEPARATOR . basename($filename);
-    if (!is_file($path)) {
+    $baseDir = InvestorService::kycDocsPath();
+    $realBase = realpath($baseDir);
+    $realTarget = realpath($baseDir . DIRECTORY_SEPARATOR . basename($filename));
+    if (
+        $realBase === false ||
+        $realTarget === false ||
+        !str_starts_with($realTarget, $realBase . DIRECTORY_SEPARATOR) ||
+        !is_file($realTarget)
+    ) {
         Response::error('Payment slip file missing.', 404);
     }
 
-    $mime = mime_content_type($path) ?: 'image/jpeg';
+    $finfo = new finfo(FILEINFO_MIME_TYPE);
+    $mime = $finfo->file($realTarget) ?: 'application/octet-stream';
+    if (!in_array($mime, ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'], true)) {
+        Response::error('Unsupported file type.', 403);
+    }
+
     header('Content-Type: ' . $mime);
-    header('Content-Length: ' . filesize($path));
+    header('Content-Length: ' . (string) filesize($realTarget));
     header('X-Content-Type-Options: nosniff');
     header('Cache-Control: private, max-age=300');
-    readfile($path);
+    readfile($realTarget);
     exit;
 }
 

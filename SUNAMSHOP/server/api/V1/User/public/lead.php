@@ -38,10 +38,17 @@ try {
         InvestorService::jsonError($dupMsg, 409);
     }
 
+    $uDupStmt = $pdo->prepare('SELECT id FROM users WHERE phone = :p LIMIT 1');
+    $uDupStmt->execute([':p' => $phone]);
+    if ($uDupStmt->fetchColumn()) {
+        InvestorService::jsonError('এই মোবাইল নম্বর দিয়ে ইতিমধ্যে একটি অ্যাকাউন্ট রয়েছে। অনুগ্রহ করে অ্যাডমিনের সাথে যোগাযোগ করুন।', 409);
+    }
+
     $userId = InvestorService::ensureInvestorUser($pdo, [
-        'full_name' => $fullName,
-        'phone'     => $phone,
-    ]);
+        'full_name'   => $fullName,
+        'phone'       => $phone,
+        'allow_login' => 0,
+    ], false);
 
     $ins = $pdo->prepare(
         "INSERT INTO investors (

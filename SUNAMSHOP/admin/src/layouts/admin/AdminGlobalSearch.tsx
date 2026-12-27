@@ -169,7 +169,7 @@ export function AdminGlobalSearch({
         .slice(0, 12);
 
   return (
-    <div ref={searchBoxRef} className="relative flex-1 max-w-lg">
+    <div ref={searchBoxRef} className="relative flex-1 min-w-0 max-w-md lg:max-w-lg">
       <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5 pointer-events-none" />
       <input
         ref={searchInputRef}

@@ -5,9 +5,12 @@ declare(strict_types=1);
 $method     = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $authUser   = AuthMiddleware::requireAuth('user');
 $businessId = (int) ($authUser['business_id'] ?? 1);
-$userId     = (int) ($authUser['user_id'] ?? $authUser['id'] ?? 0);
-$reviewerName = trim((string) ($authUser['name'] ?? $authUser['username'] ?? 'Customer'));
-$pdo        = Database::connection();
+$userId       = (int) ($authUser['user_id'] ?? $authUser['id'] ?? 0);
+$reviewerName = trim(trim((string) ($authUser['first_name'] ?? '')) . ' ' . trim((string) ($authUser['last_name'] ?? '')));
+if ($reviewerName === '') {
+    $reviewerName = 'Customer';
+}
+$pdo          = Database::connection();
 
 if ($method === 'GET') {
     $productId = (int) ($_GET['product_id'] ?? 0);
@@ -15,8 +18,16 @@ if ($method === 'GET') {
         Response::error('Invalid product_id.', 422);
     }
 
+    $aggStmt = $pdo->prepare(
+        'SELECT COUNT(*) AS total_reviews, COALESCE(AVG(rating), 0) AS avg_rating
+         FROM product_reviews
+         WHERE business_id = :biz AND product_id = :pid'
+    );
+    $aggStmt->execute([':biz' => $businessId, ':pid' => $productId]);
+    $aggRow = $aggStmt->fetch(PDO::FETCH_ASSOC) ?: ['total_reviews' => 0, 'avg_rating' => 0];
+
     $stmt = $pdo->prepare(
-        'SELECT id, product_id, user_id, reviewer_name, rating, comment, created_at
+        'SELECT id, product_id, reviewer_name, rating, comment, created_at
          FROM product_reviews
          WHERE business_id = :biz AND product_id = :pid
          ORDER BY created_at DESC
@@ -25,20 +36,18 @@ if ($method === 'GET') {
     $stmt->execute([':biz' => $businessId, ':pid' => $productId]);
     $reviews = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-    $total = count($reviews);
-    $sum   = 0;
     foreach ($reviews as &$r) {
         $r['id']         = (int) $r['id'];
         $r['product_id'] = (int) $r['product_id'];
-        $r['user_id']    = (int) $r['user_id'];
         $r['rating']     = (int) $r['rating'];
-        $sum += $r['rating'];
     }
+    unset($r);
 
+    $totalReviews = (int) ($aggRow['total_reviews'] ?? 0);
     Response::json([
         'reviews'       => $reviews,
-        'total_reviews' => $total,
-        'avg_rating'    => $total > 0 ? round($sum / $total, 1) : 0,
+        'total_reviews' => $totalReviews,
+        'avg_rating'    => $totalReviews > 0 ? round((float) ($aggRow['avg_rating'] ?? 0), 1) : 0,
     ]);
 }
 
@@ -52,7 +61,11 @@ if ($method === 'POST') {
         Response::error('Product ID and rating (1-5) are required.', 422);
     }
 
-    $pChk = $pdo->prepare('SELECT id FROM products WHERE id = :pid AND business_id = :biz LIMIT 1');
+    if (mb_strlen($comment) > 1000) {
+        Response::error('Review comment cannot exceed 1000 characters.', 422);
+    }
+
+    $pChk = $pdo->prepare('SELECT id FROM products WHERE id = :pid AND business_id = :biz AND is_inactive = 0 AND not_for_selling = 0 LIMIT 1');
     $pChk->execute([':pid' => $productId, ':biz' => $businessId]);
     if (!$pChk->fetchColumn()) {
         Response::error('Product not found.', 404);

@@ -71,9 +71,9 @@ $payments = $payStmt->fetchAll();
 $aggTxStmt = $pdo->prepare(
     "SELECT
         COALESCE(SUM(CASE WHEN type = 'sell' AND status = 'final' THEN final_total ELSE 0 END), 0) AS total_sell,
-        COALESCE(SUM(CASE WHEN type = 'sell_return' THEN final_total ELSE 0 END), 0) AS total_sell_return,
+        COALESCE(SUM(CASE WHEN type = 'sell_return' AND status = 'final' THEN final_total ELSE 0 END), 0) AS total_sell_return,
         COALESCE(SUM(CASE WHEN type = 'purchase' AND status = 'received' THEN final_total ELSE 0 END), 0) AS total_purchase,
-        COALESCE(SUM(CASE WHEN type = 'purchase_return' THEN final_total ELSE 0 END), 0) AS total_purchase_return
+        COALESCE(SUM(CASE WHEN type = 'purchase_return' AND status = 'final' THEN final_total ELSE 0 END), 0) AS total_purchase_return
      FROM transactions
      WHERE business_id = :biz AND contact_id = :cid"
 );
@@ -84,12 +84,12 @@ $aggPayStmt = $pdo->prepare(
     "SELECT
         COALESCE(SUM(CASE
             WHEN t.type = 'purchase' AND t.status = 'received' THEN tp.amount
-            WHEN t.type = 'purchase_return' THEN -tp.amount
+            WHEN t.type = 'purchase_return' AND t.status = 'final' THEN -tp.amount
             ELSE 0
         END), 0) AS total_purchase_paid,
         COALESCE(SUM(CASE
             WHEN t.type = 'sell' AND t.status = 'final' THEN tp.amount
-            WHEN t.type = 'sell_return' THEN -tp.amount
+            WHEN t.type = 'sell_return' AND t.status = 'final' THEN -tp.amount
             ELSE 0
         END), 0) AS total_sell_paid,
         COALESCE(SUM(CASE
@@ -128,19 +128,23 @@ try {
     $docCount = 0;
 }
 
-$opening = (float) $contact['opening_balance'];
+$opening        = (float) $contact['opening_balance'];
+$advanceBalance = (float) ($contact['advance_balance'] ?? 0);
 if ($contact['type'] === 'supplier') {
     $netInvoiced = $totalPurchase - $totalPurchaseReturn;
-    $totalPaid   = $totalPurchasePaid + $unlinkedSupPaid + $unlinkedCustPaid;
+    $totalPaid   = $totalPurchasePaid + $unlinkedSupPaid;
     $totalRet    = $totalPurchaseReturn;
+    $balanceDue  = max(0.0, round($opening + $netInvoiced - $totalPaid - $advanceBalance, 2));
 } elseif ($contact['type'] === 'customer') {
     $netInvoiced = $totalSell - $totalSellReturn;
-    $totalPaid   = $totalSellPaid + $unlinkedCustPaid + $unlinkedSupPaid;
+    $totalPaid   = $totalSellPaid + $unlinkedCustPaid;
     $totalRet    = $totalSellReturn;
+    $balanceDue  = max(0.0, round($opening + $netInvoiced - $totalPaid - $advanceBalance, 2));
 } else {
     $netInvoiced = ($totalSell - $totalSellReturn) - ($totalPurchase - $totalPurchaseReturn);
     $totalPaid   = ($totalSellPaid + $unlinkedCustPaid) - ($totalPurchasePaid + $unlinkedSupPaid);
     $totalRet    = $totalSellReturn + $totalPurchaseReturn;
+    $balanceDue  = round($opening + $netInvoiced - $totalPaid, 2);
 }
 
 Response::json([
@@ -149,10 +153,11 @@ Response::json([
     'ledger_truncated' => (count($transactions) >= 200 || count($payments) >= 200),
     'ledger'           => [
         'opening_balance' => $opening,
+        'advance_balance' => round($advanceBalance, 2),
         'total_invoiced'  => $netInvoiced,
         'total_returns'   => $totalRet,
         'total_paid'      => $totalPaid,
-        'balance_due'     => $opening + $netInvoiced - $totalPaid,
+        'balance_due'     => $balanceDue,
     ],
     'transactions'    => $transactions,
     'payments'        => $payments,

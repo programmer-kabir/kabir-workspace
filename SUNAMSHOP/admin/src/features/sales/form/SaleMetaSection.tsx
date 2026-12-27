@@ -158,8 +158,9 @@ export function SaleMetaSection({
           <div className="flex gap-1.5 items-center">
             <div className="flex-1 min-w-0">
               <SelectField
-                value={contactId}
-                onChange={(val) => setContactId(Number(val))}
+                value={contactId > 0 ? String(contactId) : ''}
+                placeholder={isBn ? 'কাস্টমার নির্বাচন করুন' : 'Select customer'}
+                onChange={(val) => setContactId(Number(val || 0))}
                 searchable={true}
                 options={customers.map((c) => ({
                   value: String(c.id),

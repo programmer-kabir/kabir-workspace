@@ -25,6 +25,8 @@ import { formatBilingualName, useLang } from '../lib/i18n';
 interface CatalogProduct {
   product_id: number;
   variation_id: number;
+  variation_name?: string | null;
+  product_type?: string;
   name: string;
   name_en?: string | null;
   description?: string | null;
@@ -36,6 +38,14 @@ interface CatalogProduct {
   price: number;
   stock_qty: number;
   enable_stock: number;
+}
+
+function formatVariationLabel(name?: string | null): string | null {
+  const clean = String(name ?? '').trim();
+  if (!clean) return null;
+  const upper = clean.toUpperCase();
+  if (upper === 'DUMMY' || upper === 'SINGLE') return null;
+  return clean;
 }
 
 function getCategoryEmoji(name: string): string {
@@ -220,6 +230,10 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
 
   const [search, setSearch] = useState('');
   const [detailProduct, setDetailProduct] = useState<CatalogProduct | null>(null);
+  const [pendingProductId, setPendingProductId] = useState<number | null>(() => {
+    const m = window.location.pathname.match(/^\/product\/(\d+)/);
+    return m ? Number(m[1]) : null;
+  });
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
   const [reviewSubmitting, setReviewSubmitting] = useState(false);
@@ -302,11 +316,26 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
   };
 
   const closeProductDetail = () => {
+    setPendingProductId(null);
     setDetailProduct(null);
     if (window.location.pathname.startsWith('/product/')) {
       window.history.pushState(null, '', '/order');
     }
   };
+
+  useEffect(() => {
+    const onPopState = () => {
+      const m = window.location.pathname.match(/^\/product\/(\d+)/);
+      if (m) {
+        setPendingProductId(Number(m[1]));
+      } else {
+        setPendingProductId(null);
+        setDetailProduct(null);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
   const [categoryId, setCategoryId] = useState('');
   const [subCategoryId, setSubCategoryId] = useState('');
   const [cart, setCart] = useState<CartItem[]>(() => {
@@ -332,6 +361,15 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
   const [cartOpen, setCartOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const orderSuccessTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (orderSuccessTimerRef.current !== null) {
+        window.clearTimeout(orderSuccessTimerRef.current);
+      }
+    };
+  }, []);
 
   const { data, isLoading } = useQuery({
     queryKey: ['portal-catalog', search, categoryId, subCategoryId],
@@ -349,6 +387,35 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
   });
 
   const products = data?.products ?? [];
+
+  // Keep localStorage cart items synced with latest server prices & stock
+  useEffect(() => {
+    if (products.length === 0) return;
+    setCart((prev) => {
+      if (prev.length === 0) return prev;
+      let changed = false;
+      const next = prev.map((item) => {
+        const fresh = products.find((p) => p.variation_id === item.variation_id);
+        if (!fresh) return item;
+        const maxQty = fresh.enable_stock === 1 ? Math.max(0, fresh.stock_qty) : item.qty;
+        const clampedQty = fresh.enable_stock === 1 ? Math.min(item.qty, maxQty) : item.qty;
+        if (
+          fresh.price !== item.price ||
+          fresh.stock_qty !== item.stock_qty ||
+          fresh.enable_stock !== item.enable_stock ||
+          fresh.name !== item.name ||
+          fresh.name_en !== item.name_en ||
+          fresh.variation_name !== item.variation_name ||
+          clampedQty !== item.qty
+        ) {
+          changed = true;
+          return { ...fresh, qty: clampedQty };
+        }
+        return item;
+      }).filter((it) => it.qty > 0);
+      return changed ? next : prev;
+    });
+  }, [products]);
   const visibleProducts = products
     .filter((p) => {
       if (showWishlistOnly && !wishlist.includes(p.product_id)) return false;
@@ -364,38 +431,85 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
     });
 
   useEffect(() => {
-    if (products.length === 0) return;
+    if (!pendingProductId) return;
+    const match = products.find((p) => p.product_id === pendingProductId);
+    if (match) {
+      setDetailProduct(match);
+      setPendingProductId(null);
+      return;
+    }
+    if (isLoading) return;
+    let cancelled = false;
+    void userApi<{ products: CatalogProduct[] }>(`/portal/catalog.php?product_id=${pendingProductId}`)
+      .then((res) => {
+        if (cancelled) return;
+        const found = res.products?.[0] ?? null;
+        if (found) setDetailProduct(found);
+        setPendingProductId(null);
+      })
+      .catch(() => {
+        if (!cancelled) setPendingProductId(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pendingProductId, products, isLoading]);
+
+  useEffect(() => {
+    if (isLoading) return;
     const raw = sessionStorage.getItem('sunamshop_reorder_items');
     if (!raw) return;
+    sessionStorage.removeItem('sunamshop_reorder_items');
+
+    let reorderList: Array<{ variation_id?: number; sku?: string; qty: number }> = [];
     try {
-      const reorderList: Array<{ sku: string; qty: number }> = JSON.parse(raw);
-      if (Array.isArray(reorderList) && reorderList.length > 0) {
-        setCart((prev) => {
-          const next = [...prev];
-          for (const item of reorderList) {
-            const prod = products.find((p) => p.sku === item.sku);
-            if (!prod) continue;
-            if (prod.enable_stock && prod.stock_qty <= 0) continue;
-            const existingIdx = next.findIndex((c) => c.variation_id === prod.variation_id);
-            if (existingIdx >= 0) {
-              const cur = next[existingIdx];
-              const desired = cur.qty + item.qty;
-              const capped = prod.enable_stock ? Math.min(desired, prod.stock_qty) : desired;
-              next[existingIdx] = { ...cur, qty: capped };
-            } else {
-              const capped = prod.enable_stock ? Math.min(item.qty, prod.stock_qty) : item.qty;
-              next.push({ ...prod, qty: Math.max(1, capped) });
-            }
-          }
-          return next;
-        });
-      }
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) reorderList = parsed;
     } catch {
-      // ignore invalid JSON
-    } finally {
-      sessionStorage.removeItem('sunamshop_reorder_items');
+      return;
     }
-  }, [products]);
+    if (reorderList.length === 0) return;
+
+    const applyReorder = (catalogPool: CatalogProduct[]) => {
+      setCart((prev) => {
+        const next = [...prev];
+        for (const item of reorderList) {
+          const vid = Number(item.variation_id || 0);
+          const prod = vid > 0
+            ? catalogPool.find((p) => p.variation_id === vid)
+            : catalogPool.find((p) => item.sku && p.sku === item.sku);
+          if (!prod) continue;
+          if (prod.enable_stock && prod.stock_qty <= 0) continue;
+          const existingIdx = next.findIndex((c) => c.variation_id === prod.variation_id);
+          if (existingIdx >= 0) {
+            const cur = next[existingIdx];
+            const desired = cur.qty + item.qty;
+            const capped = prod.enable_stock ? Math.min(desired, prod.stock_qty) : desired;
+            next[existingIdx] = { ...cur, qty: capped };
+          } else {
+            const capped = prod.enable_stock ? Math.min(item.qty, prod.stock_qty) : item.qty;
+            next.push({ ...prod, qty: Math.max(1, capped) });
+          }
+        }
+        return next;
+      });
+    };
+
+    const missingVarIds = reorderList
+      .map((it) => Number(it.variation_id || 0))
+      .filter((vid) => vid > 0 && !products.some((p) => p.variation_id === vid));
+
+    if (missingVarIds.length === 0) {
+      applyReorder(products);
+      return;
+    }
+
+    void userApi<{ products: CatalogProduct[] }>(
+      `/portal/catalog.php?variation_ids=${Array.from(new Set(missingVarIds)).join(',')}`
+    )
+      .then((res) => applyReorder([...products, ...(res.products ?? [])]))
+      .catch(() => applyReorder(products));
+  }, [products, isLoading]);
   const allCategories = data?.categories ?? [];
   const mainCategories = allCategories.filter((c) => !c.parent_id || c.parent_id === 0);
   const subCategories = categoryId
@@ -486,7 +600,13 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
       await qc.invalidateQueries({ queryKey: ['portal-purchases'] });
       await qc.invalidateQueries({ queryKey: ['portal-dues'] });
       await qc.invalidateQueries({ queryKey: ['portal-catalog'] });
-      setTimeout(() => onOrderSuccess(), 1200);
+      if (orderSuccessTimerRef.current !== null) {
+        window.clearTimeout(orderSuccessTimerRef.current);
+      }
+      orderSuccessTimerRef.current = window.setTimeout(() => {
+        orderSuccessTimerRef.current = null;
+        onOrderSuccess();
+      }, 1200);
     } catch (err) {
       setFeedback({
         type: 'err',
@@ -569,6 +689,11 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
               </div>
 
               <h1 className="mt-3 text-xl sm:text-2xl font-extrabold text-slate-900">{title}</h1>
+              {formatVariationLabel(detailProduct.variation_name) && (
+                <div className="mt-1.5 inline-flex items-center rounded-lg bg-indigo-50 px-2.5 py-0.5 text-xs font-bold text-indigo-700">
+                  {formatVariationLabel(detailProduct.variation_name)}
+                </div>
+              )}
 
               <div className="mt-3 text-2xl sm:text-3xl font-black tabular-nums text-indigo-700">
                 {formatMoney(detailProduct.price)}
@@ -599,8 +724,9 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
                   </span>
                   <button
                     type="button"
+                    disabled={detailProduct.enable_stock === 1 && inCartQty >= detailProduct.stock_qty}
                     onClick={() => updateQty(detailProduct.variation_id, 1)}
-                    className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-2xs transition hover:bg-indigo-700"
+                    className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-2xs transition hover:bg-indigo-700 disabled:opacity-40"
                   >
                     <Plus className="h-4 w-4" />
                   </button>
@@ -1011,6 +1137,11 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
                         <h4 className="line-clamp-2 min-h-[2.4em] text-xs sm:text-[13px] font-bold leading-snug text-slate-900 group-hover:text-indigo-700 transition-colors">
                           {lang === 'en' && p.name_en ? p.name_en : p.name}
                         </h4>
+                        {formatVariationLabel(p.variation_name) && (
+                          <div className="mt-0.5 inline-block rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">
+                            {formatVariationLabel(p.variation_name)}
+                          </div>
+                        )}
                         {p.category_name && (
                           <div className="mt-0.5 truncate text-[10px] font-medium text-slate-400">
                             {formatBilingualName(p.category_name, lang)}
@@ -1102,7 +1233,14 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
                     className="flex items-center justify-between gap-2 rounded-2xl border border-slate-100 bg-slate-50/70 p-2.5 text-xs"
                   >
                     <div className="min-w-0 flex-1">
-                      <div className="truncate font-bold text-slate-900">{c.name}</div>
+                      <div className="truncate font-bold text-slate-900">
+                        {lang === 'en' && c.name_en ? c.name_en : c.name}
+                        {formatVariationLabel(c.variation_name) && (
+                          <span className="ml-1 text-[10px] font-semibold text-indigo-600">
+                            ({formatVariationLabel(c.variation_name)})
+                          </span>
+                        )}
+                      </div>
                       <div className="text-[11px] font-semibold text-slate-500 tabular-nums">
                         {formatMoney(c.price)} × {c.qty} ={' '}
                         <span className="text-indigo-700">{formatMoney(c.price * c.qty)}</span>
@@ -1248,7 +1386,14 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
               <div className="max-h-40 space-y-2 overflow-y-auto text-xs">
                 {cart.map((c) => (
                   <div key={c.variation_id} className="flex items-center justify-between gap-2">
-                    <span className="truncate font-semibold text-slate-800">{c.name}</span>
+                    <span className="truncate font-semibold text-slate-800">
+                      {lang === 'en' && c.name_en ? c.name_en : c.name}
+                      {formatVariationLabel(c.variation_name) && (
+                        <span className="ml-1 text-[10px] font-semibold text-indigo-600">
+                          ({formatVariationLabel(c.variation_name)})
+                        </span>
+                      )}
+                    </span>
                     <div className="flex shrink-0 items-center gap-1.5">
                       <button
                         type="button"
@@ -1331,16 +1476,26 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
             <button
               type="button"
               disabled={submitting}
-              onClick={handlePlaceOrder}
+              onClick={() => {
+                if (!cartOpen) {
+                  setCartOpen(true);
+                  return;
+                }
+                void handlePlaceOrder();
+              }}
               className="rounded-xl bg-indigo-500 px-4 py-2.5 text-xs font-bold text-white shadow-sm active:scale-95 disabled:opacity-60"
             >
               {submitting
                 ? bn
                   ? 'হচ্ছে...'
                   : 'Placing...'
-                : bn
-                  ? 'অর্ডার করুন →'
-                  : 'Place Order →'}
+                : !cartOpen
+                  ? bn
+                    ? 'কার্ট দেখুন →'
+                    : 'Review Cart →'
+                  : bn
+                    ? 'অর্ডার করুন →'
+                    : 'Place Order →'}
             </button>
           </div>
         </div>

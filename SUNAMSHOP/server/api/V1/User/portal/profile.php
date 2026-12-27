@@ -14,7 +14,7 @@ $pdo      = Database::connection();
 $firstName = trim((string) ($input['first_name'] ?? ''));
 $lastName  = trim((string) ($input['last_name'] ?? ''));
 $email     = trim((string) ($input['email'] ?? ''));
-$phone     = trim((string) ($input['phone'] ?? ''));
+$phone     = preg_replace('/[\s-]+/', '', trim((string) ($input['phone'] ?? ''))) ?? '';
 $language  = in_array($input['language'] ?? '', ['bn', 'en'], true) ? $input['language'] : 'bn';
 
 if ($firstName === '') {
@@ -25,11 +25,32 @@ if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
     Response::error('Invalid email address.', 422);
 }
 
+if ($phone !== '' && preg_match('/^(\+?88)?01[3-9]\d{8}$/', $phone) !== 1) {
+    Response::error('Invalid Bangladeshi mobile number.', 422);
+}
+
+if ($email !== '') {
+    $emChk = $pdo->prepare('SELECT id FROM users WHERE email = :em AND id <> :id LIMIT 1');
+    $emChk->execute([':em' => $email, ':id' => $userId]);
+    if ($emChk->fetchColumn()) {
+        Response::error('This email address is already in use by another account.', 409);
+    }
+}
+
+if ($phone !== '') {
+    $phChk = $pdo->prepare('SELECT id FROM users WHERE phone = :ph AND id <> :id LIMIT 1');
+    $phChk->execute([':ph' => $phone, ':id' => $userId]);
+    if ($phChk->fetchColumn()) {
+        Response::error('This mobile number is already in use by another account.', 409);
+    }
+}
+
 $kycDir = InvestorService::kycDocsPath();
 $newPhotoFile = null;
+$removePhoto = !empty($input['remove_photo']) && (string) $input['remove_photo'] !== '0';
 $oldPhotoFile = (string) ($authUser['profile_photo'] ?? '');
 
-if (!empty($_FILES['profile_photo']) && ($_FILES['profile_photo']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+if (!$removePhoto && !empty($_FILES['profile_photo']) && ($_FILES['profile_photo']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
     try {
         $newPhotoFile = InvestorService::sanitizeAndStoreImage($_FILES['profile_photo'], $kycDir);
     } catch (RuntimeException $e) {
@@ -56,22 +77,29 @@ try {
     if ($newPhotoFile !== null) {
         $sql .= ', profile_photo = :photo';
         $params[':photo'] = $newPhotoFile;
+    } elseif ($removePhoto) {
+        $sql .= ', profile_photo = NULL';
     }
 
     $sql .= ', updated_at = NOW() WHERE id = :id';
     $pdo->prepare($sql)->execute($params);
 
-    if ($newPhotoFile !== null && $oldPhotoFile !== '' && $oldPhotoFile !== $newPhotoFile) {
-        $oldPath = $kycDir . DIRECTORY_SEPARATOR . basename($oldPhotoFile);
-        if (is_file($oldPath)) {
-            @unlink($oldPath);
+    if (($newPhotoFile !== null && $oldPhotoFile !== '' && $oldPhotoFile !== $newPhotoFile) || ($removePhoto && $oldPhotoFile !== '')) {
+        if (str_starts_with($oldPhotoFile, 'uploads/')) {
+            ImageService::deleteRelativeFile($oldPhotoFile);
+        } else {
+            $oldPath = $kycDir . DIRECTORY_SEPARATOR . basename($oldPhotoFile);
+            if (is_file($oldPath)) {
+                @unlink($oldPath);
+            }
         }
     }
 } catch (Throwable $e) {
     if ($newPhotoFile !== null) {
         InvestorService::cleanupFiles([$kycDir . DIRECTORY_SEPARATOR . $newPhotoFile]);
     }
-    Response::error($e->getMessage(), 500);
+    error_log('User profile update error: ' . $e->getMessage());
+    Response::error('Failed to update profile. Please try again.', 500);
 }
 
 $updated = UserModel::findById($userId);

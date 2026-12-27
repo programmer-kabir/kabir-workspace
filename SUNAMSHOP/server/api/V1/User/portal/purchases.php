@@ -6,12 +6,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
     Response::error('Method not allowed.', 405);
 }
 
-$authUser = AuthMiddleware::requireAuth('user');
-$userId   = (int) $authUser['id'];
-$pdo      = Database::connection();
+$authUser   = AuthMiddleware::requireAuth('user');
+$userId     = (int) $authUser['id'];
+$businessId = (int) ($authUser['business_id'] ?? 1);
+$pdo        = Database::connection();
 
-$cStmt = $pdo->prepare('SELECT id FROM contacts WHERE user_id = :uid');
-$cStmt->execute([':uid' => $userId]);
+$cStmt = $pdo->prepare('SELECT id FROM contacts WHERE user_id = :uid AND business_id = :biz');
+$cStmt->execute([':uid' => $userId, ':biz' => $businessId]);
 $contactIds = array_map('intval', $cStmt->fetchAll(PDO::FETCH_COLUMN));
 
 if (empty($contactIds)) {
@@ -26,11 +27,12 @@ $paymentStatus = trim((string) ($_GET['payment_status'] ?? ''));
 
 $inPlaceholders = implode(',', array_fill(0, count($contactIds), '?'));
 $where  = [
+    "t.business_id = ?",
     "t.contact_id IN ({$inPlaceholders})",
     "t.type = 'sell'",
     "(t.status = 'final' OR (t.sub_type = 'online_order' AND t.status IN ('draft', 'cancelled')))",
 ];
-$params = $contactIds;
+$params = array_merge([$businessId], $contactIds);
 
 if ($search !== '') {
     $where[]  = 't.invoice_no LIKE ?';

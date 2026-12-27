@@ -63,8 +63,8 @@ class NotificationService
         }
 
         $channel = $targetRole === 'admin'
-            ? "sunamshop-admin-{$businessId}"
-            : 'sunamshop-user-' . (int) $targetUserId;
+            ? "private-sunamshop-admin-{$businessId}"
+            : 'private-sunamshop-user-' . (int) $targetUserId;
         $body = json_encode(['name' => 'notification', 'channel' => $channel, 'data' => json_encode($data)]);
         if ($body === false) {
             return;

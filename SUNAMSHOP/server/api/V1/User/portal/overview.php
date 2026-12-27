@@ -6,19 +6,20 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
     Response::error('Method not allowed.', 405);
 }
 
-$authUser = AuthMiddleware::requireAuth('user');
-$userId   = (int) $authUser['id'];
-$pdo      = Database::connection();
+$authUser   = AuthMiddleware::requireAuth('user');
+$userId     = (int) $authUser['id'];
+$businessId = (int) ($authUser['business_id'] ?? 1);
+$pdo        = Database::connection();
 
-// 1. Customer Summary (via contacts.user_id)
+// 1. Customer Summary (via contacts.user_id, tenant-scoped)
 $cNameExpr = UserModel::nameExpr('u');
 $cStmt = $pdo->prepare(
     "SELECT c.id, {$cNameExpr} AS name, u.phone AS mobile, c.opening_balance, c.advance_balance
      FROM contacts c
      INNER JOIN users u ON u.id = c.user_id
-     WHERE c.user_id = :uid"
+     WHERE c.user_id = :uid AND c.business_id = :biz"
 );
-$cStmt->execute([':uid' => $userId]);
+$cStmt->execute([':uid' => $userId, ':biz' => $businessId]);
 $contacts = $cStmt->fetchAll(PDO::FETCH_ASSOC);
 
 $customerSummary = null;
@@ -39,31 +40,34 @@ if (!empty($contacts)) {
             COALESCE(SUM(final_total), 0) AS total_billed,
             COALESCE(SUM(investor_discount_amount), 0) AS total_investor_savings
          FROM transactions
-         WHERE contact_id IN ({$inPlaceholders})
+         WHERE business_id = ?
+           AND contact_id IN ({$inPlaceholders})
            AND type = 'sell'
            AND status = 'final'"
     );
-    $invAgg->execute($contactIds);
+    $invAgg->execute(array_merge([$businessId], $contactIds));
     $aggRow = $invAgg->fetch(PDO::FETCH_ASSOC) ?: ['total_invoices' => 0, 'total_billed' => 0, 'total_investor_savings' => 0];
 
     $pendStmt = $pdo->prepare(
         "SELECT COUNT(*) FROM transactions
-         WHERE contact_id IN ({$inPlaceholders})
+         WHERE business_id = ?
+           AND contact_id IN ({$inPlaceholders})
            AND type = 'sell'
            AND sub_type = 'online_order'
            AND status = 'draft'"
     );
-    $pendStmt->execute($contactIds);
+    $pendStmt->execute(array_merge([$businessId], $contactIds));
     $pendingOrdersCount = (int) $pendStmt->fetchColumn();
 
     $retStmt = $pdo->prepare(
         "SELECT COALESCE(SUM(final_total), 0)
          FROM transactions
-         WHERE contact_id IN ({$inPlaceholders})
+         WHERE business_id = ?
+           AND contact_id IN ({$inPlaceholders})
            AND type = 'sell_return'
            AND status = 'final'"
     );
-    $retStmt->execute($contactIds);
+    $retStmt->execute(array_merge([$businessId], $contactIds));
     $totalReturns = (float) $retStmt->fetchColumn();
 
     $payStmt = $pdo->prepare(
@@ -75,13 +79,13 @@ if (!empty($contacts)) {
          ), 0)
          FROM transaction_payments tp
          LEFT JOIN transactions t ON t.id = tp.transaction_id
-         WHERE (
+         WHERE tp.business_id = ? AND (
            (t.contact_id IN ({$inPlaceholders}) AND t.type IN ('sell', 'sell_return') AND t.status = 'final')
            OR (tp.transaction_id IS NULL AND tp.contact_id IN ({$inPlaceholders}) AND tp.is_return = 0
                AND (tp.payment_ref_no IS NULL OR (tp.payment_ref_no NOT LIKE 'ADV-%' AND tp.payment_ref_no NOT LIKE 'PP-%')))
          )"
     );
-    $payStmt->execute(array_merge($contactIds, $contactIds));
+    $payStmt->execute(array_merge([$businessId], $contactIds, $contactIds));
     $totalPaid = (float) $payStmt->fetchColumn();
 
     $totalBilled = (float) $aggRow['total_billed'];
@@ -104,49 +108,91 @@ if (!empty($contacts)) {
                 t.investor_discount_amount, t.payment_status,
                 COALESCE((SELECT SUM(tp.amount) FROM transaction_payments tp WHERE tp.transaction_id = t.id), 0) AS paid_amount
          FROM transactions t
-         WHERE t.contact_id IN ({$inPlaceholders})
+         WHERE t.business_id = ?
+           AND t.contact_id IN ({$inPlaceholders})
            AND t.type = 'sell'
            AND (t.status = 'final' OR (t.sub_type = 'online_order' AND t.status = 'draft'))
          ORDER BY t.transaction_date DESC, t.id DESC
          LIMIT 5"
     );
-    $recStmt->execute($contactIds);
+    $recStmt->execute(array_merge([$businessId], $contactIds));
     $recentInvoices = $recStmt->fetchAll(PDO::FETCH_ASSOC);
 
-    // Monthly spending (last 6 months)
-    $monthStmt = $pdo->prepare(
+    // Monthly spending (last 6 months): billed by transaction_date, paid by tp.paid_on
+    $monthBillStmt = $pdo->prepare(
         "SELECT DATE_FORMAT(t.transaction_date, '%Y-%m') AS ym,
                 DATE_FORMAT(t.transaction_date, '%b %Y') AS label,
-                ROUND(COALESCE(SUM(t.final_total), 0), 2) AS billed,
-                ROUND(COALESCE(SUM((SELECT COALESCE(SUM(tp.amount), 0) FROM transaction_payments tp WHERE tp.transaction_id = t.id)), 0), 2) AS paid
+                ROUND(COALESCE(SUM(t.final_total), 0), 2) AS billed
          FROM transactions t
-         WHERE t.contact_id IN ({$inPlaceholders})
+         WHERE t.business_id = ?
+           AND t.contact_id IN ({$inPlaceholders})
            AND t.type = 'sell'
            AND t.status = 'final'
          GROUP BY ym, label
          ORDER BY ym DESC
          LIMIT 6"
     );
-    $monthStmt->execute($contactIds);
-    $monthlySpending = array_reverse($monthStmt->fetchAll(PDO::FETCH_ASSOC));
+    $monthBillStmt->execute(array_merge([$businessId], $contactIds));
+    $billRows = $monthBillStmt->fetchAll(PDO::FETCH_ASSOC);
 
-    // Top 5 most purchased products
+    $monthPaidStmt = $pdo->prepare(
+        "SELECT DATE_FORMAT(tp.paid_on, '%Y-%m') AS ym,
+                DATE_FORMAT(tp.paid_on, '%b %Y') AS label,
+                ROUND(COALESCE(SUM(CASE WHEN t.type = 'sell_return' THEN -tp.amount ELSE tp.amount END), 0), 2) AS paid
+         FROM transaction_payments tp
+         LEFT JOIN transactions t ON t.id = tp.transaction_id
+         WHERE tp.business_id = ? AND (
+           (t.contact_id IN ({$inPlaceholders}) AND t.type IN ('sell', 'sell_return') AND t.status = 'final')
+           OR (tp.transaction_id IS NULL AND tp.contact_id IN ({$inPlaceholders}) AND tp.is_return = 0
+               AND (tp.payment_ref_no IS NULL OR (tp.payment_ref_no NOT LIKE 'ADV-%' AND tp.payment_ref_no NOT LIKE 'PP-%')))
+         )
+         GROUP BY ym, label
+         ORDER BY ym DESC
+         LIMIT 12"
+    );
+    $monthPaidStmt->execute(array_merge([$businessId], $contactIds, $contactIds));
+    $paidMap = [];
+    $labelMap = [];
+    foreach ($monthPaidStmt->fetchAll(PDO::FETCH_ASSOC) as $pr) {
+        $ym = (string) $pr['ym'];
+        $paidMap[$ym] = (float) $pr['paid'];
+        $labelMap[$ym] = (string) $pr['label'];
+    }
+    $billMap = [];
+    foreach ($billRows as $br) {
+        $ym = (string) $br['ym'];
+        $billMap[$ym] = (float) $br['billed'];
+        $labelMap[$ym] = (string) $br['label'];
+    }
+    $allYms = array_keys($billMap + $paidMap);
+    rsort($allYms);
+    $allYms = array_reverse(array_slice($allYms, 0, 6));
+    $monthlySpending = array_map(static fn(string $ym): array => [
+        'ym'     => $ym,
+        'label'  => $labelMap[$ym] ?? $ym,
+        'billed' => round($billMap[$ym] ?? 0.0, 2),
+        'paid'   => round(max(0.0, $paidMap[$ym] ?? 0.0), 2),
+    ], $allYms);
+
+    // Top 5 most purchased products (net of returned quantities)
     $topStmt = $pdo->prepare(
         "SELECT p.id, p.name, p.sku,
-                ROUND(SUM(tsl.quantity), 2) AS total_qty,
-                ROUND(SUM(tsl.quantity * tsl.unit_price_inc_tax), 2) AS total_amount,
+                ROUND(SUM(GREATEST(0, tsl.quantity - COALESCE(tsl.quantity_returned, 0))), 2) AS total_qty,
+                ROUND(SUM(GREATEST(0, tsl.quantity - COALESCE(tsl.quantity_returned, 0)) * tsl.unit_price_inc_tax), 2) AS total_amount,
                 COUNT(DISTINCT t.id) AS order_count
          FROM transaction_sell_lines tsl
          INNER JOIN transactions t ON t.id = tsl.transaction_id
          INNER JOIN products p ON p.id = tsl.product_id
-         WHERE t.contact_id IN ({$inPlaceholders})
+         WHERE t.business_id = ?
+           AND t.contact_id IN ({$inPlaceholders})
            AND t.type = 'sell'
            AND t.status = 'final'
          GROUP BY p.id, p.name, p.sku
+         HAVING total_qty > 0
          ORDER BY total_amount DESC
          LIMIT 5"
     );
-    $topStmt->execute($contactIds);
+    $topStmt->execute(array_merge([$businessId], $contactIds));
     $topProducts = $topStmt->fetchAll(PDO::FETCH_ASSOC);
 }
 

@@ -35,7 +35,27 @@ $sql = 'SELECT p.*,
                v.profit_percent,
                v.default_sell_price,
                v.sell_price_inc_tax,
-               COALESCE((SELECT SUM(vld.qty_available) FROM variation_location_details vld WHERE vld.product_id = p.id' . ($locationId > 0 ? ' AND vld.location_id = :loc_sum' : '') . '), 0) AS current_stock,
+               CASE
+                 WHEN p.type = "combo" AND EXISTS (
+                   SELECT 1 FROM combo_product_items ci0 WHERE ci0.business_id = p.business_id AND ci0.product_id = p.id
+                 ) THEN COALESCE((
+                   SELECT MIN(FLOOR(COALESCE(vld_c.qty_available, 0) / GREATEST(0.0001, ci.quantity)))
+                   FROM combo_product_items ci
+                   INNER JOIN products pc ON pc.id = ci.component_product_id AND pc.business_id = p.business_id
+                   LEFT JOIN variation_location_details vld_c ON vld_c.variation_id = ci.component_variation_id' . ($locationId > 0 ? ' AND vld_c.location_id = :loc_combo' : '') . '
+                   WHERE ci.business_id = p.business_id AND ci.product_id = p.id AND pc.enable_stock = 1
+                 ), 0)
+                 ELSE COALESCE((SELECT SUM(vld.qty_available) FROM variation_location_details vld WHERE vld.product_id = p.id' . ($locationId > 0 ? ' AND vld.location_id = :loc_sum' : '') . '), 0)
+               END AS current_stock,
+               CASE
+                 WHEN p.type = "combo" AND COALESCE(v.default_purchase_price, 0) <= 0 THEN COALESCE((
+                   SELECT SUM(ci.quantity * COALESCE(vc.default_purchase_price, 0))
+                   FROM combo_product_items ci
+                   INNER JOIN variations vc ON vc.id = ci.component_variation_id
+                   WHERE ci.business_id = p.business_id AND ci.product_id = p.id
+                 ), 0)
+                 ELSE COALESCE(v.default_purchase_price, 0)
+               END AS computed_purchase_price,
                (SELECT GROUP_CONCAT(DISTINCT bl.name SEPARATOR ", ") FROM variation_location_details vld2 INNER JOIN business_locations bl ON bl.id = vld2.location_id WHERE vld2.product_id = p.id) AS location_names,
                COALESCE((SELECT SUM(tsl.quantity) FROM transaction_sell_lines tsl INNER JOIN transactions t ON t.id = tsl.transaction_id WHERE tsl.product_id = p.id AND t.type = "sell" AND t.status = "final"), 0) AS total_sold_units,
                COALESCE((SELECT SUM(pl_tr.quantity) FROM purchase_lines pl_tr INNER JOIN transactions t_tr ON t_tr.id = pl_tr.transaction_id WHERE pl_tr.product_id = p.id AND t_tr.type = "stock_transfer" AND t_tr.transfer_parent_id IS NULL AND t_tr.status = "completed"), 0) AS total_transferred_units,
@@ -53,6 +73,7 @@ $sql = 'SELECT p.*,
 $params = [':biz' => $businessId];
 if ($locationId > 0) {
     $params[':loc_sum'] = $locationId;
+    $params[':loc_combo'] = $locationId;
     $sql .= ' AND EXISTS (SELECT 1 FROM variation_location_details vld_f WHERE vld_f.product_id = p.id AND vld_f.location_id = :loc_filter)';
     $params[':loc_filter'] = $locationId;
 }
@@ -99,7 +120,10 @@ $stmt->execute($params);
 
 $products = array_map(function (array $row): array {
     $qty = (float) $row['current_stock'];
-    $pp  = (float) $row['default_purchase_price'];
+    $pp  = (float) ($row['computed_purchase_price'] ?? $row['default_purchase_price']);
+    if (($row['type'] ?? '') === 'combo' && (float) $row['default_purchase_price'] <= 0 && $pp > 0) {
+        $row['default_purchase_price'] = number_format($pp, 4, '.', '');
+    }
     $sp  = (float) $row['default_sell_price'];
     $row['stock_value_purchase'] = $qty * $pp;
     $row['stock_value_sale']     = $qty * $sp;

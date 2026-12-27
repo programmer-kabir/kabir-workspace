@@ -10,7 +10,7 @@ $pdo        = Database::connection();
 
 if ($method === 'GET') {
     $stmt = $pdo->prepare(
-        "SELECT id, type, title_bn, title_en, message_bn, message_en, link, is_read, created_at
+        "SELECT id, target_user_id, type, title_bn, title_en, message_bn, message_en, link, is_read, created_at
          FROM notifications
          WHERE business_id = :biz AND target_role = 'user' AND (target_user_id = :uid OR target_user_id IS NULL)
          ORDER BY created_at DESC
@@ -21,12 +21,15 @@ if ($method === 'GET') {
 
     $unreadCount = 0;
     foreach ($items as &$it) {
-        $it['id']      = (int) $it['id'];
-        $it['is_read'] = (int) $it['is_read'];
+        $it['id']           = (int) $it['id'];
+        $it['is_read']      = (int) $it['is_read'];
+        $it['is_broadcast'] = ($it['target_user_id'] === null);
+        unset($it['target_user_id']);
         if ($it['is_read'] === 0) {
             $unreadCount++;
         }
     }
+    unset($it);
 
     Response::json([
         'notifications' => $items,
@@ -35,7 +38,7 @@ if ($method === 'GET') {
 }
 
 if ($method === 'POST') {
-    $input  = json_decode((string) file_get_contents('php://input'), true) ?: [];
+    $input  = Response::requestJson();
     $action = (string) ($input['action'] ?? '');
     $id     = (int) ($input['id'] ?? 0);
 

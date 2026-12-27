@@ -80,6 +80,49 @@ export function useProductForm(isBn: boolean, id?: string) {
   })();
 
   useEffect(() => {
+    if (isEdit) return;
+    setName('');
+    setSku('');
+    setBarcodeType('C128');
+    setSubUnitIds([]);
+    setBrandId('');
+    setCategoryId('');
+    setSubCategoryId('');
+    setEnableStock(true);
+    setEnableImei(false);
+    setAlertQty('0');
+    setNotForSelling(false);
+    setType('single');
+    setTaxId('');
+    setTaxType('exclusive');
+    setWarrantyId('');
+    setWeight('');
+    setRack('');
+    setRowPos('');
+    setPosition('');
+    setExpiryPeriod('');
+    setExpiryPeriodType('');
+    setCustomFields({});
+    setBrochureFile(null);
+    setExistingBrochure(null);
+    setRemoveBrochure(false);
+    setComboItems([]);
+    setPurchasePrice('0');
+    setMarginPercent('25.00');
+    setSellPrice('0');
+    setOpeningStock('0');
+    setVariations([
+      { name: 'Default', sub_sku: '', default_purchase_price: '0', profit_percent: '25.00', default_sell_price: '0', opening_stock: '0' },
+    ]);
+    setNameEn('');
+    setDescription('');
+    setDescriptionEn('');
+    setImageFile(null);
+    setExistingImage(null);
+    setError(null);
+  }, [id, isEdit]);
+
+  useEffect(() => {
     if (!isEdit && meta) {
       if (!unitId && meta.units.length > 0) setUnitId(String(meta.units[0].id));
       if (locationIds.length === 0 && meta.locations.length > 0) setLocationIds([meta.locations[0].id]);

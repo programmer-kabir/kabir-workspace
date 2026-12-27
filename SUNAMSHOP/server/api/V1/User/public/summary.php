@@ -6,6 +6,7 @@ InvestorService::requireMethod('GET');
 
 try {
     $pdo = Database::connection();
+    InvestorService::enforceRateLimit($pdo, 'public_summary', 60, 60);
     InvestorService::expireOverduePendingSlots($pdo, false);
     $summary = InvestorService::getPublicSlotSummary($pdo);
 

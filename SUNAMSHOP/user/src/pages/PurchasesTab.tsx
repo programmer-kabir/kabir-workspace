@@ -60,6 +60,7 @@ interface InvoiceDetailResponse {
   };
   items: Array<{
     id: number;
+    variation_id?: number;
     product_name: string;
     sku: string;
     variation_name: string | null;
@@ -187,7 +188,7 @@ export function PurchasesTab({ onReorder }: { onReorder?: () => void } = {}) {
     const orderDiscVal =
       inv.discount_type === 'percentage'
         ? inv.total_before_tax * (Math.min(100, Math.max(0, inv.discount_amount)) / 100)
-        : Math.max(0, inv.discount_amount);
+        : Math.min(Math.max(0, inv.total_before_tax), Math.max(0, inv.discount_amount));
     return { itemsGross, productDiscTotal, orderDiscVal };
   })();
 
@@ -581,6 +582,7 @@ export function PurchasesTab({ onReorder }: { onReorder?: () => void } = {}) {
                     type="button"
                     onClick={() => {
                       const itemsToReorder = detail.items.map((it) => ({
+                        variation_id: Number(it.variation_id || 0),
                         sku: it.sku,
                         qty: Math.max(1, Math.round(Number(it.quantity) || 1)),
                       }));
@@ -616,18 +618,25 @@ export function PurchasesTab({ onReorder }: { onReorder?: () => void } = {}) {
                         .replace(/</g, '&lt;')
                         .replace(/>/g, '&gt;')
                         .replace(/"/g, '&quot;');
+                    const formatVar = (vn: string | null | undefined) => {
+                      const clean = String(vn ?? '').trim();
+                      return clean && clean.toUpperCase() !== 'DUMMY' && clean.toLowerCase() !== 'single' ? clean : '';
+                    };
                     const rowsHtml =
                       detail.items.length > 0
                         ? detail.items
                             .map(
-                              (it, idx) => `
+                              (it, idx) => {
+                                const vn = formatVar(it.variation_name);
+                                return `
                         <tr>
                           <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:center;">${idx + 1}</td>
-                          <td style="padding:8px;border-bottom:1px solid #e2e8f0;">${esc(it.product_name)} <span style="color:#64748b;font-size:11px;">(${esc(it.sku)})</span></td>
+                          <td style="padding:8px;border-bottom:1px solid #e2e8f0;">${esc(it.product_name)}${vn ? ` <span style="color:#4338ca;font-size:11px;font-weight:600;">· ${esc(vn)}</span>` : ''} <span style="color:#64748b;font-size:11px;">(${esc(it.sku)})</span></td>
                           <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:center;">${Number(it.quantity)}</td>
                           <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:right;">৳ ${Number(it.unit_price_inc_tax).toFixed(2)}</td>
                           <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:600;">৳ ${Number(it.line_total).toFixed(2)}</td>
-                        </tr>`
+                        </tr>`;
+                              }
                             )
                             .join('')
                         : `<tr><td colspan="5" style="padding:14px;border-bottom:1px solid #e2e8f0;text-align:center;color:#64748b;">${
@@ -635,13 +644,15 @@ export function PurchasesTab({ onReorder }: { onReorder?: () => void } = {}) {
                               ? 'এই ইনভয়েসের পণ্যের তালিকা পাওয়া যায়নি (সম্ভবত প্রোডাক্ট ডিলিট করা হয়েছে)।'
                               : 'No line items found for this invoice.'
                           }</td></tr>`;
-                    const subTotalVal =
-                      detailCalc.itemsGross > 0 ? detailCalc.itemsGross : Number(inv.final_total);
-                    const totalDiscVal = detailCalc.productDiscTotal + detailCalc.orderDiscVal;
+                    const itemsNetSum = detail.items.reduce((acc, it) => acc + Number(it.line_total || 0), 0);
+                    const subTotalVal = Number(inv.total_before_tax || itemsNetSum || inv.final_total);
+                    const orderDiscVal = detailCalc.orderDiscVal;
+                    const itemDiscVal = detailCalc.productDiscTotal;
                     const taxVal = Number(inv.tax_amount || 0);
                     const shipVal = Number(inv.shipping_charges || 0);
                     const invDiscVal = Number(inv.investor_discount_amount || 0);
-                    const paidVal = Math.max(0, Number(inv.final_total) - Number(inv.due_amount));
+                    const paidVal = Math.max(0, Number(inv.paid_amount ?? 0));
+                    const isCancelled = (inv.order_status || '').toLowerCase() === 'cancelled';
                     win.document.write(`
                       <!doctype html>
                       <html>
@@ -670,7 +681,7 @@ export function PurchasesTab({ onReorder }: { onReorder?: () => void } = {}) {
                             <div class="meta">
                               <div><strong>Invoice:</strong> #${esc(inv.invoice_no)}</div>
                               <div><strong>Date:</strong> ${esc(inv.transaction_date)}</div>
-                              <div><strong>Status:</strong> ${esc(inv.payment_status.toUpperCase())}</div>
+                              <div><strong>Status:</strong> ${esc(isCancelled ? 'CANCELLED' : inv.payment_status.toUpperCase())}</div>
                             </div>
                           </div>
                           <table>
@@ -686,8 +697,9 @@ export function PurchasesTab({ onReorder }: { onReorder?: () => void } = {}) {
                             <tbody>${rowsHtml}</tbody>
                           </table>
                           <div class="totals">
+                            ${itemDiscVal > 0 ? `<div><span>Item Gross:</span><span>৳ ${detailCalc.itemsGross.toFixed(2)}</span></div><div><span>Item Discount:</span><span>- ৳ ${itemDiscVal.toFixed(2)}</span></div>` : ''}
                             <div><span>Subtotal:</span><span>৳ ${subTotalVal.toFixed(2)}</span></div>
-                            ${totalDiscVal > 0 ? `<div><span>Discount:</span><span>- ৳ ${totalDiscVal.toFixed(2)}</span></div>` : ''}
+                            ${orderDiscVal > 0 ? `<div><span>Order Discount:</span><span>- ৳ ${orderDiscVal.toFixed(2)}</span></div>` : ''}
                             ${taxVal > 0 ? `<div><span>Tax:</span><span>+ ৳ ${taxVal.toFixed(2)}</span></div>` : ''}
                             ${shipVal > 0 ? `<div><span>Shipping:</span><span>+ ৳ ${shipVal.toFixed(2)}</span></div>` : ''}
                             ${invDiscVal > 0 ? `<div><span>Investor Discount:</span><span>- ৳ ${invDiscVal.toFixed(2)}</span></div>` : ''}
@@ -826,16 +838,31 @@ export function PurchasesTab({ onReorder }: { onReorder?: () => void } = {}) {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {detail.items.map((item) => (
+                      {detail.items.map((item) => {
+                        const vn = String(item.variation_name ?? '').trim();
+                        const showVar = vn && vn.toUpperCase() !== 'DUMMY' && vn.toLowerCase() !== 'single';
+                        return (
                         <tr key={item.id}>
                           <td className="px-3.5 py-2.5">
-                            <div className="font-semibold text-slate-900">{item.product_name}</div>
+                            <div className="font-semibold text-slate-900">
+                              {item.product_name}
+                              {showVar && (
+                                <span className="ml-1.5 rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">
+                                  {vn}
+                                </span>
+                              )}
+                            </div>
                             {Number(item.line_discount_amount) > 0 && (
                               <div className="text-[10px] font-medium text-rose-600">
                                 {bn ? 'ছাড়:' : 'Disc:'}{' '}
                                 {item.line_discount_type === 'percentage'
                                   ? `${item.line_discount_amount}%`
                                   : formatMoney(item.line_discount_amount)}
+                              </div>
+                            )}
+                            {Number(item.quantity_returned) > 0 && (
+                              <div className="text-[10px] font-semibold text-amber-700">
+                                {bn ? `রিটার্ন: ${Number(item.quantity_returned)}` : `Returned: ${Number(item.quantity_returned)}`}
                               </div>
                             )}
                           </td>
@@ -847,7 +874,8 @@ export function PurchasesTab({ onReorder }: { onReorder?: () => void } = {}) {
                             {formatMoney(item.line_total)}
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

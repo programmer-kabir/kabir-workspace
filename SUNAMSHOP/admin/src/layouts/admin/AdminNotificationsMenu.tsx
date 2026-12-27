@@ -3,18 +3,31 @@ import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell } from 'lucide-react';
 import Pusher from 'pusher-js';
-import { apiRequest } from '../../lib/api';
+import { API_BASE, apiRequest, getStoredToken } from '../../lib/api';
+import { useAuth } from '../../lib/auth-context';
 
 export function AdminNotificationsMenu({ isBn }: { isBn: boolean }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const { business } = useAuth();
   const [notifOpen, setNotifOpen] = useState(false);
   const [liveToast, setLiveToast] = useState<{ title: string; message: string } | null>(null);
   const notifRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    const pusher = new Pusher('ae92842eca9bd405883a', { cluster: 'ap2' });
-    const channel = pusher.subscribe('sunamshop-admin-1');
+    const pusherKey = String(import.meta.env.VITE_PUSHER_KEY ?? '').trim();
+    const pusherCluster = String(import.meta.env.VITE_PUSHER_CLUSTER ?? 'ap2').trim() || 'ap2';
+    const token = getStoredToken();
+    const bizId = Number(business?.id ?? 0);
+    if (!pusherKey || !token || bizId <= 0) return;
+
+    const pusher = new Pusher(pusherKey, {
+      cluster: pusherCluster,
+      authEndpoint: `${API_BASE}/pusher-auth.php`,
+      auth: { headers: { Authorization: `Bearer ${token}` } },
+    });
+    const channelName = `private-sunamshop-admin-${bizId}`;
+    const channel = pusher.subscribe(channelName);
     channel.bind('notification', (payload: { title_bn?: string; title_en?: string; message_bn?: string; message_en?: string }) => {
       void qc.invalidateQueries({ queryKey: ['admin-notifications'] });
       void qc.invalidateQueries({ queryKey: ['admin-online-orders'] });
@@ -25,10 +38,10 @@ export function AdminNotificationsMenu({ isBn }: { isBn: boolean }) {
     });
     return () => {
       channel.unbind_all();
-      pusher.unsubscribe('sunamshop-admin-1');
+      pusher.unsubscribe(channelName);
       pusher.disconnect();
     };
-  }, [qc, isBn]);
+  }, [qc, isBn, business?.id]);
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => {

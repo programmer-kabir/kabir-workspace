@@ -59,6 +59,9 @@ export async function userApi<T>(path: string, options: RequestInit = {}): Promi
   if (!res.ok || !payload?.success) {
     if (res.status === 401) {
       setUserToken(null);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('sunamshop:unauthorized'));
+      }
     }
     throw new Error(payload?.message || `Request failed (${res.status})`);
   }

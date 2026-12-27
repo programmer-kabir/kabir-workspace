@@ -83,6 +83,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     refresh();
   }, [refresh]);
 
+  useEffect(() => {
+    const onUnauthorized = () => {
+      setUser(null);
+      setRoles([]);
+      setContactId(null);
+      setInvestorId(null);
+      setIsApprovedInvestor(false);
+      setInvestorDiscountPercent(0);
+    };
+    window.addEventListener('sunamshop:unauthorized', onUnauthorized);
+    return () => window.removeEventListener('sunamshop:unauthorized', onUnauthorized);
+  }, []);
+
   const login = async (loginId: string, password: string) => {
     const data = await userApi<AuthResponse>('/auth/login.php', {
       method: 'POST',

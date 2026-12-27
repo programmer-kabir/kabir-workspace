@@ -153,10 +153,29 @@ final class InvestorService
     {
         self::initInvestorSession();
         $investorId = $_SESSION['investor_id'] ?? null;
-        if (!is_int($investorId) || $investorId <= 0) {
-            self::jsonError('Authentication required.', 401);
+        if (is_int($investorId) && $investorId > 0) {
+            return $investorId;
         }
-        return $investorId;
+
+        // Fallback: support Bearer token auth from the User Portal (cards, certificates, contracts)
+        $authHeader = (string) ($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
+        if (preg_match('/^Bearer\s+(.+)$/i', $authHeader)) {
+            $authUser = AuthMiddleware::requireAuth('user');
+            $pdo = Database::connection();
+            $stmt = $pdo->prepare(
+                "SELECT id FROM investors
+                 WHERE user_id = :uid
+                 ORDER BY FIELD(status, 'approved', 'pending', 'rejected', 'expired'), id DESC
+                 LIMIT 1"
+            );
+            $stmt->execute([':uid' => (int) $authUser['id']]);
+            $foundId = (int) ($stmt->fetchColumn() ?: 0);
+            if ($foundId > 0) {
+                return $foundId;
+            }
+        }
+
+        self::jsonError('Authentication required.', 401);
     }
 
     public static function getClientIp(): string
@@ -222,13 +241,14 @@ final class InvestorService
         return preg_replace('/[\s\-]+/', '', self::normalizeBdDigits(trim($nid))) ?? '';
     }
 
-    public static function ensureInvestorUser(PDO $pdo, array $data): int
+    public static function ensureInvestorUser(PDO $pdo, array $data, bool $allowExistingUser = true): int
     {
-        $phone    = trim((string) ($data['phone'] ?? ''));
-        $email    = trim((string) ($data['email'] ?? ''));
-        $fullName = trim((string) ($data['full_name'] ?? 'Investor'));
-        $password = (string) ($data['password_hash'] ?? '');
-        $photo    = trim((string) ($data['profile_photo'] ?? ''));
+        $phone      = trim((string) ($data['phone'] ?? ''));
+        $email      = trim((string) ($data['email'] ?? ''));
+        $fullName   = trim((string) ($data['full_name'] ?? 'Investor'));
+        $password   = (string) ($data['password_hash'] ?? '');
+        $photo      = trim((string) ($data['profile_photo'] ?? ''));
+        $allowLogin = array_key_exists('allow_login', $data) ? ((int) $data['allow_login'] ? 1 : 0) : 1;
 
         $userId = 0;
         $matchClauses = [];
@@ -249,20 +269,25 @@ final class InvestorService
             $userId = (int) ($stmt->fetchColumn() ?: 0);
         }
 
+        if ($userId > 0 && !$allowExistingUser) {
+            throw new RuntimeException('এই মোবাইল নম্বর বা ইমেইল দিয়ে ইতিমধ্যে একটি অ্যাকাউন্ট রয়েছে। অনুগ্রহ করে লগইন করুন অথবা অ্যাডমিনের সাথে যোগাযোগ করুন।');
+        }
+
         if ($userId <= 0) {
             $uname = $phone !== '' ? $phone : ('inv_' . time() . '_' . bin2hex(random_bytes(3)));
-            $pwd   = $password !== '' ? $password : password_hash('123456', PASSWORD_DEFAULT);
+            $pwd   = $password !== '' ? $password : password_hash(bin2hex(random_bytes(24)), PASSWORD_DEFAULT);
             $ins   = $pdo->prepare(
                 'INSERT INTO users (business_id, first_name, username, phone, email, password, profile_photo, allow_login, is_active)
-                 VALUES (1, :fn, :un, :ph, :em, :pw, :ph_img, 1, 1)'
+                 VALUES (1, :fn, :un, :ph, :em, :pw, :ph_img, :allow_login, 1)'
             );
             $ins->execute([
-                ':fn'     => $fullName,
-                ':un'     => $uname,
-                ':ph'     => $phone !== '' ? $phone : null,
-                ':em'     => $email !== '' ? $email : null,
-                ':pw'     => $pwd,
-                ':ph_img' => $photo !== '' ? $photo : null,
+                ':fn'          => $fullName,
+                ':un'          => $uname,
+                ':ph'          => $phone !== '' ? $phone : null,
+                ':em'          => $email !== '' ? $email : null,
+                ':pw'          => $pwd,
+                ':ph_img'      => $photo !== '' ? $photo : null,
+                ':allow_login' => $allowLogin,
             ]);
             $userId = (int) $pdo->lastInsertId();
         }

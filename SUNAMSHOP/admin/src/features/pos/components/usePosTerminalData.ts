@@ -110,8 +110,7 @@ export function usePosTerminalData(opts: {
     if (list.length > 0 && !list.some((c) => Number(c.id) === Number(contactId))) {
       const def =
         list.find((c) => Boolean(Number(c.is_default ?? 0))) ??
-        list.find((c) => /walk[\s-]*in/i.test(String(c.name ?? ''))) ??
-        list.find((c) => !c.is_approved_investor);
+        list.find((c) => /walk[\s-]*in/i.test(String(c.name ?? '')));
       setContactId(def ? Number(def.id) : 0);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
