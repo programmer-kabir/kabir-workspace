@@ -235,6 +235,7 @@ $result = Database::transaction(function (PDO $db) use (
         }
         $actualTotalPaid = $paidAmount + $appliedCredit;
         $actualPayStatus = $actualTotalPaid >= ($finalTotal - 0.009) ? 'paid' : ($actualTotalPaid > 0 ? 'partial' : 'due');
+        $paymentStatus   = $actualPayStatus;
         $db->prepare('UPDATE transactions SET payment_status = :ps WHERE id = :id AND business_id = :biz')
            ->execute([':ps' => $actualPayStatus, ':id' => $txId, ':biz' => $businessId]);
     }

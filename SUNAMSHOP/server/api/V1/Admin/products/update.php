@@ -56,6 +56,8 @@ $stmt->execute([':id' => $id, ':biz' => $businessId]);
 $existing = $stmt->fetch();
 
 if (!$existing) {
+    if ($imagePath) ImageService::deleteRelativeFile($imagePath);
+    if ($brochurePath) ImageService::deleteRelativeFile($brochurePath);
     Response::error('Product not found.', 404);
 }
 
@@ -66,6 +68,8 @@ $sku    = trim((string) ($input['sku'] ?? $existing['sku']));
 $dup = $pdo->prepare('SELECT id FROM products WHERE business_id = :biz AND sku = :sku AND id <> :id LIMIT 1');
 $dup->execute([':biz' => $businessId, ':sku' => $sku, ':id' => $id]);
 if ($dup->fetch()) {
+    if ($imagePath) ImageService::deleteRelativeFile($imagePath);
+    if ($brochurePath) ImageService::deleteRelativeFile($brochurePath);
     Response::error('SKU already exists.', 422);
 }
 

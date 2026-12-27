@@ -52,6 +52,8 @@ if (isset($_FILES['brochure']) && is_array($_FILES['brochure'])) {
 $name   = trim((string) ($input['name'] ?? ''));
 $unitId = (int) ($input['unit_id'] ?? 0);
 if ($name === '' || $unitId <= 0) {
+    if ($imagePath) ImageService::deleteRelativeFile($imagePath);
+    if ($brochurePath) ImageService::deleteRelativeFile($brochurePath);
     Response::error('Product name and unit are required.', 422);
 }
 

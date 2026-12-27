@@ -262,16 +262,20 @@ if ($method === 'DELETE') {
         BusinessRules::enforceLocationAccess($authUser, (int) $retTx['location_id']);
         BusinessRules::enforceTransactionEditDays($db, $businessId, (string) $retTx['transaction_date']);
 
-        $linesStmt = $db->prepare('SELECT product_id, variation_id, quantity, parent_sell_line_id FROM transaction_sell_lines WHERE transaction_id = :tx');
+        $linesStmt = $db->prepare('SELECT product_id, variation_id, quantity FROM transaction_sell_lines WHERE transaction_id = :tx');
         $linesStmt->execute([':tx' => $id]);
+        $parentSaleId = !empty($retTx['return_parent_id']) ? (int) $retTx['return_parent_id'] : 0;
         foreach ($linesStmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $l) {
             $qty = (float) $l['quantity'];
             if ($qty > 0) {
                 SalesService::consumeLineStock($db, $businessId, (int) $retTx['location_id'], (int) $l['product_id'], (int) $l['variation_id'], $qty, false);
-                if (!empty($l['parent_sell_line_id'])) {
+                if ($parentSaleId > 0) {
                     $db->prepare(
-                        'UPDATE transaction_sell_lines SET quantity_returned = GREATEST(0, quantity_returned - :qty) WHERE id = :slid'
-                    )->execute([':qty' => $qty, ':slid' => (int) $l['parent_sell_line_id']]);
+                        'UPDATE transaction_sell_lines
+                         SET quantity_returned = GREATEST(0, quantity_returned - :qty)
+                         WHERE transaction_id = :pid AND variation_id = :vid
+                         LIMIT 1'
+                    )->execute([':qty' => $qty, ':pid' => $parentSaleId, ':vid' => (int) $l['variation_id']]);
                 }
             }
         }
