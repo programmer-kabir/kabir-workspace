@@ -1,6 +1,50 @@
+import { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
 import { formatBDT } from '../../lib/formatters';
 import { paymentMethodLabel } from '../../lib/sales-constants';
+import { amountToWords } from './amountToWords';
 import { resolveUploadUrl, type PrintableSaleDetail } from './receiptTypes';
+
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function RealQrCode({ text }: { text: string }) {
+  const [dataUrl, setDataUrl] = useState<string>('');
+
+  useEffect(() => {
+    let active = true;
+    QRCode.toDataURL(text, {
+      errorCorrectionLevel: 'M',
+      margin: 1,
+      width: 112,
+      color: { dark: '#0f172a', light: '#ffffff' },
+    })
+      .then((url) => {
+        if (active) setDataUrl(url);
+      })
+      .catch(() => {
+        if (active) setDataUrl('');
+      });
+    return () => {
+      active = false;
+    };
+  }, [text]);
+
+  if (!dataUrl) {
+    return (
+      <div className="inline-block border border-slate-400 px-2 py-1 font-mono text-[8px] text-slate-500">
+        QR
+      </div>
+    );
+  }
+  return (
+    <img
+      src={dataUrl}
+      alt="Invoice QR Code"
+      className="w-24 h-24 mx-auto border border-slate-200 p-0.5 bg-white"
+      style={{ imageRendering: 'pixelated' }}
+    />
+  );
+}
 
 interface ReceiptDocumentCardProps {
   doc: PrintableSaleDetail;
@@ -25,10 +69,16 @@ export function ReceiptDocumentCard({
   const showLocName = layout ? layout.show_location_name !== 0 : true;
   const showLandmark = ls.show_landmark !== false;
   const showCity = ls.show_city !== false;
+  const showState = ls.show_state !== false;
+  const showZip = ls.show_zip !== false;
+  const showCountry = ls.show_country !== false;
   const showCust = layout ? layout.show_customer !== 0 : true;
   const showPayInfo = layout ? layout.show_payment_info !== 0 : true;
   const showMobile = ls.show_mobile !== false;
   const showSku = ls.show_sku !== false;
+  const showHsn = Boolean(ls.show_hsn);
+  const showTax1 = ls.show_tax_1 !== false;
+  const wordFormat = String(ls.word_format ?? '');
   const showQr = Boolean(layout?.show_qr_code || ls.zatca_qr);
   const dateFmt = String(ls.date_format ?? 'YYYY-MM-DD');
   const formatReceiptDate = (raw: string): string => {
@@ -37,8 +87,20 @@ export function ReceiptDocumentCard({
     const [, y, mo, d, rest] = m;
     if (dateFmt === 'DD/MM/YYYY') return `${d}/${mo}/${y}${rest}`;
     if (dateFmt === 'MM/DD/YYYY') return `${mo}/${d}/${y}${rest}`;
+    if (dateFmt === 'DD-MMM-YYYY') {
+      const mName = MONTH_SHORT[Math.max(0, Math.min(11, Number(mo) - 1))] ?? mo;
+      return `${d}-${mName}-${y}${rest}`;
+    }
     return raw;
   };
+  const addressParts = [
+    showCity ? s.location_city : '',
+    showState ? s.location_state : '',
+    showZip ? s.location_zip : '',
+    showCountry ? s.location_country : '',
+  ]
+    .map((v) => String(v ?? '').trim())
+    .filter(Boolean);
   const qrFields = Array.isArray(ls.qr_fields) ? (ls.qr_fields as string[]) : ['business_name', 'invoice_no', 'date', 'total'];
   const tblProdLabel = String(ls.table_product_label ?? 'Product');
   const tblQtyLabel = String(ls.table_qty_label ?? 'Qty');
@@ -75,6 +137,16 @@ export function ReceiptDocumentCard({
     productDiscTotal += qty * discPerUnit;
   }
 
+  const qrPayload = [
+    qrFields.includes('business_name') ? `Shop: ${s.business_name ?? 'SunamShop'}` : null,
+    qrFields.includes('invoice_no') ? `Inv: ${s.invoice_no || s.ref_no || s.id}` : null,
+    qrFields.includes('date') ? `Date: ${formatReceiptDate(s.transaction_date)}` : null,
+    qrFields.includes('total') ? `Total: ${total.toFixed(2)} BDT` : null,
+    qrFields.includes('tax') && orderTax > 0 ? `Tax: ${orderTax.toFixed(2)} BDT` : null,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
   return (
     <div className={`${containerClass} break-after-page relative overflow-hidden`}>
       {watermarkUrl && (
@@ -103,7 +175,9 @@ export function ReceiptDocumentCard({
         {showBizName && <div className="font-bold text-sm">{s.business_name ?? 'সুনামশপ'}</div>}
         {showLocName && <div className="text-slate-600">{s.location_name ?? 'সুনামশপ'}</div>}
         {showLandmark && s.location_landmark && <div className="text-slate-500">{s.location_landmark}</div>}
-        {showCity && s.location_city && <div className="text-slate-500">{s.location_city}</div>}
+        {addressParts.length > 0 && (
+          <div className="text-slate-500">{addressParts.join(', ')}</div>
+        )}
         {showMobile && s.location_mobile && (
           <div className="text-slate-500">Mobile: {s.location_mobile}</div>
         )}
@@ -184,9 +258,16 @@ export function ReceiptDocumentCard({
                       ? ` (${l.variation_name})`
                       : ''}
                   </div>
-                  {showSku && (l.sub_sku || l.sku) && (
-                    <div className="text-[9px] text-slate-400">SKU: {l.sub_sku || l.sku}</div>
-                  )}
+                  {(showSku && (l.sub_sku || l.sku)) || (showHsn && l.category_name) ? (
+                    <div className="text-[9px] text-slate-400">
+                      {[
+                        showSku && (l.sub_sku || l.sku) ? `SKU: ${l.sub_sku || l.sku}` : '',
+                        showHsn && l.category_name ? `Cat/HSN: ${l.category_name}` : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </div>
+                  ) : null}
                   {lineDiscMoney > 0 && (
                     <div className="text-[9px] text-rose-600">
                       Disc:{' '}
@@ -232,7 +313,12 @@ export function ReceiptDocumentCard({
               {formatBDT(orderDiscValue)}
             </div>
           )}
-          {orderTax > 0 && <div>Tax (+): {formatBDT(orderTax)}</div>}
+          {showTax1 && orderTax > 0 && (
+            <div>
+              Tax{s.tax_name ? ` (${s.tax_name}${s.tax_rate ? ` ${Number(s.tax_rate)}%` : ''})` : ''} (+):{' '}
+              {formatBDT(orderTax)}
+            </div>
+          )}
           {shipping > 0 && <div>Shipping (+): {formatBDT(shipping)}</div>}
           {invDiscAmt > 0 && (
             <div className="text-emerald-700 font-semibold">
@@ -243,6 +329,11 @@ export function ReceiptDocumentCard({
           <div className="font-bold text-sm border-t border-dashed border-slate-300 pt-1">
             Total: {formatBDT(total)}
           </div>
+          {(wordFormat === 'international' || wordFormat === 'indian') && (
+            <div className="text-[9px] text-slate-600 italic">
+              In words: {amountToWords(total, wordFormat)}
+            </div>
+          )}
           {showPayInfo && (
             <>
               <div>Paid: {formatBDT(paid)}</div>
@@ -265,17 +356,11 @@ export function ReceiptDocumentCard({
         </div>
       )}
 
-      {showQr && !isPacking && (
-        <div className="mt-2 pt-2 border-t border-dashed border-slate-300 text-center text-[9px] text-slate-600">
-          <div className="inline-block border border-slate-400 px-2 py-1 font-mono tracking-wider">
-            {[
-              'QR',
-              qrFields.includes('business_name') ? (s.business_name ?? 'SunamShop') : null,
-              qrFields.includes('invoice_no') ? (s.invoice_no || s.ref_no || s.id) : null,
-              qrFields.includes('date') ? s.transaction_date : null,
-              qrFields.includes('total') ? total.toFixed(2) : null,
-              qrFields.includes('tax') && orderTax > 0 ? `Tax:${orderTax.toFixed(2)}` : null,
-            ].filter(Boolean).join(' · ')}
+      {showQr && !isPacking && qrPayload && (
+        <div className="mt-2 pt-2 border-t border-dashed border-slate-300 text-center text-[9px] text-slate-600 space-y-1">
+          <RealQrCode text={qrPayload} />
+          <div className="text-[8px] text-slate-400 font-mono">
+            {s.invoice_no || s.ref_no || `#${s.id}`}
           </div>
         </div>
       )}

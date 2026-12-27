@@ -13,7 +13,7 @@ $pdo        = Database::connection();
 $businessId = (int) $authUser['business_id'];
 $q          = trim((string) ($_GET['q'] ?? ''));
 
-$sql = 'SELECT p.id AS product_id, p.name AS product_name, p.sku,
+$sql = 'SELECT p.id AS product_id, p.name AS product_name, p.sku, p.barcode_type,
                v.id AS variation_id, v.name AS variation_name, v.sub_sku,
                v.default_sell_price, v.sell_price_inc_tax,
                COALESCE((

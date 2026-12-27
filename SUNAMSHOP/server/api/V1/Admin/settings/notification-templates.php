@@ -32,15 +32,28 @@ if ($method === 'GET') {
         $byKey[$row['template_for']] = $row;
     }
 
+    $extStmt = $pdo->prepare('SELECT settings_json FROM business_settings WHERE business_id = :biz AND setting_group = "notification_templates_extra" LIMIT 1');
+    $extStmt->execute([':biz' => $businessId]);
+    $extRaw = $extStmt->fetchColumn();
+    $extMap = is_string($extRaw) ? (json_decode($extRaw, true) ?? []) : [];
+
     $templates = [];
     foreach (NOTIFICATION_TEMPLATE_DEFS as $key => $defaultBody) {
         $ex = $byKey[$key] ?? null;
+        $xp = is_array($extMap[$key] ?? null) ? $extMap[$key] : [];
         $templates[$key] = [
             'template_for'        => $key,
             'sms_body'            => $ex ? (string) $ex['sms_body'] : $defaultBody,
             'auto_send_sms'       => $ex ? (int) $ex['auto_send_sms'] : 0,
             'auto_send_authority' => $ex ? (int) $ex['auto_send_authority'] : 0,
             'authority_numbers'   => $ex ? (string) ($ex['authority_numbers'] ?? '') : '',
+            'email_subject'       => (string) ($xp['email_subject'] ?? ''),
+            'email_body'          => (string) ($xp['email_body'] ?? ''),
+            'cc'                  => (string) ($xp['cc'] ?? ''),
+            'bcc'                 => (string) ($xp['bcc'] ?? ''),
+            'auto_send_email'     => !empty($xp['auto_send_email']) ? 1 : 0,
+            'whatsapp_body'       => (string) ($xp['whatsapp_body'] ?? ''),
+            'auto_send_whatsapp'  => !empty($xp['auto_send_whatsapp']) ? 1 : 0,
         ];
     }
 
@@ -64,7 +77,15 @@ if ($method === 'POST' || $method === 'PUT') {
             authority_numbers = VALUES(authority_numbers)'
     );
 
-    Database::transaction(function () use ($items, $upsert, $businessId): void {
+    Database::transaction(function (PDO $db) use ($items, $upsert, $businessId): void {
+        $extStmt = $db->prepare('SELECT settings_json FROM business_settings WHERE business_id = :biz AND setting_group = "notification_templates_extra" LIMIT 1 FOR UPDATE');
+        $extStmt->execute([':biz' => $businessId]);
+        $extRaw = $extStmt->fetchColumn();
+        $extMap = is_string($extRaw) ? (json_decode($extRaw, true) ?? []) : [];
+        if (!is_array($extMap)) {
+            $extMap = [];
+        }
+
         foreach ($items as $key => $tpl) {
             $tfor = is_string($key) && isset(NOTIFICATION_TEMPLATE_DEFS[$key])
                 ? $key
@@ -80,7 +101,26 @@ if ($method === 'POST' || $method === 'PUT') {
                 ':auto_auth' => !empty($tpl['auto_send_authority']) ? 1 : 0,
                 ':nums'      => trim((string) ($tpl['authority_numbers'] ?? '')),
             ]);
+            $prevExt = is_array($extMap[$tfor] ?? null) ? $extMap[$tfor] : [];
+            $extMap[$tfor] = [
+                'email_subject'      => array_key_exists('email_subject', $tpl) ? trim((string) $tpl['email_subject']) : (string) ($prevExt['email_subject'] ?? ''),
+                'email_body'         => array_key_exists('email_body', $tpl) ? (string) $tpl['email_body'] : (string) ($prevExt['email_body'] ?? ''),
+                'cc'                 => array_key_exists('cc', $tpl) ? trim((string) $tpl['cc']) : (string) ($prevExt['cc'] ?? ''),
+                'bcc'                => array_key_exists('bcc', $tpl) ? trim((string) $tpl['bcc']) : (string) ($prevExt['bcc'] ?? ''),
+                'auto_send_email'    => array_key_exists('auto_send_email', $tpl) ? (!empty($tpl['auto_send_email']) ? 1 : 0) : (int) ($prevExt['auto_send_email'] ?? 0),
+                'whatsapp_body'      => array_key_exists('whatsapp_body', $tpl) ? (string) $tpl['whatsapp_body'] : (string) ($prevExt['whatsapp_body'] ?? ''),
+                'auto_send_whatsapp' => array_key_exists('auto_send_whatsapp', $tpl) ? (!empty($tpl['auto_send_whatsapp']) ? 1 : 0) : (int) ($prevExt['auto_send_whatsapp'] ?? 0),
+            ];
         }
+
+        $db->prepare(
+            'INSERT INTO business_settings (business_id, setting_group, settings_json)
+             VALUES (:biz, "notification_templates_extra", :json)
+             ON DUPLICATE KEY UPDATE settings_json = VALUES(settings_json)'
+        )->execute([
+            ':biz'  => $businessId,
+            ':json' => json_encode($extMap, JSON_UNESCAPED_UNICODE),
+        ]);
     });
 
     Response::json(['message' => 'Notification templates saved successfully.']);

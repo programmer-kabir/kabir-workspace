@@ -162,5 +162,11 @@
 
 ---
 
-**মোট:** **৩টি SQL Migration** + **৮২টি PHP ফাইল** (১১টি নতুন ফাইল সহ)।  
-**সর্বশেষ যাচাই:** LOW ফিক্সের **৫ / ৫টি** PHP ফাইলে `php -l` পাস (`FAIL=0`), এবং `admin` অ্যাপে `tsc --noEmit` (`ADMIN_TSC=OK`) ও `vite build` (`7.34s`) পাস।
+### ধাপ ১৫: Full Parity Polish — Real Barcode/QR, Receipt Fields & Email/WhatsApp Templates
+- [ ] `server/api/V1/Admin/settings/notification-templates.php` — Email (`email_subject`, `email_body`, `cc`, `bcc`, `auto_send_email`) ও WhatsApp (`whatsapp_body`, `auto_send_whatsapp`) টেমপ্লেট `business_settings` (`notification_templates_extra`) এ সেভ করা (কোনো নতুন SQL Migration লাগবে না!)।
+- [ ] *(আগের তালিকাভুক্ত `server/api/V1/Admin/products/labels.php`-এ `p.barcode_type` এবং `server/core/Services/SalesService.php`-এ `location_state`/`zip_code`/`country` ও `category_name` যুক্ত করা হয়েছে।)*
+
+---
+
+**মোট:** **৩টি SQL Migration** + **৮৩টি PHP ফাইল** (১১টি নতুন ফাইল সহ)।  
+**সর্বশেষ যাচাই:** Parity Polish-এর **৩ / ৩টি** PHP ফাইলে `php -l` পাস (`FAIL=0`), এবং `admin` অ্যাপে `tsc --noEmit` (`ADMIN_TSC=OK`) ও `vite build` (`8.27s`) পাস।

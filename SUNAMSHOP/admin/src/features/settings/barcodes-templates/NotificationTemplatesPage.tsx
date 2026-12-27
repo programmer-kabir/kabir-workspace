@@ -43,6 +43,13 @@ export function NotificationTemplatesPage() {
           auto_send_sms: 0,
           auto_send_authority: 0,
           authority_numbers: '',
+          email_subject: '',
+          email_body: '',
+          cc: '',
+          bcc: '',
+          auto_send_email: 0,
+          whatsapp_body: '',
+          auto_send_whatsapp: 0,
         }),
         ...patch,
       },
@@ -93,8 +100,8 @@ export function NotificationTemplatesPage() {
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
               {isBn
-                ? 'কাস্টমার (৫টি) ও সাপ্লায়ার (৫টি) অটোমেটিক SMS টেমপ্লেট পরিচালনা করুন'
-                : 'Configure automated SMS templates for customers (5) and suppliers (5)'}
+                ? 'কাস্টমার (৫টি) ও সাপ্লায়ার (৫টি) অটোমেটিক SMS, Email ও WhatsApp টেমপ্লেট পরিচালনা করুন'
+                : 'Configure automated SMS, Email & WhatsApp templates for customers (5) and suppliers (5)'}
             </p>
           </div>
         </div>

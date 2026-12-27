@@ -2,6 +2,7 @@ export interface LabelCandidate {
   product_id: number;
   product_name: string;
   sku: string;
+  barcode_type?: string;
   variation_id: number;
   variation_name: string;
   sub_sku: string;

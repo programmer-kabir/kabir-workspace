@@ -23,20 +23,23 @@ export function ProductsStockReportTab({
         <thead className="bg-slate-500/8 border-b border-slate-500/15 text-[11px] uppercase tracking-wider opacity-80 whitespace-nowrap">
           <tr>
             <th className="py-3 px-4 font-bold">{isBn ? 'পণ্য ও ক্যাটাগরি' : 'Product & Category'}</th>
+            <th className="py-3 px-3 font-bold">{isBn ? 'SKU / ব্র্যান্ড' : 'SKU / Brand'}</th>
             <th className="py-3 px-3.5 font-bold">{isBn ? 'শাখা' : 'Location'}</th>
             <th className="py-3 px-3.5 font-bold text-right">{isBn ? 'বিক্রয়মূল্য' : 'Unit Price'}</th>
             <th className="py-3 px-3.5 font-bold">{isBn ? 'বর্তমান স্টক' : 'Current Stock'}</th>
             <th className="py-3 px-3.5 font-bold text-right">{isBn ? 'ক্রয় ভ্যালু' : 'Value (Cost)'}</th>
             <th className="py-3 px-3.5 font-bold text-right">{isBn ? 'বিক্রয় ভ্যালু' : 'Value (Sale)'}</th>
             <th className="py-3 px-3.5 font-bold text-right">{isBn ? 'সম্ভাব্য লাভ ও মার্জিন' : 'Potential Profit'}</th>
-            <th className="py-3 px-3.5 font-bold text-center">{isBn ? 'স্টক মুভমেন্ট' : 'Movement (Sold / Trf / Adj)'}</th>
+            <th className="py-3 px-2.5 font-bold text-center">{isBn ? 'বিক্রি' : 'Sold'}</th>
+            <th className="py-3 px-2.5 font-bold text-center">{isBn ? 'ট্রান্সফার' : 'Transferred'}</th>
+            <th className="py-3 px-2.5 font-bold text-center">{isBn ? 'সমন্বয়' : 'Adjusted'}</th>
           </tr>
         </thead>
 
         <tbody className="divide-y divide-slate-500/12">
           {pagedProducts.length === 0 ? (
             <tr>
-              <td colSpan={8} className="py-12 text-center opacity-55">
+              <td colSpan={11} className="py-12 text-center opacity-55">
                 {isBn ? 'কোনো স্টক তথ্য পাওয়া যায়নি।' : 'No stock records match this filter.'}
               </td>
             </tr>
@@ -63,17 +66,30 @@ export function ProductsStockReportTab({
                           {!isBn && p.name_en ? p.name_en : p.name}
                         </div>
                         <div className="flex items-center gap-1.5 mt-0.5 text-[11px]">
-                          <code className="px-1.5 py-0.2 rounded bg-slate-500/10 font-mono font-semibold">
-                            {p.sku}
-                          </code>
                           {p.category_name && (
                             <span className="opacity-55 truncate max-w-[160px]" title={p.category_name}>
-                              · {p.category_name}
+                              {p.category_name}
+                            </span>
+                          )}
+                          {p.lot_numbers && (
+                            <span className="px-1.5 py-0.2 rounded bg-violet-500/10 text-violet-700 font-mono text-[10px]">
+                              Lot: {p.lot_numbers}
                             </span>
                           )}
                         </div>
                       </div>
                     </div>
+                  </td>
+
+                  <td className="py-3 px-3 whitespace-nowrap">
+                    <code className="px-1.5 py-0.5 rounded bg-slate-500/10 font-mono text-[11px] font-semibold">
+                      {p.sku}
+                    </code>
+                    {p.brand_name && (
+                      <div className="text-[10px] opacity-60 mt-0.5 truncate max-w-[110px]">
+                        {p.brand_name}
+                      </div>
+                    )}
                   </td>
 
                   <td className="py-3 px-3.5 whitespace-nowrap">
@@ -129,31 +145,20 @@ export function ProductsStockReportTab({
                     </span>
                   </td>
 
-                  <td className="py-3 px-3.5 whitespace-nowrap">
-                    <div className="flex items-center justify-center gap-1.5 ss-num text-[11px] font-semibold">
-                      <span
-                        title={isBn ? 'বিক্রিত ইউনিট' : 'Sold Units'}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/10 text-emerald-700"
-                      >
-                        {soldNum}
-                      </span>
-                      <span
-                        title={isBn ? 'ট্রান্সফার' : 'Transferred'}
-                        className={`inline-flex items-center px-2 py-0.5 rounded-lg ${
-                          trfNum > 0 ? 'bg-sky-500/12 text-sky-700' : 'bg-slate-500/8 opacity-50'
-                        }`}
-                      >
-                        {trfNum}
-                      </span>
-                      <span
-                        title={isBn ? 'সমন্বয় (Adjusted)' : 'Adjusted'}
-                        className={`inline-flex items-center px-2 py-0.5 rounded-lg ${
-                          adjNum > 0 ? 'bg-amber-500/12 text-amber-700' : 'bg-slate-500/8 opacity-50'
-                        }`}
-                      >
-                        {adjNum}
-                      </span>
-                    </div>
+                  <td className="py-3 px-2.5 text-center ss-num whitespace-nowrap">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-lg bg-emerald-500/10 text-emerald-700 text-[11px] font-semibold">
+                      {soldNum}
+                    </span>
+                  </td>
+                  <td className="py-3 px-2.5 text-center ss-num whitespace-nowrap">
+                    <span className={`inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-semibold ${trfNum > 0 ? 'bg-sky-500/12 text-sky-700' : 'bg-slate-500/8 opacity-50'}`}>
+                      {trfNum}
+                    </span>
+                  </td>
+                  <td className="py-3 px-2.5 text-center ss-num whitespace-nowrap">
+                    <span className={`inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-semibold ${adjNum > 0 ? 'bg-amber-500/12 text-amber-700' : 'bg-slate-500/8 opacity-50'}`}>
+                      {adjNum}
+                    </span>
                   </td>
                 </tr>
               );
@@ -164,7 +169,7 @@ export function ProductsStockReportTab({
         {activeRowsCount > 0 && (
           <tfoot className="bg-slate-500/6 border-t border-slate-500/15 font-bold text-xs">
             <tr>
-              <td colSpan={4} className="py-3 px-4 text-right opacity-75">
+              <td colSpan={5} className="py-3 px-4 text-right opacity-75">
                 {isBn ? 'সর্বমোট (ফিল্টারকৃত):' : 'Total (Filtered):'}
               </td>
               <td className="py-3 px-3.5 text-right ss-num whitespace-nowrap">
@@ -177,13 +182,9 @@ export function ProductsStockReportTab({
                 <div>{formatBDT(summary.profit)}</div>
                 <span className="text-[10px] opacity-80">+{summary.overallMargin.toFixed(1)}%</span>
               </td>
-              <td className="py-3 px-3.5 text-center ss-num">
-                <span className="text-emerald-700">{summary.sold}</span>
-                {' / '}
-                <span className="text-sky-700">{summary.transferred}</span>
-                {' / '}
-                <span className="text-amber-700">{summary.adjusted}</span>
-              </td>
+              <td className="py-3 px-2.5 text-center ss-num text-emerald-700">{summary.sold}</td>
+              <td className="py-3 px-2.5 text-center ss-num text-sky-700">{summary.transferred}</td>
+              <td className="py-3 px-2.5 text-center ss-num text-amber-700">{summary.adjusted}</td>
             </tr>
           </tfoot>
         )}

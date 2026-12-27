@@ -905,7 +905,8 @@ final class SalesService
             'SELECT t.*,
                     b.name AS business_name, b.business_code, b.currency_symbol, b.logo AS business_logo,
                     bl.name AS location_name, bl.location_id AS location_code, bl.landmark AS location_landmark,
-                    bl.city AS location_city, bl.mobile AS location_mobile, bl.email AS location_email,
+                    bl.city AS location_city, bl.state AS location_state, bl.zip_code AS location_zip, bl.country AS location_country,
+                    bl.mobile AS location_mobile, bl.email AS location_email,
                     ' . UserModel::nameExpr('cu') . ' AS customer_name, c.contact_id AS customer_code, cu.phone AS customer_mobile,
                     c.address_line_1 AS customer_address, c.tax_number AS customer_tax_number,
                     u.first_name AS added_by_name,
@@ -927,10 +928,12 @@ final class SalesService
         }
 
         $linesStmt = $db->prepare(
-            'SELECT tsl.*, p.name AS product_name, p.sku, p.enable_stock, v.name AS variation_name, v.sub_sku, un.short_name AS unit_short_name,
+            'SELECT tsl.*, p.name AS product_name, p.sku, p.enable_stock, cat.name AS category_name,
+                    v.name AS variation_name, v.sub_sku, un.short_name AS unit_short_name,
                     COALESCE((SELECT vld.qty_available FROM variation_location_details vld WHERE vld.variation_id = tsl.variation_id AND vld.location_id = :lid_vld LIMIT 1), 0) AS available_qty
              FROM transaction_sell_lines tsl
              INNER JOIN products p ON p.id = tsl.product_id
+             LEFT JOIN categories cat ON cat.id = p.category_id
              INNER JOIN variations v ON v.id = tsl.variation_id
              LEFT JOIN units un ON un.id = p.unit_id
              WHERE tsl.transaction_id = :tx

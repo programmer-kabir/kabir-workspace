@@ -1,22 +1,49 @@
+import { useEffect, useRef } from 'react';
+import JsBarcode from 'jsbarcode';
 import { Eye } from 'lucide-react';
 import { formatBDT } from '../../../lib/formatters';
 import type { LabelRow } from './printLabelsTypes';
 
-function VisualBarcodeBars({ code }: { code: string }) {
-  const bars: number[] = [];
-  for (let i = 0; i < Math.max(24, code.length * 4); i++) {
-    const ch = code.charCodeAt(i % Math.max(1, code.length)) || 65;
-    bars.push(((ch + i * 7) % 3) + 1);
-  }
+function normalizeBarcodeFormat(raw?: string): string {
+  const k = (raw ?? 'C128').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (k === 'C39' || k === 'CODE39') return 'CODE39';
+  if (k === 'EAN13') return 'EAN13';
+  if (k === 'EAN8') return 'EAN8';
+  if (k === 'UPCA' || k === 'UPC') return 'UPC';
+  if (k === 'UPCE') return 'CODE128';
+  return 'CODE128';
+}
+
+function RealBarcodeSvg({ code, barcodeType }: { code: string; barcodeType?: string }) {
+  const svgRef = useRef<SVGSVGElement | null>(null);
+
+  useEffect(() => {
+    const svg = svgRef.current;
+    const value = (code ?? '').trim();
+    if (!svg || !value) return;
+    const format = normalizeBarcodeFormat(barcodeType);
+    const opts = {
+      displayValue: false,
+      height: 30,
+      width: 1.4,
+      margin: 2,
+      background: '#ffffff',
+      lineColor: '#0f172a',
+    };
+    try {
+      JsBarcode(svg, value, { ...opts, format });
+    } catch {
+      try {
+        JsBarcode(svg, value, { ...opts, format: 'CODE128' });
+      } catch {
+        svg.innerHTML = '';
+      }
+    }
+  }, [code, barcodeType]);
+
   return (
-    <div className="flex items-stretch justify-center gap-[1.5px] h-7 px-2 py-1 border-y border-slate-500/20 my-1 overflow-hidden">
-      {bars.map((w, idx) => (
-        <span
-          key={idx}
-          className={idx % 2 === 0 ? 'bg-slate-900' : 'bg-transparent'}
-          style={{ width: `${w}px` }}
-        />
-      ))}
+    <div className="flex items-center justify-center my-1 overflow-hidden">
+      <svg ref={svgRef} className="max-w-full h-8" aria-label={`Barcode ${code}`} />
     </div>
   );
 }
@@ -97,7 +124,7 @@ export function LabelPreviewGrid({
                 {s.row.variation_name}
               </div>
             )}
-            <VisualBarcodeBars code={s.row.sub_sku} />
+            <RealBarcodeSvg code={s.row.sub_sku} barcodeType={s.row.barcode_type} />
             {showBarcodeNumber && (
               <div style={{ fontSize: `${barcodeSize}px` }} className="font-mono font-semibold">
                 {s.row.sub_sku}

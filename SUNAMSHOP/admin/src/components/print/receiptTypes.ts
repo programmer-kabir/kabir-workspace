@@ -39,7 +39,12 @@ export interface PrintableSaleDetail {
     location_name?: string;
     location_landmark?: string | null;
     location_city?: string | null;
+    location_state?: string | null;
+    location_zip?: string | null;
+    location_country?: string | null;
     location_mobile?: string | null;
+    tax_name?: string | null;
+    tax_rate?: string | number | null;
     customer_name?: string;
     customer_mobile?: string | null;
     customer_address?: string | null;
@@ -65,6 +70,7 @@ export interface PrintableSaleDetail {
     variation_name: string;
     sku?: string;
     sub_sku: string;
+    category_name?: string | null;
     unit_short_name?: string | null;
     quantity: string;
     unit_price_inc_tax: string;

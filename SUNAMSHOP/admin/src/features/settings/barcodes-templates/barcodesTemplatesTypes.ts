@@ -43,6 +43,13 @@ export interface NotificationTemplateItem {
   auto_send_sms: number;
   auto_send_authority: number;
   authority_numbers: string;
+  email_subject?: string;
+  email_body?: string;
+  cc?: string;
+  bcc?: string;
+  auto_send_email?: number;
+  whatsapp_body?: string;
+  auto_send_whatsapp?: number;
 }
 
 export const CUSTOMER_TABS = [

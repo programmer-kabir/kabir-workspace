@@ -129,7 +129,7 @@
 - [x] **23. `users.php` self-deactivate গার্ড** *(Fixed)* — নিজের অ্যাক্টিভ অ্যাকাউন্ট `PUT` দিয়ে নিষ্ক্রিয়/`allow_login = 0` করা `422` দিয়ে ব্লক করা হয়েছে।
 - [x] **24. `invoice-layouts.php` partial `PUT` ও UI লেবেল** *(Fixed)* — সব `show_*` ও টেক্সট ফিল্ড preserve-on-omit, `remove_logo` সাপোর্ট, `Max 2 MB` লেবেল ফিক্স ও বিদ্যমান `logo` রিমুভ বাটন যোগ করা হয়েছে।
 - [x] **25. `LocationFormModal.tsx` প্রোডাক্ট লিস্ট ক্যাপ** *(Fixed)* — `.slice(0, 120)` সরিয়ে সার্চ বক্সসহ সব ৫০০ পণ্য দেখার ব্যবস্থা করা হয়েছে।
-- [x] **26. `ReceiptDocumentCard.tsx` লেআউট সেটিংস** *(Partially fixed — `date_format`, `show_city`, `sales_order_heading`/`credit_note_heading` যুক্ত; আসল QR ইমেজের জন্য আলাদা QR লাইব্রেরি লাগবে)*
+- [x] **26. `ReceiptDocumentCard.tsx` QR ও লেআউট সেটিংস** *(Fixed)* — আসল স্ক্যানেবল QR কোড ইমেজ (`qrcode`), `DD-MMM-YYYY` তারিখ ফরম্যাট, `show_city`/`show_state`/`show_zip`/`show_country`, `show_hsn` (Cat/HSN), `show_tax_1` (tax name/rate), এবং `word_format` (international/indian কথায় টাকা) যুক্ত করা হয়েছে।
 - [x] **27. `AccountService.php:250`** *(Fixed)* — `PR-`/`PUR-`/`PP-`/`ADV-PP-` প্রিফিক্স কেস-ইনসেন্সিটিভভাবে `'debit'` হিসেবে শনাক্ত করা হয়।
 - [x] **28. `receiptTypes.ts:5`** *(Fixed)* — `resolveUploadUrl()` শুধু `data:image/` URI অনুমোদন করে (অন্য `data:` URI ব্লক)।
 - [x] **29. `PosAuxModals.tsx` & `SalesService::fetchSaleDetail()`** *(Fixed)* — suspended cart resume-এ হার্ডকোডেড `999`/`true` সরিয়ে আসল `available_qty` ও `enable_stock` লোড করা হয়েছে।
