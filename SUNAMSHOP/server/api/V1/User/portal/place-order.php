@@ -181,7 +181,7 @@ if (class_exists('NotificationService')) {
         "New Online Order #{$result['invoice_no']} · ৳{$amtStr}",
         "{$whoStr} · {$itemCnt}টি পণ্য · {$payLabel}",
         "{$whoStr} · {$itemCnt} items · {$payLabel}",
-        '/sells/online-orders'
+        '/online-orders'
     );
 }
 

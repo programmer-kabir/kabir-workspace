@@ -235,6 +235,15 @@ if ($method === 'PUT') {
         Response::error('Password and Confirm Password do not match.', 422);
     }
 
+    $callerIsAdmin = (($authUser['role_name'] ?? '') === 'admin' || in_array('*', $authUser['permissions'] ?? [], true));
+    $targetSysChk = $pdo->prepare(
+        'SELECT 1 FROM user_roles ur INNER JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = :uid AND r.is_system = 1 LIMIT 1'
+    );
+    $targetSysChk->execute([':uid' => $id]);
+    if ($targetSysChk->fetchColumn() && !$callerIsAdmin) {
+        Response::error('Forbidden: only a system Admin can modify a system Admin user.', 403);
+    }
+
     $phone = isset($input['phone']) ? trim((string) $input['phone']) : (string) ($existing['phone'] ?? '');
     $newRoleId = !empty($input['role_id']) ? (int) $input['role_id'] : (int) ($existing['role_id'] ?? 0);
     if ($newRoleId > 0) {
@@ -244,7 +253,6 @@ if ($method === 'PUT') {
         if (!$rRow) {
             Response::error('Invalid role selected.', 422);
         }
-        $callerIsAdmin = (($authUser['role_name'] ?? '') === 'admin' || in_array('*', $authUser['permissions'] ?? [], true));
         if ((int) ($rRow['is_system'] ?? 0) === 1 && !$callerIsAdmin && $newRoleId !== (int) ($existing['role_id'] ?? 0)) {
             Response::error('Forbidden: only a system Admin can assign the Admin role.', 403);
         }

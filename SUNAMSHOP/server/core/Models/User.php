@@ -226,35 +226,7 @@ final class UserModel
             return (int) $existing['id'];
         }
 
-        // 2. Match existing unlinked contact via users phone/email if any orphaned row exists
-        if ($mobile !== '' || $email !== '') {
-            $matchClauses = [];
-            $matchParams = [':biz' => $bizId];
-            if ($mobile !== '') {
-                $matchClauses[] = 'ou.phone = :m';
-                $matchParams[':m'] = $mobile;
-            }
-            if ($email !== '') {
-                $matchClauses[] = 'ou.email = :e';
-                $matchParams[':e'] = $email;
-            }
-            $mStmt = $pdo->prepare(
-                'SELECT c.id, c.type
-                 FROM contacts c
-                 LEFT JOIN users ou ON ou.id = c.user_id
-                 WHERE c.business_id = :biz
-                   AND (c.user_id IS NULL OR (' . implode(' OR ', $matchClauses) . '))
-                 LIMIT 1'
-            );
-            $mStmt->execute($matchParams);
-            $matched = $mStmt->fetch(PDO::FETCH_ASSOC);
-            if ($matched) {
-                $newType = $matched['type'] === 'supplier' ? 'both' : $matched['type'];
-                $pdo->prepare('UPDATE contacts SET user_id = :uid, type = :type WHERE id = :id')
-                    ->execute([':uid' => $userId, ':type' => $newType, ':id' => (int) $matched['id']]);
-                return (int) $matched['id'];
-            }
-        }
+        // 2. Never hijack unlinked or other users' contact rows; proceed to create a new contact for this user.
 
         // 3. Create new customer contact with next unique COxxxx code
         $maxStmt = $pdo->prepare(

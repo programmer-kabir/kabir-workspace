@@ -93,12 +93,41 @@ class ImageService
         if (!preg_match('#^https?://#i', $url)) {
             return null;
         }
+        $host = parse_url($url, PHP_URL_HOST);
+        if (!is_string($host) || $host === '') {
+            return null;
+        }
+        // SSRF guard: resolve host and block loopback/private/reserved IP ranges
+        $ips = @gethostbynamel($host) ?: [];
+        if (filter_var($host, FILTER_VALIDATE_IP)) {
+            $ips = [$host];
+        }
+        if (empty($ips)) {
+            return null;
+        }
+        foreach ($ips as $ip) {
+            if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+                return null;
+            }
+        }
+        $maxBytes = 5 * 1024 * 1024;
         $ctx = stream_context_create([
-            'http' => ['timeout' => 12, 'follow_location' => 1, 'user_agent' => 'SunamShop/1.0'],
-            'ssl'  => ['verify_peer' => false, 'verify_peer_name' => false],
+            'http' => ['timeout' => 10, 'follow_location' => 0, 'user_agent' => 'SunamShop/1.0'],
+            'ssl'  => ['verify_peer' => true, 'verify_peer_name' => true],
         ]);
-        $bytes = @file_get_contents($url, false, $ctx);
-        if ($bytes === false || strlen($bytes) < 64) {
+        $bytes = @file_get_contents($url, false, $ctx, 0, $maxBytes + 1);
+        if ($bytes === false || strlen($bytes) < 64 || strlen($bytes) > $maxBytes) {
+            return null;
+        }
+        $finfo = new finfo(FILEINFO_MIME_TYPE);
+        $mime = $finfo->buffer($bytes) ?: '';
+        $extMap = [
+            'image/jpeg' => 'jpg',
+            'image/png'  => 'png',
+            'image/webp' => 'webp',
+            'image/gif'  => 'gif',
+        ];
+        if (!isset($extMap[$mime])) {
             return null;
         }
         $root = self::publicRoot();
@@ -106,12 +135,7 @@ class ImageService
         if (!is_dir($dir)) {
             @mkdir($dir, 0775, true);
         }
-        $path = parse_url($url, PHP_URL_PATH) ?: '';
-        $ext  = strtolower(pathinfo($path, PATHINFO_EXTENSION));
-        if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true)) {
-            $ext = 'jpg';
-        }
-        $rel = "uploads/products/url_{$businessId}_" . time() . '_' . bin2hex(random_bytes(4)) . ".{$ext}";
+        $rel = "uploads/products/url_{$businessId}_" . time() . '_' . bin2hex(random_bytes(4)) . '.' . $extMap[$mime];
         if (@file_put_contents($root . '/' . $rel, $bytes) === false) {
             return null;
         }

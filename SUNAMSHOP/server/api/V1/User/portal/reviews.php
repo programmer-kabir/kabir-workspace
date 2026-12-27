@@ -35,7 +35,7 @@ if ($method === 'GET') {
         $sum += $r['rating'];
     }
 
-    Response::success([
+    Response::json([
         'reviews'       => $reviews,
         'total_reviews' => $total,
         'avg_rating'    => $total > 0 ? round($sum / $total, 1) : 0,
@@ -43,13 +43,19 @@ if ($method === 'GET') {
 }
 
 if ($method === 'POST') {
-    $input     = json_decode((string) file_get_contents('php://input'), true) ?: [];
+    $input     = Response::requestJson();
     $productId = (int) ($input['product_id'] ?? 0);
     $rating    = (int) ($input['rating'] ?? 0);
     $comment   = trim((string) ($input['comment'] ?? ''));
 
     if ($productId <= 0 || $rating < 1 || $rating > 5) {
         Response::error('Product ID and rating (1-5) are required.', 422);
+    }
+
+    $pChk = $pdo->prepare('SELECT id FROM products WHERE id = :pid AND business_id = :biz LIMIT 1');
+    $pChk->execute([':pid' => $productId, ':biz' => $businessId]);
+    if (!$pChk->fetchColumn()) {
+        Response::error('Product not found.', 404);
     }
 
     $stmt = $pdo->prepare(
@@ -70,7 +76,7 @@ if ($method === 'POST') {
         ':comment' => $comment !== '' ? $comment : null,
     ]);
 
-    Response::success(['message' => 'Review saved successfully.']);
+    Response::json(['message' => 'Review saved successfully.']);
 }
 
 Response::error('Method not allowed.', 405);

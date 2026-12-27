@@ -54,10 +54,10 @@ class NotificationService
 
     private static function triggerPusher(int $businessId, string $targetRole, ?int $targetUserId, array $data): void
     {
-        $appId   = $_ENV['PUSHER_APP_ID'] ?? getenv('PUSHER_APP_ID') ?: '2222374';
-        $key     = $_ENV['PUSHER_KEY'] ?? getenv('PUSHER_KEY') ?: 'ae92842eca9bd405883a';
-        $secret  = $_ENV['PUSHER_SECRET'] ?? getenv('PUSHER_SECRET') ?: 'ea2b832f213ae2e43e94';
-        $cluster = $_ENV['PUSHER_CLUSTER'] ?? getenv('PUSHER_CLUSTER') ?: 'ap2';
+        $appId   = (string) ($_ENV['PUSHER_APP_ID'] ?? getenv('PUSHER_APP_ID') ?: '');
+        $key     = (string) ($_ENV['PUSHER_KEY'] ?? getenv('PUSHER_KEY') ?: '');
+        $secret  = (string) ($_ENV['PUSHER_SECRET'] ?? getenv('PUSHER_SECRET') ?: '');
+        $cluster = (string) ($_ENV['PUSHER_CLUSTER'] ?? getenv('PUSHER_CLUSTER') ?: 'ap2');
         if ($appId === '' || $key === '' || $secret === '' || !function_exists('curl_init')) {
             return;
         }

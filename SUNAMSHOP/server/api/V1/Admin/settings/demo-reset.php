@@ -128,17 +128,50 @@ $summary = Database::transaction(function (PDO $db) use ($businessId, $currentUs
 
         $deletedInvestors = 0;
         if ($mode === 'keep_investors') {
-            $invStmt = $db->query('SELECT DISTINCT user_id FROM investors WHERE user_id IS NOT NULL');
+            $invStmt = $db->prepare(
+                'SELECT DISTINCT i.user_id
+                 FROM investors i
+                 INNER JOIN users u ON u.id = i.user_id
+                 WHERE u.business_id = :biz AND i.user_id IS NOT NULL'
+            );
+            $invStmt->execute([':biz' => $businessId]);
             foreach ($invStmt->fetchAll(PDO::FETCH_COLUMN) as $uid) {
                 $protectedUserIds[] = (int) $uid;
             }
         } else {
-            $db->exec('DELETE FROM investor_audit_logs');
-            $db->exec('DELETE FROM investor_notes');
-            $db->exec('DELETE FROM investor_payments');
-            $db->exec('DELETE FROM investor_kyc');
-            $invDel = $db->exec('DELETE FROM investors');
-            $deletedInvestors = (int) $invDel;
+            // Tenant-scope investor deletions strictly to investors owned by users of this business
+            $db->prepare(
+                'DELETE ial FROM investor_audit_logs ial
+                 LEFT JOIN investors i ON i.id = ial.target_investor_id
+                 LEFT JOIN users iu ON iu.id = i.user_id
+                 LEFT JOIN users au ON au.id = ial.admin_id
+                 WHERE iu.business_id = :biz1 OR (ial.target_investor_id IS NULL AND au.business_id = :biz2)'
+            )->execute([':biz1' => $businessId, ':biz2' => $businessId]);
+            $db->prepare(
+                'DELETE ino FROM investor_notes ino
+                 INNER JOIN investors i ON i.id = ino.investor_id
+                 INNER JOIN users u ON u.id = i.user_id
+                 WHERE u.business_id = :biz'
+            )->execute([':biz' => $businessId]);
+            $db->prepare(
+                'DELETE ip FROM investor_payments ip
+                 INNER JOIN investors i ON i.id = ip.investor_id
+                 INNER JOIN users u ON u.id = i.user_id
+                 WHERE u.business_id = :biz'
+            )->execute([':biz' => $businessId]);
+            $db->prepare(
+                'DELETE ik FROM investor_kyc ik
+                 INNER JOIN investors i ON i.id = ik.investor_id
+                 INNER JOIN users u ON u.id = i.user_id
+                 WHERE u.business_id = :biz'
+            )->execute([':biz' => $businessId]);
+            $invDel = $db->prepare(
+                'DELETE i FROM investors i
+                 INNER JOIN users u ON u.id = i.user_id
+                 WHERE u.business_id = :biz'
+            );
+            $invDel->execute([':biz' => $businessId]);
+            $deletedInvestors = $invDel->rowCount();
         }
 
         $protectedUserIds = array_values(array_unique(array_filter($protectedUserIds, static fn(int $id): bool => $id > 0)));

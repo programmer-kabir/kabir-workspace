@@ -36,23 +36,46 @@ $bankDetails = is_array($input['bank_details'] ?? null)
     ? $input['bank_details']
     : (json_decode((string) ($user['bank_details_json'] ?? '{}'), true) ?: []);
 
-$photoPath = $user['profile_photo'];
-if (!empty($_FILES['profile_photo']['tmp_name'])) {
-    $maxBytes = (int) Config::get('MAX_UPLOAD_BYTES', '20971520');
-    if ((int) $_FILES['profile_photo']['size'] > $maxBytes) {
-        Response::error('Profile photo exceeds 20 MB limit.', 422);
-    }
-    $ext = strtolower(pathinfo((string) $_FILES['profile_photo']['name'], PATHINFO_EXTENSION));
-    if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true)) {
-        Response::error('Unsupported image format.', 422);
-    }
-    $uploadDir = dirname(__DIR__, 4) . '/public/uploads/avatars';
-    if (!is_dir($uploadDir)) {
-        mkdir($uploadDir, 0755, true);
-    }
-    $filename = 'avatar_' . $user['id'] . '_' . time() . '.' . $ext;
-    if (move_uploaded_file($_FILES['profile_photo']['tmp_name'], $uploadDir . '/' . $filename)) {
-        $photoPath = 'uploads/avatars/' . $filename;
+$oldPhoto = $user['profile_photo'] ?? null;
+$photoPath = $oldPhoto;
+$newPhotoUploaded = null;
+if (isset($_FILES['profile_photo']) && is_array($_FILES['profile_photo'])) {
+    $pf  = $_FILES['profile_photo'];
+    $err = (int) ($pf['error'] ?? UPLOAD_ERR_NO_FILE);
+    if ($err !== UPLOAD_ERR_NO_FILE) {
+        if ($err !== UPLOAD_ERR_OK) {
+            Response::error('Profile photo upload failed (check file size limit).', 422);
+        }
+        $maxBytes = (int) Config::get('MAX_UPLOAD_BYTES', '20971520');
+        $size     = (int) ($pf['size'] ?? 0);
+        $tmp      = (string) ($pf['tmp_name'] ?? '');
+        if ($size <= 0 || $size > $maxBytes) {
+            Response::error('Profile photo must be between 1 byte and 20 MB.', 422);
+        }
+        if ($tmp === '' || !is_uploaded_file($tmp)) {
+            Response::error('Invalid profile photo upload.', 422);
+        }
+        $finfo = new finfo(FILEINFO_MIME_TYPE);
+        $mime  = $finfo->file($tmp) ?: '';
+        $extMap = [
+            'image/jpeg' => 'jpg',
+            'image/png'  => 'png',
+            'image/webp' => 'webp',
+            'image/gif'  => 'gif',
+        ];
+        if (!isset($extMap[$mime])) {
+            Response::error('Unsupported image format (use JPG, PNG, WEBP, or GIF).', 422);
+        }
+        $uploadDir = ImageService::publicRoot() . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'avatars';
+        if (!is_dir($uploadDir) && !@mkdir($uploadDir, 0755, true) && !is_dir($uploadDir)) {
+            Response::error('Unable to create avatars upload folder.', 500);
+        }
+        $filename = 'avatar_' . $user['id'] . '_' . time() . '_' . bin2hex(random_bytes(3)) . '.' . $extMap[$mime];
+        if (!move_uploaded_file($tmp, $uploadDir . DIRECTORY_SEPARATOR . $filename)) {
+            Response::error('Failed to store profile photo.', 500);
+        }
+        $newPhotoUploaded = 'uploads/avatars/' . $filename;
+        $photoPath        = $newPhotoUploaded;
     }
 }
 
@@ -91,7 +114,14 @@ try {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
+    if ($newPhotoUploaded !== null) {
+        ImageService::deleteRelativeFile($newPhotoUploaded);
+    }
     throw $e;
+}
+
+if ($newPhotoUploaded !== null && !empty($oldPhoto) && $oldPhoto !== $newPhotoUploaded) {
+    ImageService::deleteRelativeFile((string) $oldPhoto);
 }
 
 $updated = UserModel::findById((int) $user['id']);

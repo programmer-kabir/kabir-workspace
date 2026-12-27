@@ -138,5 +138,15 @@
 
 ---
 
-**মোট:** **৩টি SQL Migration** + **৭৩টি PHP ফাইল** (১১টি নতুন ফাইল সহ)।  
-**সর্বশেষ যাচাই:** Phase 6-এর সব ৩টি PHP ফাইলে `php -l` পাস (`FAIL=0`), `admin/` ও `user/`-এ `tsc --noEmit` এবং `npm run build` পাস।
+### ধাপ ১২: Final Audit — CRITICAL & HIGH Security Fixes (৬টি নতুন তালিকাভুক্ত ফাইল)
+- [ ] `server/api/V1/User/portal/reviews.php` *(CRITICAL #1)* — `Response::success()` → `Response::json()`, `Response::requestJson()`, এবং `product_id` `business_id` যাচাই।
+- [ ] `server/core/Models/User.php` *(CRITICAL #2)* — `ensureCustomerContact()`-এ contact hijacking ব্লক রিমুভ।
+- [ ] `server/api/V1/Admin/settings/business.php` *(HIGH #5)* — `UPLOAD_ERR_OK`, `is_uploaded_file()`, `finfo` MIME allowlist (`.svg` XSS বাদ), `ImageService::publicRoot()`, rollback ও post-commit cleanup।
+- [ ] `server/api/V1/Admin/auth/profile.php` *(HIGH #6)* — অ্যাভাটার আপলোডে `UPLOAD_ERR_OK`, `is_uploaded_file()`, `finfo` MIME allowlist, `ImageService::publicRoot()`, rollback ও post-commit cleanup।
+- [ ] `server/core/Services/NotificationService.php` *(HIGH #9)* — হার্ডকোডেড Pusher credentials/secret রিমুভ; শুধু `.env` (`PUSHER_APP_ID`, `PUSHER_KEY`, `PUSHER_SECRET`, `PUSHER_CLUSTER`) থেকে পড়বে।
+- [ ] *(আগের তালিকাভুক্ত `demo-reset.php`, `place-order.php`, `users.php`, `ImageService.php` ফাইলগুলোও এই ধাপে আপডেট করা হয়েছে।)*
+
+---
+
+**মোট:** **৩টি SQL Migration** + **৭৮টি PHP ফাইল** (১১টি নতুন ফাইল সহ)।  
+**সর্বশেষ যাচাই:** CRITICAL ও HIGH ফিক্সের **৯ / ৯টি** PHP ফাইলে `php -l` পাস (`FAIL=0`)।
