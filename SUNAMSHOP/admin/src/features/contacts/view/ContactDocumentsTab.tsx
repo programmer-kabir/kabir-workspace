@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, FileText, FileUp, Loader2, Trash2, Upload } from 'lucide-react';
 import { API_ORIGIN, apiRequest } from '../../../lib/api';
+import { Can } from '../../../lib/permissions';
 
 interface ContactDocRow {
   id: number;
@@ -17,10 +18,18 @@ interface ContactDocRow {
 export function ContactDocumentsTab({
   isBn,
   contactId,
+  permPrefix = 'customer',
 }: {
   isBn: boolean;
   contactId: number;
+  permPrefix?: 'customer' | 'supplier' | 'both';
 }) {
+  const writePerm =
+    permPrefix === 'supplier'
+      ? 'supplier.update'
+      : permPrefix === 'both'
+        ? ['customer.update', 'supplier.update']
+        : 'customer.update';
   const qc = useQueryClient();
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [title, setTitle] = useState('');
@@ -78,6 +87,7 @@ export function ContactDocumentsTab({
 
   return (
     <div className="space-y-4 text-xs">
+      <Can permission={writePerm}>
       <form
         onSubmit={handleSubmit}
         className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3"
@@ -143,6 +153,7 @@ export function ContactDocumentsTab({
           />
         </div>
       </form>
+      </Can>
 
       {isLoading ? (
         <div className="py-8 text-center opacity-55">
@@ -182,6 +193,7 @@ export function ContactDocumentsTab({
                       {d.file_name || (isBn ? 'ফাইল খুলুন' : 'Open File')}
                     </a>
                   )}
+                  <Can permission={writePerm}>
                   <button
                     type="button"
                     disabled={delMut.isPending}
@@ -194,6 +206,7 @@ export function ContactDocumentsTab({
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
+                  </Can>
                 </div>
               </div>
             );

@@ -114,7 +114,7 @@ export function ExpenseCategoriesTable({
                   {isColVisible('actions') && (
                     <td className="py-3 px-4 text-right no-print whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
-                        <Can permission="expense.update">
+                        <Can permission="expense.manage">
                           <button
                             type="button"
                             onClick={() => onEdit(c)}
@@ -124,7 +124,7 @@ export function ExpenseCategoriesTable({
                             <span>{isBn ? 'এডিট' : 'Edit'}</span>
                           </button>
                         </Can>
-                        <Can permission="expense.delete">
+                        <Can permission="expense.manage">
                           <button
                             type="button"
                             onClick={() => onDelete(c)}

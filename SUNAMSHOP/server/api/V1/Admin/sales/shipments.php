@@ -27,7 +27,7 @@ if ($method === 'GET') {
 }
 
 if ($method === 'PUT' || $method === 'POST') {
-    PermissionMiddleware::requireAnyPermission($authUser, ['sell.update', 'shipment.view']);
+    PermissionMiddleware::requireAnyPermission($authUser, ['sell.update']);
 
     $input = Response::requestJson();
     $id    = (int) ($_GET['id'] ?? $input['id'] ?? 0);

@@ -120,6 +120,6 @@ final class BusinessRules
             $sec = isset($m[6]) && $m[6] !== '' ? $m[6] : '00';
             return sprintf('%s-%s-%s %s:%s:%s', $m[1], $m[2], $m[3], $m[4], $m[5], $sec);
         }
-        return $fallback !== null && $fallback !== '' ? $fallback : date('Y-m-d H:i:s');
+        Response::error('Invalid date/time format.', 422);
     }
 }

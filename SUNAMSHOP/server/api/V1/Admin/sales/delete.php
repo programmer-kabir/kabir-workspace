@@ -38,21 +38,13 @@ Database::transaction(function (PDO $db) use ($id, $businessId, $authUser): void
         $lines->execute([':tx' => $id]);
         foreach ($lines->fetchAll() as $l) {
             if ((int) $l['enable_stock'] === 1 && (float) $l['net_qty'] > 0) {
-                StockService::adjustLocationStock(
-                    $db,
-                    (int) $l['product_id'],
-                    (int) $l['variation_id'],
-                    (int) $sale['location_id'],
-                    (float) $l['net_qty'],
-                    false
-                );
-                StockService::releaseFifoLines(
+                SalesService::restoreLineStock(
                     $db,
                     $businessId,
                     (int) $sale['location_id'],
+                    (int) $l['product_id'],
                     (int) $l['variation_id'],
-                    (float) $l['net_qty'],
-                    'quantity_sold'
+                    (float) $l['net_qty']
                 );
             }
         }

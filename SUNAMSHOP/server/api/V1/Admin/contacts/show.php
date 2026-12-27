@@ -92,7 +92,17 @@ $aggPayStmt = $pdo->prepare(
             WHEN t.type = 'sell_return' THEN -tp.amount
             ELSE 0
         END), 0) AS total_sell_paid,
-        COALESCE(SUM(CASE WHEN tp.transaction_id IS NULL THEN tp.amount ELSE 0 END), 0) AS total_unlinked_paid
+        COALESCE(SUM(CASE
+            WHEN tp.transaction_id IS NULL AND tp.is_return = 0
+                 AND (tp.payment_ref_no IS NULL OR tp.payment_ref_no NOT LIKE 'ADV-%')
+                 AND (tp.payment_ref_no IS NULL OR tp.payment_ref_no NOT LIKE 'PP-%')
+            THEN tp.amount ELSE 0
+        END), 0) AS unlinked_cust_paid,
+        COALESCE(SUM(CASE
+            WHEN tp.transaction_id IS NULL AND tp.is_return = 0
+                 AND tp.payment_ref_no LIKE 'PP-%'
+            THEN tp.amount ELSE 0
+        END), 0) AS unlinked_sup_paid
      FROM transaction_payments tp
      LEFT JOIN transactions t ON t.id = tp.transaction_id
      WHERE tp.business_id = :biz AND tp.contact_id = :cid"
@@ -106,7 +116,8 @@ $totalPurchase       = (float) ($txAgg['total_purchase'] ?? 0);
 $totalPurchaseReturn = (float) ($txAgg['total_purchase_return'] ?? 0);
 $totalSellPaid       = (float) ($payAgg['total_sell_paid'] ?? 0);
 $totalPurchasePaid   = (float) ($payAgg['total_purchase_paid'] ?? 0);
-$totalUnlinkedPaid   = (float) ($payAgg['total_unlinked_paid'] ?? 0);
+$unlinkedCustPaid    = (float) ($payAgg['unlinked_cust_paid'] ?? 0);
+$unlinkedSupPaid     = (float) ($payAgg['unlinked_sup_paid'] ?? 0);
 
 $docCount = 0;
 try {
@@ -120,15 +131,15 @@ try {
 $opening = (float) $contact['opening_balance'];
 if ($contact['type'] === 'supplier') {
     $netInvoiced = $totalPurchase - $totalPurchaseReturn;
-    $totalPaid   = $totalPurchasePaid + $totalUnlinkedPaid;
+    $totalPaid   = $totalPurchasePaid + $unlinkedSupPaid + $unlinkedCustPaid;
     $totalRet    = $totalPurchaseReturn;
 } elseif ($contact['type'] === 'customer') {
     $netInvoiced = $totalSell - $totalSellReturn;
-    $totalPaid   = $totalSellPaid + $totalUnlinkedPaid;
+    $totalPaid   = $totalSellPaid + $unlinkedCustPaid + $unlinkedSupPaid;
     $totalRet    = $totalSellReturn;
 } else {
     $netInvoiced = ($totalSell - $totalSellReturn) - ($totalPurchase - $totalPurchaseReturn);
-    $totalPaid   = ($totalSellPaid + $totalUnlinkedPaid) - $totalPurchasePaid;
+    $totalPaid   = ($totalSellPaid + $unlinkedCustPaid) - ($totalPurchasePaid + $unlinkedSupPaid);
     $totalRet    = $totalSellReturn + $totalPurchaseReturn;
 }
 

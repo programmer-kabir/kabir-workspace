@@ -5,6 +5,15 @@ import { formatBDDateTime, formatBDT } from '../../../lib/formatters';
 import { Modal } from '../../../components/ui/Modal';
 import type { CartLine, SuspendedSaleRow } from './usePosTerminalData';
 
+export interface ResumedSaleMeta {
+  discount_type: 'fixed' | 'percentage';
+  discount_amount: string;
+  tax_id: string;
+  shipping_charges: string;
+  shipping_status: string;
+  additional_notes: string;
+}
+
 interface PosAuxModalsProps {
   custModal: boolean;
   onCloseCustModal: () => void;
@@ -14,7 +23,14 @@ interface PosAuxModalsProps {
   suspModal: boolean;
   onCloseSuspModal: () => void;
   suspendedSales: SuspendedSaleRow[];
-  onResumeSuspended: (suspendedId: number, locationId: number, contactId: number, lines: CartLine[]) => void;
+  taxRates: { id: number; name: string; amount: string }[];
+  onResumeSuspended: (
+    suspendedId: number,
+    locationId: number,
+    contactId: number,
+    lines: CartLine[],
+    meta: ResumedSaleMeta
+  ) => void;
   historyModal: boolean;
   onCloseHistoryModal: () => void;
   onPrintSale: (saleId: number) => void;
@@ -29,6 +45,7 @@ export function PosAuxModals({
   suspModal,
   onCloseSuspModal,
   suspendedSales,
+  taxRates,
   onResumeSuspended,
   historyModal,
   onCloseHistoryModal,
@@ -141,41 +158,66 @@ export function PosAuxModals({
                   <button
                     type="button"
                     onClick={async () => {
-                      const detail = await apiRequest<{
-                        sale: { location_id: number; contact_id: number };
-                        lines: {
-                          product_id: number;
-                          variation_id: number;
-                          product_name: string;
-                          variation_name: string;
-                          sub_sku: string;
-                          unit_short_name: string;
-                          quantity: string;
-                          unit_price_before_discount: string;
-                          line_discount_type: 'fixed' | 'percentage';
-                          line_discount_amount: string;
-                          tax_id: number | null;
-                          sell_line_note: string | null;
-                        }[];
-                      }>(`/sales/show?id=${s.id}`);
-                      const resumedLines: CartLine[] = detail.lines.map((l) => ({
-                        product_id: l.product_id,
-                        variation_id: l.variation_id,
-                        name: l.product_name,
-                        sku: l.sub_sku,
-                        unit_short_name: l.unit_short_name ?? 'Pc',
-                        available_qty: 999,
-                        enable_stock: true,
-                        quantity: Number(l.quantity),
-                        unit_price: Number(l.unit_price_before_discount),
-                        line_discount_type: l.line_discount_type ?? 'fixed',
-                        line_discount_amount: Number(l.line_discount_amount || 0),
-                        tax_id: l.tax_id,
-                        tax_rate: 0,
-                        sell_line_note: l.sell_line_note ?? '',
-                      }));
-                      onResumeSuspended(s.id, detail.sale.location_id, detail.sale.contact_id, resumedLines);
-                      onCloseSuspModal();
+                      try {
+                        const detail = await apiRequest<{
+                          sale: {
+                            location_id: number;
+                            contact_id: number;
+                            discount_type?: 'fixed' | 'percentage';
+                            discount_amount?: string | number;
+                            tax_id?: number | null;
+                            shipping_charges?: string | number;
+                            shipping_status?: string | null;
+                            additional_notes?: string | null;
+                          };
+                          lines: {
+                            product_id: number;
+                            variation_id: number;
+                            product_name: string;
+                            variation_name: string;
+                            sub_sku: string;
+                            unit_short_name: string;
+                            quantity: string;
+                            unit_price_before_discount: string;
+                            line_discount_type: 'fixed' | 'percentage';
+                            line_discount_amount: string;
+                            tax_id: number | null;
+                            sell_line_note: string | null;
+                          }[];
+                        }>(`/sales/show?id=${s.id}`);
+                        const resumedLines: CartLine[] = detail.lines.map((l) => {
+                          const matchedTax = l.tax_id
+                            ? taxRates.find((tr) => Number(tr.id) === Number(l.tax_id))
+                            : undefined;
+                          return {
+                            product_id: l.product_id,
+                            variation_id: l.variation_id,
+                            name: l.product_name,
+                            sku: l.sub_sku,
+                            unit_short_name: l.unit_short_name ?? 'Pc',
+                            available_qty: 999,
+                            enable_stock: true,
+                            quantity: Number(l.quantity),
+                            unit_price: Number(l.unit_price_before_discount),
+                            line_discount_type: l.line_discount_type ?? 'fixed',
+                            line_discount_amount: Number(l.line_discount_amount || 0),
+                            tax_id: l.tax_id,
+                            tax_rate: matchedTax ? Number(matchedTax.amount) : 0,
+                            sell_line_note: l.sell_line_note ?? '',
+                          };
+                        });
+                        onResumeSuspended(s.id, detail.sale.location_id, detail.sale.contact_id, resumedLines, {
+                          discount_type: detail.sale.discount_type === 'percentage' ? 'percentage' : 'fixed',
+                          discount_amount: String(detail.sale.discount_amount ?? '0'),
+                          tax_id: detail.sale.tax_id ? String(detail.sale.tax_id) : '',
+                          shipping_charges: String(detail.sale.shipping_charges ?? '0'),
+                          shipping_status: String(detail.sale.shipping_status ?? ''),
+                          additional_notes: String(detail.sale.additional_notes ?? ''),
+                        });
+                        onCloseSuspModal();
+                      } catch (err) {
+                        onError(err instanceof Error ? err.message : 'Suspended বিল লোড করা যায়নি।');
+                      }
                     }}
                     className="px-2.5 py-1 rounded bg-sky-600 text-white font-medium cursor-pointer"
                   >

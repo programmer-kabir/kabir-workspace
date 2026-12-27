@@ -238,21 +238,43 @@ export function ProductPricingMediaCard({
           />
           <div>
             <label className="block text-xs font-semibold opacity-75 mb-1.5">
-              {isBn ? 'বিক্রয়মূল্য (ট্যাক্সসহ)' : 'Sell (Inc. Tax)'}
+              {taxType === 'inclusive'
+                ? isBn
+                  ? 'বিক্রয়মূল্য (ট্যাক্স ছাড়া)'
+                  : 'Sell (Excl. Tax)'
+                : isBn
+                  ? 'বিক্রয়মূল্য (ট্যাক্সসহ)'
+                  : 'Sell (Inc. Tax)'}
             </label>
             <input
               type="number"
               step="any"
-              value={spIncDraft ?? spIncComputed}
-              onFocus={() => setSpIncDraft(spIncComputed)}
+              value={
+                spIncDraft ??
+                (taxType === 'inclusive' && taxRate > 0
+                  ? (Number(sellPrice || 0) / (1 + taxRate / 100)).toFixed(2)
+                  : spIncComputed)
+              }
+              onFocus={() =>
+                setSpIncDraft(
+                  taxType === 'inclusive' && taxRate > 0
+                    ? (Number(sellPrice || 0) / (1 + taxRate / 100)).toFixed(2)
+                    : spIncComputed
+                )
+              }
               onBlur={() => setSpIncDraft(null)}
               onChange={(e) => {
                 const v = e.target.value;
                 setSpIncDraft(v);
                 if (v === '' || Number.isNaN(Number(v))) return;
-                const excl = taxType === 'inclusive' || taxRate <= 0 ? v : String(Number((Number(v) / (1 + taxRate / 100)).toFixed(4)));
-                setSellPrice(excl);
-                recalcMarginFromSell(purchasePrice, excl);
+                const nextSell =
+                  taxRate <= 0
+                    ? v
+                    : taxType === 'inclusive'
+                      ? String(Number((Number(v) * (1 + taxRate / 100)).toFixed(4)))
+                      : String(Number((Number(v) / (1 + taxRate / 100)).toFixed(4)));
+                setSellPrice(nextSell);
+                recalcMarginFromSell(purchasePrice, nextSell);
               }}
               className="w-full px-3 py-2 border border-slate-500/20 bg-slate-500/5 rounded-xl ss-num"
             />

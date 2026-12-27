@@ -780,7 +780,7 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
           </div>
         )}
 
-        {isApprovedInvestor && (
+        {isApprovedInvestor && invDiscPct > 0 && (
           <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-200/80 bg-gradient-to-r from-emerald-50 to-teal-50 px-4 py-2.5 text-xs font-bold text-emerald-800">
             <Sparkles className="h-4 w-4 shrink-0 text-emerald-600" />
             <span>

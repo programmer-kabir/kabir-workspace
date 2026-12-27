@@ -26,7 +26,7 @@ $paidOn = BusinessRules::normalizeDateTime($paidOn);
 
 $result = Database::transaction(function (PDO $db) use ($businessId, $txId, $amount, $method, $paidOn, $note, $authUser): array {
     $txStmt = $db->prepare(
-        'SELECT id, contact_id, type, ref_no, final_total
+        'SELECT id, location_id, contact_id, type, ref_no, transaction_date, final_total
          FROM transactions
          WHERE id = :id AND business_id = :biz AND type IN ("purchase", "purchase_return")
          LIMIT 1 FOR UPDATE'
@@ -36,6 +36,22 @@ $result = Database::transaction(function (PDO $db) use ($businessId, $txId, $amo
     if (!$tx) {
         Response::error('Purchase transaction not found.', 404);
     }
+
+    BusinessRules::enforceLocationAccess($authUser, (int) $tx['location_id']);
+    BusinessRules::enforceTransactionEditDays($db, $businessId, (string) $tx['transaction_date']);
+
+    $allowedMethods = [
+        'cash', 'card', 'bank_transfer', 'bkash', 'nagad', 'rocket', 'cheque', 'advance', 'other',
+        'custom_pay_1', 'custom_pay_2', 'custom_pay_3', 'custom_pay_4', 'custom_pay_5', 'custom_pay_6', 'custom_pay_7',
+    ];
+    $methodKey = strtolower(trim($method));
+    if (!in_array($methodKey, $allowedMethods, true)) {
+        $methodKey = 'cash';
+    }
+    if ($methodKey === 'advance') {
+        BusinessRules::consumeContactAdvance($db, $businessId, (int) $tx['contact_id'], $amount);
+    }
+    $method = $methodKey;
 
     $paidStmt = $db->prepare('SELECT COALESCE(SUM(amount), 0) FROM transaction_payments WHERE transaction_id = :tx');
     $paidStmt->execute([':tx' => $txId]);

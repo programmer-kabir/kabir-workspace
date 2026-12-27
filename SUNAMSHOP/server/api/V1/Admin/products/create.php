@@ -57,14 +57,22 @@ if ($name === '' || $unitId <= 0) {
 
 $sku = trim((string) ($input['sku'] ?? ''));
 if ($sku === '') {
-    $cntStmt = $pdo->prepare('SELECT COUNT(*) FROM products WHERE business_id = :biz');
-    $cntStmt->execute([':biz' => $businessId]);
-    $sku = str_pad((string) (((int) $cntStmt->fetchColumn()) + 1001), 4, '0', STR_PAD_LEFT);
+    $maxStmt = $pdo->prepare('SELECT COALESCE(MAX(id), 0) FROM products WHERE business_id = :biz');
+    $maxStmt->execute([':biz' => $businessId]);
+    $seq = (int) $maxStmt->fetchColumn();
+    $skuChk = $pdo->prepare('SELECT id FROM products WHERE business_id = :biz AND sku = :sku LIMIT 1');
+    do {
+        $seq++;
+        $sku = str_pad((string) ($seq + 1000), 4, '0', STR_PAD_LEFT);
+        $skuChk->execute([':biz' => $businessId, ':sku' => $sku]);
+    } while ($skuChk->fetch());
 }
 
 $dup = $pdo->prepare('SELECT id FROM products WHERE business_id = :biz AND sku = :sku LIMIT 1');
 $dup->execute([':biz' => $businessId, ':sku' => $sku]);
 if ($dup->fetch()) {
+    if ($imagePath) ImageService::deleteRelativeFile($imagePath);
+    if ($brochurePath) ImageService::deleteRelativeFile($brochurePath);
     Response::error('SKU already exists.', 422);
 }
 

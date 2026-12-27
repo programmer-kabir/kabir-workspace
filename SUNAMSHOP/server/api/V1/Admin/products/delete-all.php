@@ -13,7 +13,7 @@ $pdo        = Database::connection();
 $businessId = (int) $authUser['business_id'];
 
 try {
-    $count = Database::transaction(function (PDO $db) use ($businessId): int {
+    $result = Database::transaction(function (PDO $db) use ($businessId): array {
         // Delete payments for product-related transactions (sales, purchases, returns, adjustments)
         $db->prepare(
             "DELETE tp FROM transaction_payments tp
@@ -41,14 +41,17 @@ try {
         $stmt->execute([':biz' => $businessId]);
         $deletedCount = $stmt->rowCount();
 
-        foreach ($prodRows as $pr) {
-            ImageService::deleteProductFolder((int) $pr['id']);
-            if (!empty($pr['brochure_path'])) {
-                ImageService::deleteRelativeFile((string) $pr['brochure_path']);
-            }
-        }
-        return $deletedCount;
+        return ['count' => $deletedCount, 'prodRows' => $prodRows];
     });
+
+    // Clean up files only AFTER DB transaction commits successfully.
+    foreach ($result['prodRows'] as $pr) {
+        ImageService::deleteProductFolder((int) $pr['id']);
+        if (!empty($pr['brochure_path'])) {
+            ImageService::deleteRelativeFile((string) $pr['brochure_path']);
+        }
+    }
+    $count = $result['count'];
 
     Response::json([
         'message'       => "Deleted {$count} product(s) and related orders/payments successfully.",

@@ -8,17 +8,17 @@ import type { ContactFormState, ContactRow, StaffUserOption } from './contactsLi
 
 interface InputProps {
   label: string; value: string; onChange: (val: string) => void;
-  type?: string; required?: boolean; placeholder?: string;
+  type?: string; required?: boolean; placeholder?: string; disabled?: boolean;
 }
 
-function Input({ label, value, onChange, type = 'text', required = false, placeholder }: InputProps) {
+function Input({ label, value, onChange, type = 'text', required = false, placeholder, disabled = false }: InputProps) {
   return (
     <div>
       <label className="block font-semibold opacity-75 mb-1.5">{label}</label>
       <input
         type={type} value={value} onChange={(e) => onChange(e.target.value)}
-        required={required} placeholder={placeholder}
-        className={`w-full px-3 py-2 text-xs border border-slate-500/20 bg-slate-500/5 rounded-xl focus:outline-none ${type === 'number' ? 'ss-num' : ''}`}
+        required={required} placeholder={placeholder} disabled={disabled}
+        className={`w-full px-3 py-2 text-xs border border-slate-500/20 bg-slate-500/5 rounded-xl focus:outline-none disabled:opacity-60 ${type === 'number' ? 'ss-num' : ''}`}
       />
     </div>
   );
@@ -217,6 +217,7 @@ export function ContactFormModal({
                 label={isBn ? 'যোগাযোগ আইডি' : 'Contact ID'}
                 value={form.contact_id}
                 onChange={(v) => setForm((p) => ({ ...p, contact_id: v }))}
+                disabled={Boolean(editing)}
                 placeholder={isBn ? 'ফাঁকা রাখলে অটো তৈরি হবে' : 'Leave empty to autogenerate'}
               />
               <Input

@@ -168,7 +168,7 @@ export function ExpensesListTable({
                             <span className="hidden xl:inline">{isBn ? 'পে' : 'Pay'}</span>
                           </button>
                         )}
-                        <Can permission="expense.delete">
+                        <Can permission="expense.manage">
                           <button
                             type="button"
                             onClick={() => onDelete(r)}

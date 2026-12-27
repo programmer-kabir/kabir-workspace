@@ -23,6 +23,11 @@ $items      = (array) ($input['items'] ?? []);
 if ($locationId <= 0 || empty($items)) {
     Response::error('Business location and at least one product are required.', 422);
 }
+$locChk = $pdo->prepare('SELECT id FROM business_locations WHERE id = :id AND business_id = :biz LIMIT 1');
+$locChk->execute([':id' => $locationId, ':biz' => $businessId]);
+if (!$locChk->fetch()) {
+    Response::error('Invalid business location.', 422);
+}
 BusinessRules::enforceLocationAccess($authUser, $locationId);
 
 $txDate = BusinessRules::normalizeDateTime((string) ($input['transaction_date'] ?? ''));

@@ -28,6 +28,11 @@ $items      = (array) ($input['items'] ?? []);
 if ($locationId <= 0 || $contactId <= 0 || empty($items)) {
     Response::error('Branch, supplier, and at least one purchase item are required.', 422);
 }
+$locChk = $pdo->prepare('SELECT id FROM business_locations WHERE id = :id AND business_id = :biz LIMIT 1');
+$locChk->execute([':id' => $locationId, ':biz' => $businessId]);
+if (!$locChk->fetch()) {
+    Response::error('Invalid business location.', 422);
+}
 BusinessRules::enforceLocationAccess($authUser, $locationId);
 
 $supChk = $pdo->prepare('SELECT id, is_active FROM contacts WHERE id = :id AND business_id = :biz LIMIT 1');
@@ -228,6 +233,10 @@ $result = Database::transaction(function (PDO $db) use (
                 ':uid' => $authUser['id'],
             ]);
         }
+        $actualTotalPaid = $paidAmount + $appliedCredit;
+        $actualPayStatus = $actualTotalPaid >= ($finalTotal - 0.009) ? 'paid' : ($actualTotalPaid > 0 ? 'partial' : 'due');
+        $db->prepare('UPDATE transactions SET payment_status = :ps WHERE id = :id AND business_id = :biz')
+           ->execute([':ps' => $actualPayStatus, ':id' => $txId, ':biz' => $businessId]);
     }
 
     if ($paidAmount > 0) {

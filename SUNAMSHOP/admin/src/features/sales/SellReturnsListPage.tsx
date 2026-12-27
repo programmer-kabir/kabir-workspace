@@ -34,7 +34,7 @@ export function SellReturnsListPage() {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [retLocId, setRetLocId] = useState<number>(() => locations[0]?.id ?? 1);
-  const [retCustId, setRetCustId] = useState<number>(1);
+  const [retCustId, setRetCustId] = useState<number>(0);
   const [parentSaleId, setParentSaleId] = useState<number | null>(null);
   const [retItems, setRetItems] = useState<ReturnLineDraft[]>([]);
   const [paidAmount, setPaidAmount] = useState('0');
@@ -102,10 +102,18 @@ export function SellReturnsListPage() {
     queryKey: ['admin-return-customers'],
     queryFn: () =>
       apiRequest<{
-        contacts: { id: number; name: string }[];
+        contacts: { id: number; name: string; is_default?: number | boolean }[];
         staff_users?: { id: number; name: string }[];
       }>('/contacts/list?type=customer'),
   });
+
+  useEffect(() => {
+    const list = custRes?.contacts ?? [];
+    if (list.length > 0 && !list.some((c) => Number(c.id) === Number(retCustId))) {
+      const def = list.find((c) => Boolean(Number(c.is_default ?? 0))) ?? list[0];
+      setRetCustId(Number(def.id));
+    }
+  }, [custRes?.contacts, retCustId]);
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();

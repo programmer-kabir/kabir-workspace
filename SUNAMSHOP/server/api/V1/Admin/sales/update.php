@@ -8,7 +8,7 @@ if ($method !== 'PUT' && $method !== 'POST') {
 }
 
 $authUser = AuthMiddleware::requireAuth('admin');
-PermissionMiddleware::requireAnyPermission($authUser, ['sell.update', 'pos.update', 'sell.create']);
+PermissionMiddleware::requireAnyPermission($authUser, ['sell.update', 'pos.update']);
 
 $input = Response::requestJson();
 $id    = (int) ($_GET['id'] ?? $input['id'] ?? 0);

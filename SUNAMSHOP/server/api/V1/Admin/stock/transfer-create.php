@@ -23,6 +23,15 @@ $items   = (array) ($input['items'] ?? []);
 if ($fromLoc <= 0 || $toLoc <= 0 || $fromLoc === $toLoc || empty($items)) {
     Response::error('Different source and destination branches and at least one item are required.', 422);
 }
+$locChk = $pdo->prepare('SELECT id FROM business_locations WHERE id = :id AND business_id = :biz LIMIT 1');
+$locChk->execute([':id' => $fromLoc, ':biz' => $businessId]);
+if (!$locChk->fetch()) {
+    Response::error('Invalid source location.', 422);
+}
+$locChk->execute([':id' => $toLoc, ':biz' => $businessId]);
+if (!$locChk->fetch()) {
+    Response::error('Invalid destination location.', 422);
+}
 BusinessRules::enforceLocationAccess($authUser, $fromLoc);
 BusinessRules::enforceLocationAccess($authUser, $toLoc);
 

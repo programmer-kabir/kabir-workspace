@@ -118,7 +118,12 @@ Database::transaction(function (PDO $db) use ($rows, $businessId, $authUser, $ca
             $uid = (int) $db->lastInsertId();
         }
         if (in_array($type, ['customer', 'both'], true)) {
-            UserModel::ensureCustomerRole($db, $uid, $businessId);
+            $rChk = $db->prepare('SELECT r.name FROM user_roles ur INNER JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = :uid');
+            $rChk->execute([':uid' => $uid]);
+            $rNames = array_column($rChk->fetchAll(PDO::FETCH_ASSOC) ?: [], 'name');
+            if (empty(array_diff($rNames, ['customer', 'investor']))) {
+                UserModel::ensureCustomerRole($db, $uid, $businessId);
+            }
         }
 
         $rawDob = trim((string) ($r['dob'] ?? ''));

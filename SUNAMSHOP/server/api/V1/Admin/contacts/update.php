@@ -124,6 +124,17 @@ if (!empty($rawAssigned)) {
     $assignedTo = array_map('intval', $uChk->fetchAll(PDO::FETCH_COLUMN) ?: []);
 }
 
+$rStaffChk = $pdo->prepare('SELECT r.name FROM user_roles ur INNER JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = :uid');
+$rStaffChk->execute([':uid' => (int) $existing['user_id']]);
+$linkedRoleNames = array_column($rStaffChk->fetchAll(PDO::FETCH_ASSOC) ?: [], 'name');
+$linkedIsStaff = !empty(array_diff($linkedRoleNames, ['customer', 'investor']));
+
+$effectiveImgPath = $linkedIsStaff ? ($existing['profile_photo'] ?? null) : $contactImagePath;
+$effectiveFirstName = $firstName;
+if ($contactKind === 'business' && trim((string) ($input['supplier_business_name'] ?? '')) !== '' && !$linkedIsStaff) {
+    $effectiveFirstName = trim((string) $input['supplier_business_name']);
+}
+
 $pdo->prepare(
     'UPDATE users SET
         prefix = :prefix, first_name = :fn, middle_name = :mn, last_name = :ln,
@@ -131,23 +142,18 @@ $pdo->prepare(
      WHERE id = :uid AND business_id = :biz'
 )->execute([
     ':prefix' => $prefix !== '' ? $prefix : null,
-    ':fn'     => $firstName !== '' ? $firstName : ($middleName === '' && $lastName === '' ? $fullName : ''),
+    ':fn'     => $effectiveFirstName !== '' ? $effectiveFirstName : ($middleName === '' && $lastName === '' ? $fullName : ''),
     ':mn'     => $middleName !== '' ? $middleName : null,
     ':ln'     => $lastName !== '' ? $lastName : null,
     ':email'  => $newEmail !== '' ? $newEmail : null,
     ':phone'  => $newMobile !== '' ? $newMobile : null,
-    ':img'    => $contactImagePath,
+    ':img'    => $effectiveImgPath,
     ':uid'    => (int) $existing['user_id'],
     ':biz'    => $businessId,
 ]);
 
-if (in_array($newType, ['customer', 'both'], true)) {
-    $rChk = $pdo->prepare('SELECT r.name FROM user_roles ur INNER JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = :uid');
-    $rChk->execute([':uid' => (int) $existing['user_id']]);
-    $rNames = array_column($rChk->fetchAll(PDO::FETCH_ASSOC) ?: [], 'name');
-    if (empty(array_diff($rNames, ['customer', 'investor']))) {
-        UserModel::ensureCustomerRole($pdo, (int) $existing['user_id'], $businessId);
-    }
+if (in_array($newType, ['customer', 'both'], true) && !$linkedIsStaff) {
+    UserModel::ensureCustomerRole($pdo, (int) $existing['user_id'], $businessId);
 }
 
 $payTermNumber = array_key_exists('pay_term_number', $input)
@@ -162,6 +168,13 @@ $creditLimit = array_key_exists('credit_limit', $input)
 $customerGroupId = array_key_exists('customer_group_id', $input)
     ? (!empty($input['customer_group_id']) ? (int) $input['customer_group_id'] : null)
     : ($existing['customer_group_id'] !== null ? (int) $existing['customer_group_id'] : null);
+if ($customerGroupId !== null) {
+    $cgChk = $pdo->prepare('SELECT id FROM customer_groups WHERE id = :gid AND business_id = :biz LIMIT 1');
+    $cgChk->execute([':gid' => $customerGroupId, ':biz' => $businessId]);
+    if (!$cgChk->fetch()) {
+        Response::error('Invalid customer group.', 422);
+    }
+}
 
 $pdo->prepare(
     'UPDATE contacts SET

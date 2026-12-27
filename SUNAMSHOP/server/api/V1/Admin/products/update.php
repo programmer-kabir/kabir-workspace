@@ -79,7 +79,7 @@ if ($taxId) {
 $taxType = ($input['tax_type'] ?? $existing['tax_type']) === 'inclusive' ? 'inclusive' : 'exclusive';
 
 if ($imagePath !== null && $imagePath !== '') {
-    $imagePath = ImageService::processProductImage($imagePath, $id, (string) ($input['name_en'] ?? $name));
+    $imagePath = ImageService::processProductImage($imagePath, $id, trim((string) ($input['name_en'] ?? '')) ?: $name);
 }
 
 $existingCustom = is_string($existing['custom_fields_json'] ?? null)
@@ -146,6 +146,13 @@ Database::transaction(function (PDO $db) use ($id, $businessId, $input, $existin
 
     if (!empty($existing['brochure_path']) && $nextBrochurePath !== $existing['brochure_path']) {
         ImageService::deleteRelativeFile((string) $existing['brochure_path']);
+    }
+    if ($imagePath !== null && !empty($existing['image']) && $imagePath !== $existing['image']) {
+        ImageService::deleteRelativeFile((string) $existing['image']);
+        $oldThumb = preg_replace('/\.webp$/i', '-thumb.webp', (string) $existing['image']);
+        if (is_string($oldThumb) && $oldThumb !== $existing['image']) {
+            ImageService::deleteRelativeFile($oldThumb);
+        }
     }
 
     if (array_key_exists('combo_items', $input) && is_array($input['combo_items']) && ($existing['type'] ?? 'single') === 'combo') {
@@ -235,27 +242,43 @@ Database::transaction(function (PDO $db) use ($id, $businessId, $input, $existin
             }
         }
     } elseif (isset($input['default_purchase_price']) || isset($input['default_sell_price'])) {
-        $dpp    = (float) ($input['default_purchase_price'] ?? 0);
-        $margin = (float) ($input['profit_percent'] ?? 25);
-        $dsp    = isset($input['default_sell_price']) && $input['default_sell_price'] !== ''
-            ? (float) $input['default_sell_price']
-            : $dpp * (1 + $margin / 100);
-        $dppInc = $dpp * (1 + $taxRate / 100);
-        $dspInc = $taxType === 'inclusive' ? $dsp : $dsp * (1 + $taxRate / 100);
+        if (($existing['type'] ?? 'single') !== 'variable') {
+            $dpp    = (float) ($input['default_purchase_price'] ?? 0);
+            $margin = (float) ($input['profit_percent'] ?? 25);
+            $dsp    = isset($input['default_sell_price']) && $input['default_sell_price'] !== ''
+                ? (float) $input['default_sell_price']
+                : $dpp * (1 + $margin / 100);
+            $dppInc = $dpp * (1 + $taxRate / 100);
+            $dspInc = $taxType === 'inclusive' ? $dsp : $dsp * (1 + $taxRate / 100);
 
+            $db->prepare(
+                'UPDATE variations SET
+                    sub_sku = :sku, default_purchase_price = :dpp, dpp_inc_tax = :dpp_inc,
+                    profit_percent = :margin, default_sell_price = :dsp, sell_price_inc_tax = :dsp_inc
+                 WHERE product_id = :pid
+                 LIMIT 1'
+            )->execute([
+                ':sku'     => $sku,
+                ':dpp'     => $dpp,
+                ':dpp_inc' => $dppInc,
+                ':margin'  => $margin,
+                ':dsp'     => $dsp,
+                ':dsp_inc' => $dspInc,
+                ':pid'     => $id,
+            ]);
+        }
+    } elseif ($taxId !== ($existing['tax_id'] ? (int) $existing['tax_id'] : null) || $taxType !== ($existing['tax_type'] ?? 'exclusive')) {
+        // Keep dpp_inc_tax and sell_price_inc_tax in sync when tax settings change without sending variation prices.
         $db->prepare(
             'UPDATE variations SET
-                sub_sku = :sku, default_purchase_price = :dpp, dpp_inc_tax = :dpp_inc,
-                profit_percent = :margin, default_sell_price = :dsp, sell_price_inc_tax = :dsp_inc
+                dpp_inc_tax = default_purchase_price * (1 + :tr1 / 100),
+                sell_price_inc_tax = CASE WHEN :ttype = "inclusive" THEN default_sell_price ELSE default_sell_price * (1 + :tr2 / 100) END
              WHERE product_id = :pid'
         )->execute([
-            ':sku'     => $sku,
-            ':dpp'     => $dpp,
-            ':dpp_inc' => $dppInc,
-            ':margin'  => $margin,
-            ':dsp'     => $dsp,
-            ':dsp_inc' => $dspInc,
-            ':pid'     => $id,
+            ':tr1'   => $taxRate,
+            ':ttype' => $taxType,
+            ':tr2'   => $taxRate,
+            ':pid'   => $id,
         ]);
     }
 

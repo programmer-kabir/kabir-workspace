@@ -73,7 +73,8 @@ PermissionMiddleware::requireAnyPermission(
         : ['sell.update', 'pos.create', 'customer.update']
 );
 
-$result = Database::transaction(function (PDO $db) use ($businessId, $contactId, $side, $amount, $method, $paidOn, $note, $authUser): array {
+try {
+$result = Database::transaction(function (PDO $db) use ($businessId, $contactId, $contact, $side, $amount, $method, $paidOn, $note, $authUser): array {
     $lockContact = $db->prepare('SELECT opening_balance, advance_balance FROM contacts WHERE id = :cid AND business_id = :biz FOR UPDATE');
     $lockContact->execute([':cid' => $contactId, ':biz' => $businessId]);
     $locked = $lockContact->fetch(PDO::FETCH_ASSOC) ?: ['opening_balance' => 0, 'advance_balance' => 0];
@@ -103,11 +104,45 @@ $result = Database::transaction(function (PDO $db) use ($businessId, $contactId,
     ]);
     $openTxs = $txStmt->fetchAll(PDO::FETCH_ASSOC);
 
+    $paidSumStmt = $db->prepare('SELECT COALESCE(SUM(amount), 0) FROM transaction_payments WHERE transaction_id = :tx');
+    $isAdvanceMethod = ($method === 'advance');
+
+    // Compute exact eligible open dues before mutating anything (avoids exit inside transaction).
+    $openDueList = [];
+    $totalEligibleOpen = 0.0;
+    foreach ($openTxs as $tx) {
+        $txId = (int) $tx['id'];
+        $finalTotal = (float) $tx['final_total'];
+        $paidSumStmt->execute([':tx' => $txId]);
+        $alreadyPaid = (float) $paidSumStmt->fetchColumn();
+        $due = round(max(0.0, $finalTotal - $alreadyPaid), 2);
+        $openDueList[$txId] = ['already_paid' => $alreadyPaid, 'final_total' => $finalTotal, 'due' => $due];
+        $totalEligibleOpen += $due;
+    }
+
+    $unlinkedSql = "SELECT COALESCE(SUM(amount), 0)
+                    FROM transaction_payments
+                    WHERE business_id = :biz AND contact_id = :cid
+                      AND transaction_id IS NULL AND is_return = 0
+                      AND (payment_ref_no IS NULL OR payment_ref_no NOT LIKE 'ADV-%')";
+    if (($contact['type'] ?? '') === 'both') {
+        $unlinkedSql .= $side === 'supplier'
+            ? " AND payment_ref_no LIKE 'PP-%'"
+            : " AND (payment_ref_no IS NULL OR payment_ref_no NOT LIKE 'PP-%')";
+    }
+    $unlinkedStmt = $db->prepare($unlinkedSql);
+    $unlinkedStmt->execute([':biz' => $businessId, ':cid' => $contactId]);
+    $alreadyOpeningPaid = (float) $unlinkedStmt->fetchColumn();
+    $openingDue = round(max(0.0, $openingBalance - $alreadyOpeningPaid), 2);
+
+    if ($isAdvanceMethod && $amount > round($totalEligibleOpen + $openingDue, 2) + 0.009) {
+        throw new RuntimeException('ADVANCE_EXCEEDS_DUE');
+    }
+
     $remaining = $amount;
     $allocated = 0.0;
     $settledIds = [];
 
-    $paidSumStmt = $db->prepare('SELECT COALESCE(SUM(amount), 0) FROM transaction_payments WHERE transaction_id = :tx');
     $insPayStmt = $db->prepare(
         'INSERT INTO transaction_payments (business_id, transaction_id, contact_id, amount, method, payment_ref_no, paid_on, note, created_by)
          VALUES (:biz, :tx, :cid, :amt, :method, :ref, :paid_on, :note, :uid)'
@@ -115,25 +150,21 @@ $result = Database::transaction(function (PDO $db) use ($businessId, $contactId,
     $updTxStmt = $db->prepare('UPDATE transactions SET payment_status = :ps WHERE id = :id AND business_id = :biz');
 
     $refChkStmt = $db->prepare('SELECT id FROM transaction_payments WHERE business_id = :biz AND payment_ref_no = :ref LIMIT 1');
-    $nextPayRef = static function () use ($refChkStmt, $businessId, $refPrefix): string {
+    $nextPayRef = static function (string $prefix) use ($refChkStmt, $businessId): string {
         do {
-            $candidate = $refPrefix . '-' . date('Ymd') . '-' . strtoupper(bin2hex(random_bytes(3)));
+            $candidate = $prefix . '-' . date('Ymd') . '-' . strtoupper(bin2hex(random_bytes(3)));
             $refChkStmt->execute([':biz' => $businessId, ':ref' => $candidate]);
         } while ($refChkStmt->fetchColumn());
         return $candidate;
     };
-
-    $isAdvanceMethod = ($method === 'advance');
 
     foreach ($openTxs as $tx) {
         if ($remaining <= 0.009) {
             break;
         }
         $txId = (int) $tx['id'];
-        $finalTotal = (float) $tx['final_total'];
-        $paidSumStmt->execute([':tx' => $txId]);
-        $alreadyPaid = (float) $paidSumStmt->fetchColumn();
-        $due = round(max(0.0, $finalTotal - $alreadyPaid), 2);
+        $info = $openDueList[$txId];
+        $due = $info['due'];
         if ($due <= 0.009) {
             $updTxStmt->execute([':ps' => 'paid', ':id' => $txId, ':biz' => $businessId]);
             continue;
@@ -143,7 +174,6 @@ $result = Database::transaction(function (PDO $db) use ($businessId, $contactId,
         if ($isAdvanceMethod) {
             BusinessRules::consumeContactAdvance($db, $businessId, $contactId, $payHere);
         }
-        $payRef = $nextPayRef();
 
         $insPayStmt->execute([
             ':biz'     => $businessId,
@@ -151,7 +181,7 @@ $result = Database::transaction(function (PDO $db) use ($businessId, $contactId,
             ':cid'     => $contactId,
             ':amt'     => $payHere,
             ':method'  => $method,
-            ':ref'     => $payRef,
+            ':ref'     => $nextPayRef($refPrefix),
             ':paid_on' => $paidOn,
             ':note'    => $note !== '' ? $note : 'Quick payment from Contacts list',
             ':uid'     => (int) $authUser['id'],
@@ -161,8 +191,8 @@ $result = Database::transaction(function (PDO $db) use ($businessId, $contactId,
             SalesService::recordRegisterMovement($db, $businessId, (int) $authUser['id'], $txId, $payHere, $method, 'sell');
         }
 
-        $newPaid = $alreadyPaid + $payHere;
-        $newStatus = $newPaid >= $finalTotal - 0.01 ? 'paid' : 'partial';
+        $newPaid = $info['already_paid'] + $payHere;
+        $newStatus = $newPaid >= $info['final_total'] - 0.01 ? 'paid' : 'partial';
         $updTxStmt->execute([':ps' => $newStatus, ':id' => $txId, ':biz' => $businessId]);
 
         $allocated += $payHere;
@@ -172,47 +202,45 @@ $result = Database::transaction(function (PDO $db) use ($businessId, $contactId,
 
     // Apply any remaining payment against unpaid opening balance before crediting advance.
     $openingPaid = 0.0;
-    if ($remaining > 0.009 && $openingBalance > 0.009) {
-        $unlinkedStmt = $db->prepare(
-            'SELECT COALESCE(SUM(amount), 0)
-             FROM transaction_payments
-             WHERE business_id = :biz AND contact_id = :cid AND transaction_id IS NULL'
-        );
-        $unlinkedStmt->execute([':biz' => $businessId, ':cid' => $contactId]);
-        $alreadyOpeningPaid = (float) $unlinkedStmt->fetchColumn();
-        $openingDue = round(max(0.0, $openingBalance - $alreadyOpeningPaid), 2);
-        if ($openingDue > 0.009) {
-            $payOpening = round(min($remaining, $openingDue), 2);
-            if ($isAdvanceMethod) {
-                BusinessRules::consumeContactAdvance($db, $businessId, $contactId, $payOpening);
-            }
-            $insPayStmt->execute([
-                ':biz'     => $businessId,
-                ':tx'      => null,
-                ':cid'     => $contactId,
-                ':amt'     => $payOpening,
-                ':method'  => $method,
-                ':ref'     => $nextPayRef(),
-                ':paid_on' => $paidOn,
-                ':note'    => $note !== '' ? $note : 'Opening balance settlement',
-                ':uid'     => (int) $authUser['id'],
-            ]);
-            if (!$isAdvanceMethod && $side === 'customer' && class_exists('SalesService')) {
-                SalesService::recordRegisterMovement($db, $businessId, (int) $authUser['id'], null, $payOpening, $method, 'sell');
-            }
-            $openingPaid = $payOpening;
-            $allocated += $payOpening;
-            $remaining = round($remaining - $payOpening, 2);
+    if ($remaining > 0.009 && $openingDue > 0.009) {
+        $payOpening = round(min($remaining, $openingDue), 2);
+        if ($isAdvanceMethod) {
+            BusinessRules::consumeContactAdvance($db, $businessId, $contactId, $payOpening);
         }
+        $insPayStmt->execute([
+            ':biz'     => $businessId,
+            ':tx'      => null,
+            ':cid'     => $contactId,
+            ':amt'     => $payOpening,
+            ':method'  => $method,
+            ':ref'     => $nextPayRef($refPrefix),
+            ':paid_on' => $paidOn,
+            ':note'    => $note !== '' ? $note : 'Opening balance settlement',
+            ':uid'     => (int) $authUser['id'],
+        ]);
+        if (!$isAdvanceMethod && $side === 'customer' && class_exists('SalesService')) {
+            SalesService::recordRegisterMovement($db, $businessId, (int) $authUser['id'], null, $payOpening, $method, 'sell');
+        }
+        $openingPaid = $payOpening;
+        $allocated += $payOpening;
+        $remaining = round($remaining - $payOpening, 2);
     }
 
     $addedToAdvance = 0.0;
     if ($remaining > 0.009) {
-        if ($isAdvanceMethod) {
-            Response::error('Advance payment cannot exceed total open invoice + opening balance due.', 422);
-        }
         $db->prepare('UPDATE contacts SET advance_balance = advance_balance + :adv WHERE id = :cid AND business_id = :biz')
             ->execute([':adv' => $remaining, ':cid' => $contactId, ':biz' => $businessId]);
+        $insPayStmt->execute([
+            ':biz'     => $businessId,
+            ':tx'      => null,
+            ':cid'     => $contactId,
+            ':amt'     => $remaining,
+            ':method'  => $method,
+            ':ref'     => $nextPayRef('ADV'),
+            ':paid_on' => $paidOn,
+            ':note'    => $note !== '' ? $note : 'Advance balance deposit',
+            ':uid'     => (int) $authUser['id'],
+        ]);
         if ($side === 'customer' && class_exists('SalesService')) {
             SalesService::recordRegisterMovement($db, $businessId, (int) $authUser['id'], null, $remaining, $method, 'sell');
         }
@@ -232,5 +260,11 @@ $result = Database::transaction(function (PDO $db) use ($businessId, $contactId,
             : ($openingPaid > 0 ? 'Payment allocated (including opening balance).' : 'Payment allocated successfully.'),
     ];
 });
+} catch (RuntimeException $e) {
+    if ($e->getMessage() === 'ADVANCE_EXCEEDS_DUE') {
+        Response::error('Advance payment cannot exceed total open invoice + opening balance due.', 422);
+    }
+    throw $e;
+}
 
 Response::json($result);

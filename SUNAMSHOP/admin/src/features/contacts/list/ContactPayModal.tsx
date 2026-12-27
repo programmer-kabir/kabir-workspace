@@ -22,7 +22,7 @@ export function ContactPayModal({
   onPaid,
 }: ContactPayModalProps) {
   const openDue = contact
-    ? Number(isSupplier ? contact.purchase_due : contact.sell_due || 0)
+    ? Number((isSupplier ? contact.purchase_due : contact.sell_due) || 0)
     : 0;
   const openingBal = contact ? Math.max(0, Number(contact.opening_balance || 0)) : 0;
   const advanceBal = contact ? Math.max(0, Number(contact.advance_balance || 0)) : 0;
@@ -65,6 +65,7 @@ export function ContactPayModal({
       const res = await apiRequest<{
         message: string;
         allocated_amount: number;
+        opening_balance_paid?: number;
         added_to_advance: number;
         invoices_updated: number;
       }>('/contacts/pay', {
@@ -80,7 +81,7 @@ export function ContactPayModal({
       });
       onPaid(
         isBn
-          ? `পেমেন্ট সম্পন্ন: ${formatBDT(res.allocated_amount)} (${res.invoices_updated}টি বিল সমন্বয়${res.added_to_advance > 0 ? `, অগ্রিম ${formatBDT(res.added_to_advance)}` : ''})`
+          ? `পেমেন্ট সম্পন্ন: ${formatBDT(res.allocated_amount)} (${res.invoices_updated}টি বিল সমন্বয়${(res.opening_balance_paid ?? 0) > 0 ? `, ওপেনিং ${formatBDT(res.opening_balance_paid ?? 0)}` : ''}${res.added_to_advance > 0 ? `, অগ্রিম ${formatBDT(res.added_to_advance)}` : ''})`
           : res.message
       );
       onClose();

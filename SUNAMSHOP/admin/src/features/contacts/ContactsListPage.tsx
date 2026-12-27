@@ -145,9 +145,9 @@ export function ContactsListPage({ defaultType }: { defaultType?: 'customer' | '
 
   const summary = useMemo(() => {
     const count = contacts.length;
-    const dueCount = contacts.filter((c) => (isSupplier ? c.purchase_due : c.sell_due) > 0.009).length;
+    const dueCount = contacts.filter((c) => Number((isSupplier ? c.purchase_due : c.sell_due) || 0) > 0.009).length;
     const totalDue = contacts.reduce(
-      (s, c) => s + Number(isSupplier ? c.purchase_due : c.sell_due || 0),
+      (s, c) => s + Number((isSupplier ? c.purchase_due : c.sell_due) || 0),
       0
     );
     const totalAdvance = contacts.reduce((s, c) => s + Number(c.advance_balance || 0), 0);
@@ -184,6 +184,7 @@ export function ContactsListPage({ defaultType }: { defaultType?: 'customer' | '
     e.preventDefault();
     setSaving(true);
     setErrorMsg(null);
+    setModalError(null);
     try {
       const payloadObj = { ...form, custom_fields: customFields };
       if (imageFile) {

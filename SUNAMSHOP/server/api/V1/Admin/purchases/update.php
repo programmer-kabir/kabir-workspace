@@ -34,6 +34,11 @@ if ($locationId <= 0 || $contactId <= 0 || empty($items)) {
     Response::error('Branch, supplier, and at least one purchase item are required.', 422);
 }
 
+$locChk = $pdo->prepare('SELECT id FROM business_locations WHERE id = :id AND business_id = :biz LIMIT 1');
+$locChk->execute([':id' => $locationId, ':biz' => $businessId]);
+if (!$locChk->fetch()) {
+    Response::error('Invalid business location.', 422);
+}
 BusinessRules::enforceLocationAccess($authUser, $locationId);
 
 $txDate = BusinessRules::normalizeDateTime((string) ($input['transaction_date'] ?? ''));
@@ -204,9 +209,10 @@ $result = Database::transaction(function (PDO $db) use (
 });
 
 if (array_key_exists('existing_documents', $input) || !empty($_FILES['documents'])) {
+    $expectedPrefix = "uploads/purchases/{$id}/";
     $existingDocs = array_values(array_filter(
         array_map('strval', (array) ($input['existing_documents'] ?? [])),
-        static fn(string $v): bool => $v !== ''
+        static fn(string $v): bool => $v !== '' && !str_contains($v, '..') && str_starts_with(ltrim($v, '/'), $expectedPrefix)
     ));
     $newDocs = !empty($_FILES['documents'])
         ? ImageService::processPurchaseDocuments($_FILES['documents'], (int) $id)

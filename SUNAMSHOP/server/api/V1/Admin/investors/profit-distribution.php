@@ -300,7 +300,7 @@ if ($method === 'GET') {
     $distributions = $distStmt->fetchAll(PDO::FETCH_ASSOC);
 
     $lockStmt = $pdo->prepare(
-        'SELECT id FROM investor_profit_distributions WHERE business_id = :biz AND start_date = :s AND end_date = :e LIMIT 1'
+        'SELECT id FROM investor_profit_distributions WHERE business_id = :biz AND start_date <= :e AND end_date >= :s LIMIT 1'
     );
     $lockStmt->execute([':biz' => $businessId, ':s' => $startDate, ':e' => $endDate]);
     $lockedDistId = (int) ($lockStmt->fetchColumn() ?: 0);
@@ -363,18 +363,19 @@ if ($method === 'POST') {
 
         $recoveryTarget = pdGetRecoveryTarget($pdo);
 
-        $result = Database::transaction(function (PDO $db) use (
+        try {
+            $result = Database::transaction(function (PDO $db) use (
             $businessId, $startDate, $endDate, $note, $authUser, $recoveryTarget
         ): array {
-            // Prevent duplicate distributions for the same business & period
+            // Prevent overlapping distributions for the same business & period
             $dupStmt = $db->prepare(
                 'SELECT id FROM investor_profit_distributions
-                 WHERE business_id = :biz AND start_date = :s AND end_date = :e
+                 WHERE business_id = :biz AND start_date <= :e AND end_date >= :s
                  LIMIT 1 FOR UPDATE'
             );
             $dupStmt->execute([':biz' => $businessId, ':s' => $startDate, ':e' => $endDate]);
             if ($dupStmt->fetchColumn()) {
-                Response::error('Profit distribution for this period is already saved and locked.', 409);
+                throw new RuntimeException('OVERLAP_LOCKED');
             }
 
             // Lock existing distributions for consistent phase determination
@@ -464,7 +465,13 @@ if ($method === 'POST') {
                 'company_share'   => $calc['company_share'],
                 'slot_count'      => $calc['slot_count'],
             ];
-        });
+            });
+        } catch (RuntimeException $e) {
+            if ($e->getMessage() === 'OVERLAP_LOCKED') {
+                Response::error('An overlapping profit distribution period is already saved and locked.', 409);
+            }
+            throw $e;
+        }
 
         Response::json([
             'message'         => 'Profit distribution created and locked.',

@@ -46,18 +46,22 @@ if (abs((float) ($contact['opening_balance'] ?? 0)) > 0.009 || abs((float) ($con
     Response::error('Cannot delete a contact with non-zero opening or advance balance. Please deactivate it instead.', 422);
 }
 
-$docPaths = [];
-try {
-    $dStmt = $pdo->prepare('SELECT file_path FROM contact_documents WHERE business_id = :biz AND contact_id = :cid');
-    $dStmt->execute([':biz' => $businessId, ':cid' => $id]);
-    $docPaths = array_filter($dStmt->fetchAll(PDO::FETCH_COLUMN) ?: []);
-    $pdo->prepare('DELETE FROM contact_documents WHERE business_id = :biz AND contact_id = :cid')
-        ->execute([':biz' => $businessId, ':cid' => $id]);
-} catch (Throwable) {
-    // ignore if table not yet migrated
-}
+$docPaths = Database::transaction(function (PDO $db) use ($businessId, $id): array {
+    $paths = [];
+    try {
+        $dStmt = $db->prepare('SELECT file_path FROM contact_documents WHERE business_id = :biz AND contact_id = :cid');
+        $dStmt->execute([':biz' => $businessId, ':cid' => $id]);
+        $paths = array_filter($dStmt->fetchAll(PDO::FETCH_COLUMN) ?: []);
+        $db->prepare('DELETE FROM contact_documents WHERE business_id = :biz AND contact_id = :cid')
+            ->execute([':biz' => $businessId, ':cid' => $id]);
+    } catch (Throwable) {
+        // ignore if table not yet migrated
+    }
 
-$pdo->prepare('DELETE FROM contacts WHERE id = :id AND business_id = :biz')->execute([':id' => $id, ':biz' => $businessId]);
+    $db->prepare('DELETE FROM contacts WHERE id = :id AND business_id = :biz')
+        ->execute([':id' => $id, ':biz' => $businessId]);
+    return $paths;
+});
 
 foreach ($docPaths as $fp) {
     ImageService::deleteRelativeFile((string) $fp);

@@ -103,7 +103,7 @@ export function ExpenseCategoriesPage() {
           </div>
         </div>
 
-        <Can permission="expense.create">
+        <Can permission="expense.manage">
           <button
             type="button"
             onClick={openNew}

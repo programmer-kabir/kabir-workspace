@@ -87,10 +87,7 @@ if ($method === 'POST') {
                 Response::error('Parent sale not found or not finalized.', 404);
             }
         }
-        $txDate = trim((string) ($input['transaction_date'] ?? date('Y-m-d H:i:s')));
-        if (strlen($txDate) === 10) {
-            $txDate .= ' ' . date('H:i:s');
-        }
+        $txDate = BusinessRules::normalizeDateTime((string) ($input['transaction_date'] ?? ''));
         $invNo = trim((string) ($input['invoice_no'] ?? ''));
         if ($invNo === '') {
             $invNo = StockService::nextReference($db, $businessId, 'sell_return', 'CN');
@@ -203,8 +200,7 @@ if ($method === 'POST') {
 
             $enChk->execute([':pid' => $l['product_id'], ':biz' => $businessId]);
             if ((int) ($enChk->fetchColumn() ?: 0) === 1) {
-                StockService::adjustLocationStock($db, $l['product_id'], $l['variation_id'], $locationId, $l['quantity'], false);
-                StockService::releaseFifoLines($db, $businessId, $locationId, $l['variation_id'], $l['quantity'], 'quantity_sold');
+                SalesService::restoreLineStock($db, $businessId, $locationId, $l['product_id'], $l['variation_id'], $l['quantity']);
             }
         }
 
@@ -253,17 +249,40 @@ if ($method === 'DELETE') {
         Response::error('Invalid sell return id.', 422);
     }
 
-    $deleted = Database::transaction(function (PDO $db) use ($id, $businessId): int {
-        $db->prepare('DELETE FROM transaction_payments WHERE transaction_id = :tid')
-           ->execute([':tid' => $id]);
-        $stmt = $db->prepare("DELETE FROM transactions WHERE id = :id AND business_id = :biz AND type = 'sell_return'");
-        $stmt->execute([':id' => $id, ':biz' => $businessId]);
-        return $stmt->rowCount();
-    });
+    Database::transaction(function (PDO $db) use ($id, $businessId, $authUser): void {
+        $retStmt = $db->prepare(
+            "SELECT * FROM transactions WHERE id = :id AND business_id = :biz AND type = 'sell_return' LIMIT 1 FOR UPDATE"
+        );
+        $retStmt->execute([':id' => $id, ':biz' => $businessId]);
+        $retTx = $retStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$retTx) {
+            Response::error('Sell return not found.', 404);
+        }
 
-    if ($deleted === 0) {
-        Response::error('Sell return not found.', 404);
-    }
+        BusinessRules::enforceLocationAccess($authUser, (int) $retTx['location_id']);
+        BusinessRules::enforceTransactionEditDays($db, $businessId, (string) $retTx['transaction_date']);
+
+        $linesStmt = $db->prepare('SELECT product_id, variation_id, quantity, parent_sell_line_id FROM transaction_sell_lines WHERE transaction_id = :tx');
+        $linesStmt->execute([':tx' => $id]);
+        foreach ($linesStmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $l) {
+            $qty = (float) $l['quantity'];
+            if ($qty > 0) {
+                SalesService::consumeLineStock($db, $businessId, (int) $retTx['location_id'], (int) $l['product_id'], (int) $l['variation_id'], $qty, false);
+                if (!empty($l['parent_sell_line_id'])) {
+                    $db->prepare(
+                        'UPDATE transaction_sell_lines SET quantity_returned = GREATEST(0, quantity_returned - :qty) WHERE id = :slid'
+                    )->execute([':qty' => $qty, ':slid' => (int) $l['parent_sell_line_id']]);
+                }
+            }
+        }
+
+        $db->prepare('DELETE FROM cash_register_transactions WHERE transaction_id = :tid AND transaction_type = "refund"')
+           ->execute([':tid' => $id]);
+        $db->prepare('DELETE FROM transaction_payments WHERE transaction_id = :tid AND business_id = :biz')
+           ->execute([':tid' => $id, ':biz' => $businessId]);
+        $db->prepare("DELETE FROM transactions WHERE id = :id AND business_id = :biz AND type = 'sell_return'")
+           ->execute([':id' => $id, ':biz' => $businessId]);
+    });
 
     Response::json(['message' => 'Sell return deleted successfully.']);
 }

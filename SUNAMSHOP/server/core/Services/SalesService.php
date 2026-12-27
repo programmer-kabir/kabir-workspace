@@ -117,6 +117,91 @@ final class SalesService
         return StockService::nextReference($db, $businessId, 'sell', 'INV');
     }
 
+    public static function restoreLineStock(
+        PDO $db,
+        int $businessId,
+        int $locationId,
+        int $productId,
+        int $variationId,
+        float $qty
+    ): void {
+        if ($qty <= 0) {
+            return;
+        }
+        $ptStmt = $db->prepare('SELECT type, enable_stock FROM products WHERE id = :pid AND business_id = :biz LIMIT 1');
+        $ptStmt->execute([':pid' => $productId, ':biz' => $businessId]);
+        $pRow = $ptStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$pRow || (int) ($pRow['enable_stock'] ?? 0) !== 1) {
+            return;
+        }
+        if (($pRow['type'] ?? 'single') === 'combo') {
+            $cStmt = $db->prepare(
+                'SELECT ci.component_product_id, ci.component_variation_id, ci.quantity AS combo_qty, p.enable_stock
+                 FROM combo_product_items ci
+                 INNER JOIN products p ON p.id = ci.component_product_id AND p.business_id = :biz
+                 WHERE ci.business_id = :biz2 AND ci.product_id = :pid'
+            );
+            $cStmt->execute([':biz' => $businessId, ':biz2' => $businessId, ':pid' => $productId]);
+            $comps = $cStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            if (!empty($comps)) {
+                foreach ($comps as $comp) {
+                    if ((int) ($comp['enable_stock'] ?? 1) !== 1) {
+                        continue;
+                    }
+                    $restoreQty = $qty * max(0.0001, (float) ($comp['combo_qty'] ?? 1));
+                    StockService::adjustLocationStock($db, (int) $comp['component_product_id'], (int) $comp['component_variation_id'], $locationId, $restoreQty, false);
+                    StockService::releaseFifoLines($db, $businessId, $locationId, (int) $comp['component_variation_id'], $restoreQty, 'quantity_sold');
+                }
+                return;
+            }
+        }
+        StockService::adjustLocationStock($db, $productId, $variationId, $locationId, $qty, false);
+        StockService::releaseFifoLines($db, $businessId, $locationId, $variationId, $qty, 'quantity_sold');
+    }
+
+    public static function consumeLineStock(
+        PDO $db,
+        int $businessId,
+        int $locationId,
+        int $productId,
+        int $variationId,
+        float $qty,
+        bool $preventNegative
+    ): void {
+        if ($qty <= 0) {
+            return;
+        }
+        $ptStmt = $db->prepare('SELECT type, enable_stock FROM products WHERE id = :pid AND business_id = :biz LIMIT 1');
+        $ptStmt->execute([':pid' => $productId, ':biz' => $businessId]);
+        $pRow = $ptStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$pRow || (int) ($pRow['enable_stock'] ?? 0) !== 1) {
+            return;
+        }
+        if (($pRow['type'] ?? 'single') === 'combo') {
+            $cStmt = $db->prepare(
+                'SELECT ci.component_product_id, ci.component_variation_id, ci.quantity AS combo_qty, p.enable_stock
+                 FROM combo_product_items ci
+                 INNER JOIN products p ON p.id = ci.component_product_id AND p.business_id = :biz
+                 WHERE ci.business_id = :biz2 AND ci.product_id = :pid'
+            );
+            $cStmt->execute([':biz' => $businessId, ':biz2' => $businessId, ':pid' => $productId]);
+            $comps = $cStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            if (!empty($comps)) {
+                foreach ($comps as $comp) {
+                    if ((int) ($comp['enable_stock'] ?? 1) !== 1) {
+                        continue;
+                    }
+                    $deductQty = $qty * max(0.0001, (float) ($comp['combo_qty'] ?? 1));
+                    StockService::consumeFifoLines($db, $businessId, $locationId, (int) $comp['component_variation_id'], $deductQty, 'quantity_sold');
+                    StockService::adjustLocationStock($db, (int) $comp['component_product_id'], (int) $comp['component_variation_id'], $locationId, -$deductQty, $preventNegative);
+                }
+                return;
+            }
+        }
+        StockService::consumeFifoLines($db, $businessId, $locationId, $variationId, $qty, 'quantity_sold');
+        StockService::adjustLocationStock($db, $productId, $variationId, $locationId, -$qty, $preventNegative);
+    }
+
     public static function getOpenRegister(PDO $db, int $businessId, int $userId): ?array
     {
         $stmt = $db->prepare(
@@ -197,7 +282,7 @@ final class SalesService
         string $payMethod,
         string $txType
     ): void {
-        if ($amount <= 0) {
+        if ($amount <= 0 || strtolower(trim($payMethod)) === 'advance') {
             return;
         }
         $stmt = $db->prepare(
@@ -295,21 +380,13 @@ final class SalesService
                 $oldLinesStmt->execute([':tx' => $existingId]);
                 foreach ($oldLinesStmt->fetchAll() as $ol) {
                     if ((int) $ol['enable_stock'] === 1 && (float) $ol['net_qty'] > 0) {
-                        StockService::adjustLocationStock(
-                            $db,
-                            (int) $ol['product_id'],
-                            (int) $ol['variation_id'],
-                            (int) $existingTx['location_id'],
-                            (float) $ol['net_qty'],
-                            false
-                        );
-                        StockService::releaseFifoLines(
+                        self::restoreLineStock(
                             $db,
                             $businessId,
                             (int) $existingTx['location_id'],
+                            (int) $ol['product_id'],
                             (int) $ol['variation_id'],
-                            (float) $ol['net_qty'],
-                            'quantity_sold'
+                            (float) $ol['net_qty']
                         );
                     }
                 }

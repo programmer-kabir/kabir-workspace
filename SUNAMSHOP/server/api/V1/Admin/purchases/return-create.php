@@ -47,26 +47,6 @@ if (isset($supRow['is_active']) && (int) $supRow['is_active'] === 0) {
 
 $txDate = BusinessRules::normalizeDateTime((string) ($input['transaction_date'] ?? ''));
 
-$docPath = null;
-if (!empty($_FILES['document']['tmp_name'])) {
-    $maxBytes = (int) Config::get('MAX_UPLOAD_BYTES', '20971520');
-    if ((int) $_FILES['document']['size'] > $maxBytes) {
-        Response::error('Document exceeds 20 MB limit.', 422);
-    }
-    $ext = strtolower(pathinfo((string) $_FILES['document']['name'], PATHINFO_EXTENSION));
-    if (!in_array($ext, ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'avif'], true)) {
-        Response::error('Unsupported document format (use PDF or image).', 422);
-    }
-    $dir = ImageService::publicRoot() . '/uploads/documents';
-    if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
-        Response::error('Unable to create document upload folder.', 500);
-    }
-    $fname = 'pr_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
-    if (move_uploaded_file($_FILES['document']['tmp_name'], $dir . '/' . $fname)) {
-        $docPath = 'uploads/documents/' . $fname;
-    }
-}
-
 $subTotal = 0.0;
 $parsed = [];
 foreach ($itemsRaw as $item) {
@@ -92,8 +72,41 @@ if (empty($parsed)) {
     Response::error('Valid return items required.', 422);
 }
 
+if ($taxId !== null) {
+    $tStmt = $pdo->prepare('SELECT amount FROM tax_rates WHERE id = :id AND business_id = :biz LIMIT 1');
+    $tStmt->execute([':id' => $taxId, ':biz' => $businessId]);
+    $tRate = $tStmt->fetchColumn();
+    if ($tRate === false) {
+        Response::error('Invalid tax rate selected.', 422);
+    }
+    $taxAmount = round($subTotal * ((float) $tRate / 100), 2);
+} else {
+    $taxAmount = max(0.0, $taxAmount);
+}
+
+$docPath = null;
+if (!empty($_FILES['document']['tmp_name'])) {
+    $maxBytes = (int) Config::get('MAX_UPLOAD_BYTES', '20971520');
+    if ((int) $_FILES['document']['size'] > $maxBytes) {
+        Response::error('Document exceeds 20 MB limit.', 422);
+    }
+    $ext = strtolower(pathinfo((string) $_FILES['document']['name'], PATHINFO_EXTENSION));
+    if (!in_array($ext, ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'avif'], true)) {
+        Response::error('Unsupported document format (use PDF or image).', 422);
+    }
+    $dir = ImageService::publicRoot() . '/uploads/documents';
+    if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
+        Response::error('Unable to create document upload folder.', 500);
+    }
+    $fname = 'pr_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+    if (move_uploaded_file($_FILES['document']['tmp_name'], $dir . '/' . $fname)) {
+        $docPath = 'uploads/documents/' . $fname;
+    }
+}
+
 $finalTotal = max(0, $subTotal + $taxAmount);
 
+try {
 $res = Database::transaction(function (PDO $db) use (
     $businessId, $locationId, $contactId, $authUser, $input,
     $txDate, $subTotal, $taxId, $taxAmount, $finalTotal, $docPath, $parsed
@@ -162,5 +175,11 @@ $res = Database::transaction(function (PDO $db) use (
 
     return ['id' => $txId, 'ref_no' => $refNo, 'final_total' => $finalTotal];
 });
+} catch (Throwable $e) {
+    if ($docPath !== null) {
+        ImageService::deleteRelativeFile($docPath);
+    }
+    throw $e;
+}
 
 Response::json($res, 201);

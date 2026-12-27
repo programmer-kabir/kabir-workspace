@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from '../../lib/api';
@@ -43,6 +43,13 @@ export function PosTerminalPage() {
   const [shippingStatus, setShippingStatus] = useState('');
   const [suspendedId, setSuspendedId] = useState<number | null>(null);
   const [saleNote, setSaleNote] = useState('');
+
+  // Clear suspended bill link if cashier manually empties the cart
+  useEffect(() => {
+    if (cart.length === 0 && suspendedId !== null) {
+      setSuspendedId(null);
+    }
+  }, [cart.length, suspendedId]);
 
   const [payModal, setPayModal] = useState(false);
   const [payments, setPayments] = useState<PaymentLineDraft[]>([
@@ -278,11 +285,18 @@ export function PosTerminalPage() {
         suspModal={suspModal}
         onCloseSuspModal={() => setSuspModal(false)}
         suspendedSales={regRes?.suspended_sales ?? []}
-        onResumeSuspended={(sId, locId, custId, lines) => {
+        taxRates={taxRates}
+        onResumeSuspended={(sId, locId, custId, lines, meta) => {
           setSuspendedId(sId);
           setLocationId(locId);
           setContactId(custId);
           setCart(lines);
+          setDiscType(meta.discount_type);
+          setDiscValue(meta.discount_amount);
+          setTaxId(meta.tax_id);
+          setShippingCharges(meta.shipping_charges);
+          setShippingStatus(meta.shipping_status);
+          setSaleNote(meta.additional_notes);
         }}
         historyModal={historyModal}
         onCloseHistoryModal={() => setHistoryModal(false)}

@@ -24,8 +24,24 @@ if ($status === 'final') {
     }
 }
 
-$result = Database::transaction(function (PDO $db) use ($authUser, $input): array {
-    return SalesService::createOrUpdateSale($db, $authUser, $input, true, !empty($input['id']) ? (int) $input['id'] : null);
+$existingId = !empty($input['id']) ? (int) $input['id'] : null;
+if ($existingId !== null) {
+    $chkStmt = $pdo->prepare(
+        'SELECT id, status, is_suspended FROM transactions WHERE id = :id AND business_id = :biz AND type = "sell" LIMIT 1'
+    );
+    $chkStmt->execute([':id' => $existingId, ':biz' => $businessId]);
+    $chkRow = $chkStmt->fetch(PDO::FETCH_ASSOC);
+    if (!$chkRow) {
+        Response::error('Suspended transaction not found.', 404);
+    }
+    $isSuspendedDraft = ($chkRow['status'] ?? '') === 'draft' && (int) ($chkRow['is_suspended'] ?? 0) === 1;
+    if (!$isSuspendedDraft) {
+        PermissionMiddleware::requirePermission($authUser, 'pos.update');
+    }
+}
+
+$result = Database::transaction(function (PDO $db) use ($authUser, $input, $existingId): array {
+    return SalesService::createOrUpdateSale($db, $authUser, $input, true, $existingId);
 });
 
 Response::json($result, 201);

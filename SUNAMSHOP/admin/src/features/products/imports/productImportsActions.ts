@@ -11,18 +11,30 @@ export function matchDraftsWithMeta(
         u.short_name.toLowerCase() === d.unit.toLowerCase() ||
         u.actual_name.toLowerCase() === d.unit.toLowerCase()
     );
-    const matchedCat = meta.categories?.find(
-      (c) =>
-        c.parent_id === 0 &&
-        d.category !== '' &&
-        c.name.toLowerCase().includes(d.category.toLowerCase())
-    );
-    const matchedSub = meta.categories?.find(
-      (c) =>
-        c.parent_id > 0 &&
-        d.sub_category !== '' &&
-        c.name.toLowerCase().includes(d.sub_category.toLowerCase())
-    );
+    const matchedCat =
+      d.category.trim() !== ''
+        ? meta.categories?.find(
+            (c) => c.parent_id === 0 && c.name.toLowerCase() === d.category.trim().toLowerCase()
+          ) ??
+          meta.categories?.find(
+            (c) => c.parent_id === 0 && c.name.toLowerCase().includes(d.category.trim().toLowerCase())
+          )
+        : undefined;
+    const matchedSub =
+      d.sub_category.trim() !== ''
+        ? meta.categories?.find(
+            (c) =>
+              c.parent_id > 0 &&
+              (!matchedCat || c.parent_id === matchedCat.id) &&
+              c.name.toLowerCase() === d.sub_category.trim().toLowerCase()
+          ) ??
+          meta.categories?.find(
+            (c) =>
+              c.parent_id > 0 &&
+              (!matchedCat || c.parent_id === matchedCat.id) &&
+              c.name.toLowerCase().includes(d.sub_category.trim().toLowerCase())
+          )
+        : undefined;
     return {
       ...d,
       unit: matchedUnit?.short_name ?? d.unit,

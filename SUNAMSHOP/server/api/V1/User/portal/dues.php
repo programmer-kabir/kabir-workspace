@@ -51,10 +51,14 @@ if (!empty($contacts)) {
     $payAgg = $pdo->prepare(
         "SELECT COALESCE(SUM(tp.amount), 0)
          FROM transaction_payments tp
-         INNER JOIN transactions t ON t.id = tp.transaction_id
-         WHERE t.contact_id IN ({$inPlaceholders}) AND t.type = 'sell' AND t.status = 'final'"
+         LEFT JOIN transactions t ON t.id = tp.transaction_id
+         WHERE (
+           (t.contact_id IN ({$inPlaceholders}) AND t.type = 'sell' AND t.status = 'final')
+           OR (tp.transaction_id IS NULL AND tp.contact_id IN ({$inPlaceholders}) AND tp.is_return = 0
+               AND (tp.payment_ref_no IS NULL OR (tp.payment_ref_no NOT LIKE 'ADV-%' AND tp.payment_ref_no NOT LIKE 'PP-%')))
+         )"
     );
-    $payAgg->execute($contactIds);
+    $payAgg->execute(array_merge($contactIds, $contactIds));
     $totalPaid = (float) $payAgg->fetchColumn();
 
     $netDue = max(0.0, round($openingBalance + $totalPurchases - $totalReturns - $totalPaid - $advanceBalance, 2));

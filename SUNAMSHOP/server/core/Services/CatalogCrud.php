@@ -149,21 +149,31 @@ final class CatalogCrud
 
         $imagePath = null;
         if (!empty($_FILES[$fileField]['tmp_name'])) {
+            $err = (int) ($_FILES[$fileField]['error'] ?? UPLOAD_ERR_OK);
+            if ($err !== UPLOAD_ERR_OK) {
+                Response::error('Image upload failed (check file size/limit).', 422);
+            }
+            $tmp = (string) $_FILES[$fileField]['tmp_name'];
+            if (!is_uploaded_file($tmp)) {
+                Response::error('Invalid uploaded image source.', 422);
+            }
             $maxBytes = (int) Config::get('MAX_UPLOAD_BYTES', '20971520');
             if ((int) $_FILES[$fileField]['size'] > $maxBytes) {
                 Response::error('Uploaded image exceeds 20 MB limit.', 422);
             }
-            $ext = strtolower(pathinfo((string) $_FILES[$fileField]['name'], PATHINFO_EXTENSION));
-            if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true)) {
+            $finfo = new finfo(FILEINFO_MIME_TYPE);
+            $mime = $finfo->file($tmp) ?: '';
+            $mimeMap = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'image/gif' => 'gif'];
+            if (!isset($mimeMap[$mime])) {
                 Response::error('Unsupported image format (use JPG, PNG, WEBP, or GIF).', 422);
             }
             $publicRoot = ImageService::publicRoot();
             $dir = $publicRoot . '/uploads/' . $subdir;
-            if (!is_dir($dir)) {
-                mkdir($dir, 0755, true);
+            if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
+                Response::error('Unable to create upload folder.', 500);
             }
-            $fname = $prefix . '_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
-            if (move_uploaded_file($_FILES[$fileField]['tmp_name'], $dir . '/' . $fname)) {
+            $fname = $prefix . '_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $mimeMap[$mime];
+            if (move_uploaded_file($tmp, $dir . '/' . $fname)) {
                 $imagePath = 'uploads/' . $subdir . '/' . $fname;
             }
         }

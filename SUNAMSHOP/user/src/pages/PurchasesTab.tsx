@@ -902,8 +902,8 @@ export function PurchasesTab({ onReorder }: { onReorder?: () => void } = {}) {
                     <div className="flex justify-between font-bold text-emerald-700">
                       <span>
                         {bn
-                          ? `ইনভেস্টর এক্সট্রা ডিসকাউন্ট (${detail.invoice.investor_discount_percent ?? 2}%)`
-                          : `Investor Extra Discount (${detail.invoice.investor_discount_percent ?? 2}%)`}
+                          ? `ইনভেস্টর এক্সট্রা ডিসকাউন্ট (${detail.invoice.investor_discount_percent ?? 0}%)`
+                          : `Investor Extra Discount (${detail.invoice.investor_discount_percent ?? 0}%)`}
                       </span>
                       <span className="tabular-nums">
                         -{formatMoney(detail.invoice.investor_discount_amount)}

@@ -189,6 +189,14 @@ $stmt = $pdo->prepare(
      )'
 );
 
+$cgId = !empty($input['customer_group_id']) ? (int) $input['customer_group_id'] : null;
+if ($cgId !== null) {
+    $cgChk = $pdo->prepare('SELECT id FROM customer_groups WHERE id = :gid AND business_id = :biz LIMIT 1');
+    $cgChk->execute([':gid' => $cgId, ':biz' => $businessId]);
+    if (!$cgChk->fetch()) {
+        Response::error('Invalid customer group.', 422);
+    }
+}
 $stmt->execute([
     ':biz'        => $businessId,
     ':user_id'    => $userId,
@@ -206,7 +214,7 @@ $stmt->execute([
     ':pt_type'    => in_array($input['pay_term_type'] ?? '', ['days', 'months'], true) ? $input['pay_term_type'] : null,
     ':credit'     => isset($input['credit_limit']) && $input['credit_limit'] !== '' ? (float) $input['credit_limit'] : null,
     ':opening'    => (float) ($input['opening_balance'] ?? 0),
-    ':cg_id'      => !empty($input['customer_group_id']) ? (int) $input['customer_group_id'] : null,
+    ':cg_id'      => $cgId,
     ':addr1'      => trim((string) ($input['address_line_1'] ?? '')),
     ':addr2'      => trim((string) ($input['address_line_2'] ?? '')),
     ':city'       => trim((string) ($input['city'] ?? '')),

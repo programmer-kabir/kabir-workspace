@@ -17,6 +17,11 @@ $locationId = (int) ($input['location_id'] ?? 0);
 if ($locationId <= 0) {
     Response::error('Business location is required.', 422);
 }
+$locChk = $pdo->prepare('SELECT id FROM business_locations WHERE id = :id AND business_id = :biz LIMIT 1');
+$locChk->execute([':id' => $locationId, ':biz' => $businessId]);
+if (!$locChk->fetch()) {
+    Response::error('Invalid business location.', 422);
+}
 BusinessRules::enforceLocationAccess($authUser, $locationId);
 
 $linesRaw = (array) ($input['lines'] ?? []);

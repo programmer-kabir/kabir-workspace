@@ -283,7 +283,13 @@ export function ContactViewPage() {
           />
         )}
 
-        {tab === 'documents' && <ContactDocumentsTab isBn={isBn} contactId={c.id} />}
+        {tab === 'documents' && (
+          <ContactDocumentsTab
+            isBn={isBn}
+            contactId={c.id}
+            permPrefix={c.type === 'supplier' ? 'supplier' : c.type === 'both' ? 'both' : 'customer'}
+          />
+        )}
       </div>
 
       <ReceiptPrintModal

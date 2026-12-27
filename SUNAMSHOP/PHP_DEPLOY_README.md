@@ -25,8 +25,10 @@
 
 ---
 
-### ধাপ ৩: Templates (`api.sunamshop.com/templates/`) — ২টি ফাইল
+### ধাপ ৩: Templates (`api.sunamshop.com/templates/`) — ৪টি ফাইল
 - [ ] `server/templates/card_pdf.php` — Phase 1 QA: PDF কার্ডে `2%` ফ্ল্যাট ডিসকাউন্ট লেখা সরানো।
+- [ ] `server/templates/certificate.php` — Final QA: সার্টিফিকেটে `২% বাজার ডিসকাউন্ট` লেখা সরানো।
+- [ ] `server/templates/contract_bn.php` — Final QA: বাংলা চুক্তিপত্রে ধারা ৯ অনুযায়ী `ফ্ল্যাট ডিসকাউন্ট নেই` আপডেট।
 - [ ] `server/templates/contract_en.php` — Phase 1 QA: চুক্তিপত্রে ধারা ৯ অনুযায়ী `No Flat Discount Policy` আপডেট।
 
 ---
@@ -79,19 +81,24 @@
 
 ---
 
-### ধাপ ৮: Sales, Expenses, Stock & User Portal — ১০টি ফাইল
-- [ ] `server/api/V1/Admin/sales/update.php` — Phase 4: `normalizeDateTime()`।
-- [ ] `server/api/V1/Admin/sales/import.php` — Phase 4: ১৫টি কলাম (`customer_address`, `product_unit`), `customer_email` ম্যাচ, SKU warning, collision-safe `batchId`, এবং `DELETE` batch rollback।
+### ধাপ ৮: POS, Sales, Expenses, Stock & User Portal — ১৫টি ফাইল
+- [ ] `server/api/V1/Admin/pos/create.php` — Final QA: `$input['id']` দিলে `suspended draft` বা `pos.update` RBAC যাচাই।
+- [ ] `server/api/V1/Admin/sales/delete.php` — Final QA: `SalesService::restoreLineStock()` (combo কম্পোনেন্ট স্টক রিস্টোর)।
+- [ ] `server/api/V1/Admin/sales/returns.php` — Final QA: `POST`-এ `normalizeDateTime()` + combo স্টক রিস্টোর; `DELETE`-এ `business_id` লক, `enforceLocationAccess`, edit-days, স্টক/FIFO/রিফান্ড/parent রিভার্সাল।
+- [ ] `server/api/V1/Admin/sales/update.php` — Phase 4 + Final QA: `normalizeDateTime()` এবং `sell.create` সরিয়ে write RBAC (`sell.update`, `pos.update`)।
+- [ ] `server/api/V1/Admin/sales/import.php` — Phase 4 + Final QA: ১৫টি কলাম (`customer_address`, `product_unit`), `customer_email` ম্যাচ, SKU warning, collision-safe `batchId`, এবং `DELETE` batch rollback (`restoreLineStock`)।
 - [ ] `server/api/V1/Admin/sales/quotations.php` — Phase 4: `product_id` ফিল্টার যোগ।
-- [ ] `server/api/V1/Admin/sales/shipments.php` — Phase 4: `PUT`-এ `enforceLocationAccess`।
-- [ ] `server/api/V1/Admin/expenses/create.php` — Phase 4: `normalizeDateTime()`।
+- [ ] `server/api/V1/Admin/sales/shipments.php` — Phase 4 + Final QA: `PUT`-এ `enforceLocationAccess` ও শুধু `sell.update` পারমিশন।
+- [ ] `server/api/V1/Admin/expenses/create.php` — Phase 4 + Final QA: `normalizeDateTime()` ও `location_id` টেন্যান্ট চেক।
 - [ ] `server/api/V1/Admin/expenses/update.php` — Phase 4: `normalizeDateTime()`।
 - [ ] `server/api/V1/Admin/stock/adjustments.php` — Phase 4: `DELETE`-এ `releaseFifoLines('quantity_adjusted')`, `enforceLocationAccess`, `enforceTransactionEditDays`।
-- [ ] `server/api/V1/Admin/stock/adjustment-create.php` — Phase 4: `normalizeDateTime()`।
-- [ ] `server/api/V1/Admin/stock/transfer-create.php` — Phase 4: `normalizeDateTime()`।
+- [ ] `server/api/V1/Admin/stock/adjustment-create.php` — Phase 4 + Final QA: `normalizeDateTime()` ও `location_id` টেন্যান্ট চেক।
+- [ ] `server/api/V1/Admin/stock/transfer-create.php` — Phase 4 + Final QA: `normalizeDateTime()` ও `from`/`to` `location_id` টেন্যান্ট চেক।
 - [ ] `server/api/V1/User/portal/place-order.php` — Phase 2 QA: undefined `$preferredMethod` → `$payMethod` ফিক্স।
+- [ ] `server/api/V1/User/portal/dues.php` — Final QA: unlinked opening-balance পেমেন্ট `total_paid`-এ যুক্ত (`ADV-`/`PP-` বাদে)।
+- [ ] `server/api/V1/User/portal/overview.php` — Final QA: unlinked opening-balance পেমেন্ট `total_paid`-এ যুক্ত (`ADV-`/`PP-` বাদে)।
 
 ---
 
-**মোট:** **২টি SQL Migration** + **৪৭টি PHP ফাইল** (৪টি নতুন ফাইল সহ)।  
-**সর্বশেষ যাচাই:** সব PHP ফাইলে `php -l` পাস (`0` syntax error), `admin/` ও `user/`-এ `tsc --noEmit` এবং `npm run build` পাস।
+**মোট:** **২টি SQL Migration** + **৫৪টি PHP ফাইল** (৪টি নতুন ফাইল সহ)।  
+**সর্বশেষ যাচাই:** সব ৫৪টি PHP ফাইলে `php -l` পাস (`0` syntax error), `admin/` ও `user/`-এ `tsc --noEmit` এবং `npm run build` পাস।

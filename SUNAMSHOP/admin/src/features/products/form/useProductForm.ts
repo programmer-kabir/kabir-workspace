@@ -158,12 +158,15 @@ export function useProductForm(isBn: boolean, id?: string) {
   }, [detailRes]);
 
   const recalcSellFromMargin = (ppStr: string, mStr: string) => {
-    setSellPrice((Number(ppStr || 0) * (1 + Number(mStr || 0) / 100)).toFixed(2));
+    const baseExcl = Number(ppStr || 0) * (1 + Number(mStr || 0) / 100);
+    const val = taxType === 'inclusive' && taxRate > 0 ? baseExcl * (1 + taxRate / 100) : baseExcl;
+    setSellPrice(val.toFixed(2));
   };
 
   const recalcMarginFromSell = (ppStr: string, spStr: string) => {
     const pp = Number(ppStr || 0);
-    if (pp > 0) setMarginPercent((((Number(spStr || 0) - pp) / pp) * 100).toFixed(2));
+    const spExcl = taxType === 'inclusive' && taxRate > 0 ? Number(spStr || 0) / (1 + taxRate / 100) : Number(spStr || 0);
+    if (pp > 0) setMarginPercent((((spExcl - pp) / pp) * 100).toFixed(2));
   };
 
   const updateVar = (idx: number, patch: Partial<VariationRow>) => {

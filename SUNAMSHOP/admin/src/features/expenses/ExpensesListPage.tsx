@@ -169,7 +169,7 @@ export function ExpensesListPage() {
             )}
           </button>
 
-          <Can permission="expense.create">
+          <Can permission="expense.manage">
             <Link
               to="/expenses/create"
               style={{
