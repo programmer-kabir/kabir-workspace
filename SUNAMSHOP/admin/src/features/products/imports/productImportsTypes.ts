@@ -119,6 +119,16 @@ export function mapCsvRowsToDrafts(
       const rawTaxType = (r[idx('tax_type')] ?? '').trim().toLowerCase();
       const rawManageStock = (r[idx('manage_stock')] ?? '1').trim().toLowerCase();
       const rawNfs = (r[idx('not_for_selling')] ?? '').trim().toLowerCase();
+      const rawPType = (r[idx('product_type')] ?? 'single').trim().toLowerCase();
+      const rawPurchasePrice = (r[idx('purchase_price')] ?? '0').trim();
+      const rawProfitPct = (r[idx('profit_percent')] ?? '').trim();
+      const rawSellPrice = (r[idx('sell_price')] ?? r[idx('selling_price')] ?? '').trim();
+      const computedSellPrice =
+        rawSellPrice !== ''
+          ? rawSellPrice
+          : rawProfitPct !== '' && !Number.isNaN(Number(rawProfitPct))
+            ? ((Number(rawPurchasePrice) || 0) * (1 + Number(rawProfitPct) / 100)).toFixed(2)
+            : '0';
 
       return {
         id: `${Date.now()}-${i}`,
@@ -128,8 +138,8 @@ export function mapCsvRowsToDrafts(
         unit: matchedUnit?.short_name ?? rawUnit,
         category: matchedCat?.name ?? rawCat,
         sub_category: matchedSub?.name ?? rawSub,
-        purchase_price: (r[idx('purchase_price')] ?? '0').trim(),
-        sell_price: (r[idx('sell_price')] ?? r[idx('selling_price')] ?? '0').trim(),
+        purchase_price: rawPurchasePrice,
+        sell_price: computedSellPrice,
         opening_stock: (r[idx('opening_stock')] ?? '0').trim(),
         alert_quantity: (r[idx('alert_quantity')] ?? '10').trim(),
         description: (r[idx('description')] ?? '').trim(),
@@ -137,7 +147,7 @@ export function mapCsvRowsToDrafts(
         brand_id: matchedBrand ? String(matchedBrand.id) : '',
         warranty_id: '',
         tax_id: '',
-        product_type: 'single' as const,
+        product_type: rawPType === 'variable' ? ('variable' as const) : ('single' as const),
         tax_type: rawTaxType === 'inclusive' ? ('inclusive' as const) : ('exclusive' as const),
         enable_stock: !['0', 'false', 'no'].includes(rawManageStock),
         not_for_selling: ['1', 'true', 'yes'].includes(rawNfs),

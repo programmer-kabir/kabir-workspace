@@ -85,21 +85,44 @@ if ($taxId !== null) {
 }
 
 $docPath = null;
-if (!empty($_FILES['document']['tmp_name'])) {
-    $maxBytes = (int) Config::get('MAX_UPLOAD_BYTES', '20971520');
-    if ((int) $_FILES['document']['size'] > $maxBytes) {
-        Response::error('Document exceeds 20 MB limit.', 422);
-    }
-    $ext = strtolower(pathinfo((string) $_FILES['document']['name'], PATHINFO_EXTENSION));
-    if (!in_array($ext, ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'avif'], true)) {
-        Response::error('Unsupported document format (use PDF or image).', 422);
-    }
-    $dir = ImageService::publicRoot() . '/uploads/documents';
-    if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
-        Response::error('Unable to create document upload folder.', 500);
-    }
-    $fname = 'pr_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
-    if (move_uploaded_file($_FILES['document']['tmp_name'], $dir . '/' . $fname)) {
+if (isset($_FILES['document']) && is_array($_FILES['document'])) {
+    $dFile = $_FILES['document'];
+    $dErr  = (int) ($dFile['error'] ?? UPLOAD_ERR_NO_FILE);
+    if ($dErr !== UPLOAD_ERR_NO_FILE) {
+        if ($dErr !== UPLOAD_ERR_OK) {
+            Response::error('Document upload failed (check file size limit).', 422);
+        }
+        $maxBytes = (int) Config::get('MAX_UPLOAD_BYTES', '20971520');
+        $dSize    = (int) ($dFile['size'] ?? 0);
+        $dTmp     = (string) ($dFile['tmp_name'] ?? '');
+        if ($dSize <= 0 || $dSize > $maxBytes) {
+            Response::error('Document must be between 1 byte and 20 MB.', 422);
+        }
+        if ($dTmp === '' || !is_uploaded_file($dTmp)) {
+            Response::error('Invalid document upload.', 422);
+        }
+        $finfo = new finfo(FILEINFO_MIME_TYPE);
+        $dMime = $finfo->file($dTmp) ?: '';
+        $allowedMimes = [
+            'application/pdf' => 'pdf',
+            'image/jpeg'      => 'jpg',
+            'image/png'       => 'png',
+            'image/webp'      => 'webp',
+            'image/gif'       => 'gif',
+            'image/bmp'       => 'bmp',
+            'image/avif'      => 'avif',
+        ];
+        if (!isset($allowedMimes[$dMime])) {
+            Response::error('Unsupported document format (use valid PDF or image).', 422);
+        }
+        $dir = ImageService::publicRoot() . '/uploads/documents';
+        if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
+            Response::error('Unable to create document upload folder.', 500);
+        }
+        $fname = 'pr_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $allowedMimes[$dMime];
+        if (!move_uploaded_file($dTmp, $dir . '/' . $fname)) {
+            Response::error('Failed to store document file.', 500);
+        }
         $docPath = 'uploads/documents/' . $fname;
     }
 }

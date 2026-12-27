@@ -53,6 +53,7 @@ export function useProductForm(isBn: boolean, id?: string) {
   const [customFields, setCustomFields] = useState<Record<string, string>>({});
   const [brochureFile, setBrochureFile] = useState<File | null>(null);
   const [existingBrochure, setExistingBrochure] = useState<string | null>(null);
+  const [removeBrochure, setRemoveBrochure] = useState(false);
   const [comboItems, setComboItems] = useState<ComboItemRow[]>([]);
   const [purchasePrice, setPurchasePrice] = useState('0');
   const [marginPercent, setMarginPercent] = useState('25.00');
@@ -114,6 +115,7 @@ export function useProductForm(isBn: boolean, id?: string) {
     setExpiryPeriod(p.expiry_period !== null && p.expiry_period !== undefined ? String(p.expiry_period) : '');
     setExpiryPeriodType(p.expiry_period_type ? String(p.expiry_period_type) : '');
     setExistingBrochure(p.brochure_path ? String(p.brochure_path) : null);
+    setRemoveBrochure(false);
     if (p.custom_fields_json && typeof p.custom_fields_json === 'object') {
       const cfMap: Record<string, string> = {};
       Object.entries(p.custom_fields_json as Record<string, unknown>).forEach(([k, val]) => {
@@ -198,6 +200,7 @@ export function useProductForm(isBn: boolean, id?: string) {
         expiry_period_type: expiryPeriodType,
         custom_fields: customFields,
         name_en: nameEn, description, description_en: descriptionEn,
+        ...(isEdit && removeBrochure && !brochureFile ? { remove_brochure: 1 } : {}),
       };
       if (type === 'combo') {
         payload.combo_items = comboItems.map((ci) => ({
@@ -242,7 +245,7 @@ export function useProductForm(isBn: boolean, id?: string) {
       if (afterAction === 'add_another') {
         setName(''); setNameEn(''); setSku(''); setOpeningStock('0');
         setDescription(''); setDescriptionEn(''); setImageFile(null);
-        setExistingImage(null); setBrochureFile(null); setExistingBrochure(null);
+        setExistingImage(null); setBrochureFile(null); setExistingBrochure(null); setRemoveBrochure(false);
         setComboItems([]); setCustomFields({});
         setWeight(''); setRack(''); setRowPos(''); setPosition('');
         setExpiryPeriod(''); setExpiryPeriodType(''); setEnableImei(false);
@@ -314,7 +317,7 @@ export function useProductForm(isBn: boolean, id?: string) {
     notForSelling, setNotForSelling, type, setType, taxId, setTaxId, taxType, setTaxType,
     warrantyId, setWarrantyId, weight, setWeight, rack, setRack, rowPos, setRowPos,
     position, setPosition, expiryPeriod, setExpiryPeriod, expiryPeriodType, setExpiryPeriodType,
-    customFields, setCustomFields, brochureFile, setBrochureFile, existingBrochure,
+    customFields, setCustomFields, brochureFile, setBrochureFile, existingBrochure, removeBrochure, setRemoveBrochure,
     comboItems, setComboItems,
     purchasePrice, setPurchasePrice, marginPercent, setMarginPercent, sellPrice, setSellPrice,
     openingStock, setOpeningStock, variations, setVariations, description, setDescription,

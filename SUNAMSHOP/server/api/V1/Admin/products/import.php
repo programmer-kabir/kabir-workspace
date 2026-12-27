@@ -6,10 +6,10 @@ $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
 if ($method === 'GET' && isset($_GET['template'])) {
     CsvHelper::sendCsvDownload('import_products_template.csv', [
-        'name', 'brand', 'unit', 'category', 'sub_category', 'sku', 'barcode_type',
+        'name', 'name_en', 'brand', 'unit', 'category', 'sub_category', 'sku', 'barcode_type',
         'manage_stock', 'alert_quantity', 'product_type', 'tax_type',
         'purchase_price', 'profit_percent', 'selling_price', 'opening_stock',
-        'description', 'not_for_selling', 'custom_field_1', 'custom_field_2',
+        'description', 'description_en', 'not_for_selling', 'custom_field_1', 'custom_field_2',
         'custom_field_3', 'custom_field_4',
     ]);
 }
@@ -119,13 +119,16 @@ Database::transaction(function (PDO $db) use ($rows, $businessId, $authUser, $de
 
         $dpp         = (float) ($r['purchase_price'] ?? 0);
         $margin      = (float) ($r['profit_percent'] ?? 25);
-        $dsp         = ($r['selling_price'] ?? '') !== '' ? (float) $r['selling_price'] : $dpp * (1 + $margin / 100);
+        $rawSell     = $r['selling_price'] ?? $r['sell_price'] ?? '';
+        $dsp         = trim((string) $rawSell) !== '' ? (float) $rawSell : $dpp * (1 + $margin / 100);
         $openQty     = max(0.0, (float) ($r['opening_stock'] ?? 0));
         $enableStock = !in_array(strtolower(trim((string) ($r['manage_stock'] ?? '1'))), ['0', 'false', 'no'], true) ? 1 : 0;
         $rawBarcode  = strtoupper(trim((string) ($r['barcode_type'] ?? 'C128')));
         $barcodeType = in_array($rawBarcode, $allowedBarcodes, true) ? $rawBarcode : 'C128';
         $rawPType    = strtolower(trim((string) ($r['product_type'] ?? 'single')));
         $productType = in_array($rawPType, ['single', 'variable', 'combo'], true) ? $rawPType : 'single';
+        $nameEn      = trim((string) ($r['name_en'] ?? ''));
+        $descEn      = trim((string) ($r['description_en'] ?? ''));
         $customFields = [];
         for ($cf = 1; $cf <= 4; $cf++) {
             $cfVal = trim((string) ($r['custom_field_' . $cf] ?? ''));
@@ -136,24 +139,26 @@ Database::transaction(function (PDO $db) use ($rows, $businessId, $authUser, $de
         $customJson = !empty($customFields) ? json_encode($customFields, JSON_UNESCAPED_UNICODE) : null;
 
         $db->prepare(
-            'INSERT INTO products (business_id, name, type, unit_id, brand_id, category_id, sub_category_id, tax_type, enable_stock, alert_quantity, sku, barcode_type, not_for_selling, description, custom_fields_json)
-             VALUES (:biz, :name, :ptype, :unit, :brand, :cat, :subcat, :ttype, :estock, :alert, :sku, :btype, :nfs, :desc, :cfjson)'
+            'INSERT INTO products (business_id, name, name_en, type, unit_id, brand_id, category_id, sub_category_id, tax_type, enable_stock, alert_quantity, sku, barcode_type, not_for_selling, description, description_en, custom_fields_json)
+             VALUES (:biz, :name, :name_en, :ptype, :unit, :brand, :cat, :subcat, :ttype, :estock, :alert, :sku, :btype, :nfs, :desc, :desc_en, :cfjson)'
         )->execute([
-            ':biz'    => $businessId,
-            ':name'   => $name,
-            ':ptype'  => $productType,
-            ':unit'   => $unitId,
-            ':brand'  => $brandId,
-            ':cat'    => $catId,
-            ':subcat' => $subCatId,
-            ':ttype'  => strtolower(trim((string) ($r['tax_type'] ?? 'exclusive'))) === 'inclusive' ? 'inclusive' : 'exclusive',
-            ':estock' => $enableStock,
-            ':alert'  => (float) ($r['alert_quantity'] ?? 0),
-            ':sku'    => $sku,
-            ':btype'  => $barcodeType,
-            ':nfs'    => !empty($r['not_for_selling']) ? 1 : 0,
-            ':desc'   => $r['description'] ?? '',
-            ':cfjson' => $customJson,
+            ':biz'     => $businessId,
+            ':name'    => $name,
+            ':name_en' => $nameEn !== '' ? $nameEn : null,
+            ':ptype'   => $productType,
+            ':unit'    => $unitId,
+            ':brand'   => $brandId,
+            ':cat'     => $catId,
+            ':subcat'  => $subCatId,
+            ':ttype'   => strtolower(trim((string) ($r['tax_type'] ?? 'exclusive'))) === 'inclusive' ? 'inclusive' : 'exclusive',
+            ':estock'  => $enableStock,
+            ':alert'   => (float) ($r['alert_quantity'] ?? 0),
+            ':sku'     => $sku,
+            ':btype'   => $barcodeType,
+            ':nfs'     => !empty($r['not_for_selling']) ? 1 : 0,
+            ':desc'    => $r['description'] ?? '',
+            ':desc_en' => $descEn !== '' ? $descEn : null,
+            ':cfjson'  => $customJson,
         ]);
         $pid = (int) $db->lastInsertId();
 

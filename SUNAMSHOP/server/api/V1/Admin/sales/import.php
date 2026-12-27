@@ -161,8 +161,26 @@ Database::transaction(function (PDO $db) use ($rows, $businessId, $authUser, $de
          ) LIMIT 1"
     );
 
+    $taxByName = [];
+    $taxStmt = $db->prepare('SELECT id, name FROM tax_rates WHERE business_id = :biz');
+    $taxStmt->execute([':biz' => $businessId]);
+    foreach ($taxStmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $tr) {
+        $tKey = strtolower(trim((string) ($tr['name'] ?? '')));
+        if ($tKey !== '') {
+            $taxByName[$tKey] = (int) $tr['id'];
+        }
+    }
+
     foreach ($grouped as $invKey => $groupRows) {
         $first = $groupRows[0];
+        $rawSaleDate = trim((string) ($first['sale_date'] ?? ''));
+        $saleDate = BusinessRules::tryNormalizeDateTime($rawSaleDate);
+        if ($saleDate === null) {
+            $skipped += count($groupRows);
+            $warnings[] = "Invalid sale_date skipped ({$invKey}): {$rawSaleDate}";
+            continue;
+        }
+
         $contactId = $defCust;
         $cName  = trim((string) ($first['customer_name'] ?? ''));
         $cPhone = trim((string) ($first['customer_phone'] ?? ''));
@@ -198,7 +216,19 @@ Database::transaction(function (PDO $db) use ($rows, $businessId, $authUser, $de
             if ($unit !== '') {
                 $desc = $desc !== '' ? "{$desc} [Unit: {$unit}]" : "[Unit: {$unit}]";
             }
-            $items[] = [
+            $rawTax = trim((string) ($gr['item_tax'] ?? ''));
+            $lineTaxPayload = [];
+            if ($rawTax !== '') {
+                $tKey = strtolower($rawTax);
+                if (isset($taxByName[$tKey])) {
+                    $lineTaxPayload['tax_id'] = $taxByName[$tKey];
+                } elseif (is_numeric($rawTax)) {
+                    $lineTaxPayload['item_tax'] = max(0.0, (float) $rawTax);
+                } else {
+                    $warnings[] = "Unknown item_tax ignored: {$rawTax}";
+                }
+            }
+            $items[] = array_merge([
                 'product_id'                 => (int) $p['product_id'],
                 'variation_id'               => (int) $p['variation_id'],
                 'quantity'                   => (float) ($gr['quantity'] ?? 1),
@@ -206,7 +236,7 @@ Database::transaction(function (PDO $db) use ($rows, $businessId, $authUser, $de
                 'line_discount_type'         => 'fixed',
                 'line_discount_amount'       => (float) ($gr['item_discount'] ?? 0),
                 'sell_line_note'             => $desc,
-            ];
+            ], $lineTaxPayload);
         }
 
         if (empty($items)) {
@@ -215,7 +245,6 @@ Database::transaction(function (PDO $db) use ($rows, $businessId, $authUser, $de
         }
 
         $invNo = str_starts_with($invKey, 'ROW-') ? '' : $invKey;
-        $saleDate = BusinessRules::normalizeDateTime((string) ($first['sale_date'] ?? ''));
         SalesService::createOrUpdateSale($db, $authUser, [
             'location_id'      => !empty($first['location_id']) ? (int) $first['location_id'] : $defLoc,
             'contact_id'       => $contactId,

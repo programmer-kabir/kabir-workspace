@@ -17,11 +17,11 @@
 ---
 
 ### ধাপ ২: Core Services (`api.sunamshop.com/core/Services/`) — ৫টি ফাইল
-- [ ] `server/core/Services/BusinessRules.php` — Phase 4: শেয়ার্ড `normalizeDateTime()` (`datetime-local` `YYYY-MM-DDTHH:mm` → MySQL `DATETIME`)।
+- [ ] `server/core/Services/BusinessRules.php` — Phase 4 + Polish: শেয়ার্ড `tryNormalizeDateTime()` ও `normalizeDateTime()` (`datetime-local` `YYYY-MM-DDTHH:mm` → MySQL `DATETIME`)।
 - [ ] `server/core/Services/CatalogCrud.php` — Phase 2 QA: `units`-এ `base_unit_id` ownership/self-ref চেক + শেয়ার্ড `ImageService::publicRoot()`।
 - [ ] `server/core/Services/ImageService.php` — Phase 2/3 QA: `publicRoot()` public static + `deleteRelativeFile()` (path traversal সুরক্ষাসহ)।
 - [ ] `server/core/Services/InvestorService.php` — Phase 1 QA: কার্ড ইমেজে পুরোনো `2% LIFETIME DISCOUNT` লেখা সরানো।
-- [ ] `server/core/Services/SalesService.php` — Phase 1–4: `INVESTOR_DISCOUNT_PERCENT = 0.0`, combo প্রোডাক্ট বিক্রিতে কম্পোনেন্ট স্টক ডিডাকশন, `?int $transactionId` on `recordRegisterMovement`, inactive customer ব্লক (`$existingId`), এবং `normalizeDateTime()`।
+- [ ] `server/core/Services/SalesService.php` — Phase 1–4 + Polish: `INVESTOR_DISCOUNT_PERCENT = 0.0`, combo প্রোডাক্ট বিক্রিতে কম্পোনেন্ট স্টক ডিডাকশন, `?int $transactionId` on `recordRegisterMovement`, inactive customer ব্লক (`$existingId`), `normalizeDateTime()`, এবং নন-নেগেটিভ `item_tax` ফলব্যাক।
 
 ---
 
@@ -53,7 +53,7 @@
 - [ ] `server/api/V1/Admin/products/delete-all.php` — Phase 2 QA: delete-all-এ `combo_product_items` ও brochure ফাইল ক্লিনআপ।
 - [ ] `server/api/V1/Admin/products/variations.php` — Phase 2 QA: write RBAC ও `PUT` cross-tenant IDOR ফিক্স।
 - [ ] `server/api/V1/Admin/products/price-group-io.php` — Phase 2 QA: `POST` write RBAC ও export-এ `business_id` স্কোপিং।
-- [ ] `server/api/V1/Admin/products/import.php` — Phase 1 QA: `MAX(id)+1` SKU লুপ, `barcode_type`/`product_type`/`custom_fields_json`, এবং `opening_stock` ট্রানজেকশন/`purchase_lines`।
+- [ ] `server/api/V1/Admin/products/import.php` — Phase 1 QA + Polish: `MAX(id)+1` SKU লুপ, `name_en`/`description_en` টেমপ্লেট ও সেভ, `selling_price`/`sell_price` অ্যালিয়াস, `barcode_type`/`product_type`/`custom_fields_json`, এবং `opening_stock` ট্রানজেকশন/`purchase_lines`।
 
 ---
 
@@ -76,7 +76,7 @@
 - [ ] `server/api/V1/Admin/purchases/create.php` — Phase 3 & 4: inactive supplier ব্লক + `normalizeDateTime()`।
 - [ ] `server/api/V1/Admin/purchases/update.php` — Phase 4: `normalizeDateTime()`।
 - [ ] `server/api/V1/Admin/purchases/add-payment.php` — Phase 4: `normalizeDateTime()`।
-- [ ] `server/api/V1/Admin/purchases/return-create.php` — Phase 4: `tax_id`, `lot_number`, PDF সাপোর্ট (`ImageService::publicRoot()`), `enforceLocationAccess`, supplier ownership/active চেক, `normalizeDateTime()`।
+- [ ] `server/api/V1/Admin/purchases/return-create.php` — Phase 4 + Polish: `tax_id`, `lot_number`, PDF সাপোর্ট (`ImageService::publicRoot()`, `UPLOAD_ERR_OK`, `is_uploaded_file`, `finfo` MIME ভেরিফিকেশন), `enforceLocationAccess`, supplier ownership/active চেক, `normalizeDateTime()`।
 - [ ] `server/api/V1/Admin/purchases/returns.php` — Phase 4: `DELETE`-এ `releaseFifoLines('quantity_returned')`, `enforceLocationAccess`, `enforceTransactionEditDays`, ও settled payment গার্ড।
 
 ---
@@ -86,7 +86,7 @@
 - [ ] `server/api/V1/Admin/sales/delete.php` — Final QA: `SalesService::restoreLineStock()` (combo কম্পোনেন্ট স্টক রিস্টোর)।
 - [ ] `server/api/V1/Admin/sales/returns.php` — Final QA: `POST`-এ `normalizeDateTime()` + combo স্টক রিস্টোর; `DELETE`-এ `business_id` লক, `enforceLocationAccess`, edit-days, স্টক/FIFO/রিফান্ড/parent রিভার্সাল।
 - [ ] `server/api/V1/Admin/sales/update.php` — Phase 4 + Final QA: `normalizeDateTime()` এবং `sell.create` সরিয়ে write RBAC (`sell.update`, `pos.update`)।
-- [ ] `server/api/V1/Admin/sales/import.php` — Phase 4 + Final QA: ১৫টি কলাম (`customer_address`, `product_unit`), `customer_email` ম্যাচ, SKU warning, collision-safe `batchId`, এবং `DELETE` batch rollback (`restoreLineStock`)।
+- [ ] `server/api/V1/Admin/sales/import.php` — Phase 4 + Final QA + Polish: ১৫টি কলাম (`customer_address`, `product_unit`, `item_tax`), `customer_email` ম্যাচ, ভুল `sale_date` row skip + warning (`tryNormalizeDateTime`), SKU warning, collision-safe `batchId`, এবং `DELETE` batch rollback (`restoreLineStock`)।
 - [ ] `server/api/V1/Admin/sales/quotations.php` — Phase 4: `product_id` ফিল্টার যোগ।
 - [ ] `server/api/V1/Admin/sales/shipments.php` — Phase 4 + Final QA: `PUT`-এ `enforceLocationAccess` ও শুধু `sell.update` পারমিশন।
 - [ ] `server/api/V1/Admin/expenses/create.php` — Phase 4 + Final QA: `normalizeDateTime()` ও `location_id` টেন্যান্ট চেক।
@@ -95,8 +95,8 @@
 - [ ] `server/api/V1/Admin/stock/adjustment-create.php` — Phase 4 + Final QA: `normalizeDateTime()` ও `location_id` টেন্যান্ট চেক।
 - [ ] `server/api/V1/Admin/stock/transfer-create.php` — Phase 4 + Final QA: `normalizeDateTime()` ও `from`/`to` `location_id` টেন্যান্ট চেক।
 - [ ] `server/api/V1/User/portal/place-order.php` — Phase 2 QA: undefined `$preferredMethod` → `$payMethod` ফিক্স।
-- [ ] `server/api/V1/User/portal/dues.php` — Final QA: unlinked opening-balance পেমেন্ট `total_paid`-এ যুক্ত (`ADV-`/`PP-` বাদে)।
-- [ ] `server/api/V1/User/portal/overview.php` — Final QA: unlinked opening-balance পেমেন্ট `total_paid`-এ যুক্ত (`ADV-`/`PP-` বাদে)।
+- [ ] `server/api/V1/User/portal/dues.php` — Final QA + Polish: unlinked opening-balance পেমেন্ট `total_paid`-এ যুক্ত (`ADV-`/`PP-` বাদে) এবং `sell_return` রিফান্ড পেমেন্ট বিয়োগ (`Admin/contacts/show.php`-এর সাথে সামঞ্জস্য)।
+- [ ] `server/api/V1/User/portal/overview.php` — Final QA + Polish: unlinked opening-balance পেমেন্ট `total_paid`-এ যুক্ত (`ADV-`/`PP-` বাদে) এবং `sell_return` রিফান্ড পেমেন্ট বিয়োগ (`Admin/contacts/show.php`-এর সাথে সামঞ্জস্য)।
 
 ---
 

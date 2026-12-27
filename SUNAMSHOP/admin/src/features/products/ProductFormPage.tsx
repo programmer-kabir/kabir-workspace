@@ -157,6 +157,8 @@ export function ProductFormPage() {
         brochureFile={f.brochureFile}
         setBrochureFile={f.setBrochureFile}
         existingBrochure={f.existingBrochure}
+        removeBrochure={f.removeBrochure}
+        setRemoveBrochure={f.setRemoveBrochure}
         comboItems={f.comboItems}
         setComboItems={f.setComboItems}
         onApplyComboTotals={(pp, sp) => {

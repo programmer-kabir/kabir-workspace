@@ -100,10 +100,9 @@ final class BusinessRules
     }
 
     /**
-     * Normalizes 'YYYY-MM-DD', 'YYYY-MM-DDTHH:mm', 'YYYY-MM-DDTHH:mm:ss', or 'YYYY-MM-DD HH:mm(:ss)'
-     * into MySQL DATETIME 'YYYY-MM-DD HH:MM:SS'.
+     * Non-exiting variant of normalizeDateTime(); returns null when input is non-empty and malformed.
      */
-    public static function normalizeDateTime(?string $raw, ?string $fallback = null): string
+    public static function tryNormalizeDateTime(?string $raw, ?string $fallback = null): ?string
     {
         $val = trim((string) ($raw ?? ''));
         if ($val === '') {
@@ -120,6 +119,19 @@ final class BusinessRules
             $sec = isset($m[6]) && $m[6] !== '' ? $m[6] : '00';
             return sprintf('%s-%s-%s %s:%s:%s', $m[1], $m[2], $m[3], $m[4], $m[5], $sec);
         }
-        Response::error('Invalid date/time format.', 422);
+        return null;
+    }
+
+    /**
+     * Normalizes 'YYYY-MM-DD', 'YYYY-MM-DDTHH:mm', 'YYYY-MM-DDTHH:mm:ss', or 'YYYY-MM-DD HH:mm(:ss)'
+     * into MySQL DATETIME 'YYYY-MM-DD HH:MM:SS'.
+     */
+    public static function normalizeDateTime(?string $raw, ?string $fallback = null): string
+    {
+        $parsed = self::tryNormalizeDateTime($raw, $fallback);
+        if ($parsed === null) {
+            Response::error('Invalid date/time format.', 422);
+        }
+        return $parsed;
     }
 }

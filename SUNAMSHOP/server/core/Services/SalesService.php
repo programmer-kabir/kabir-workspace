@@ -437,7 +437,13 @@ final class SalesService
 
             $lineTaxId  = !empty($item['tax_id']) ? (int) $item['tax_id'] : null;
             $lineTaxPct = ($lineTaxId && isset($taxMap[$lineTaxId])) ? $taxMap[$lineTaxId] : 0.0;
-            $itemTax    = $afterDisc * ($lineTaxPct / 100);
+            if ($lineTaxId && isset($taxMap[$lineTaxId])) {
+                $itemTax = $afterDisc * ($lineTaxPct / 100);
+            } elseif (isset($item['item_tax']) && $item['item_tax'] !== '' && is_numeric($item['item_tax'])) {
+                $itemTax = max(0.0, (float) $item['item_tax']);
+            } else {
+                $itemTax = 0.0;
+            }
             $incTax     = $afterDisc + $itemTax;
             $lineTotal  = $qty * $incTax;
             $subTotal  += $lineTotal;

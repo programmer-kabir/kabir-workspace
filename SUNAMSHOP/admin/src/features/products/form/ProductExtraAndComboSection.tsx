@@ -31,6 +31,8 @@ interface ProductExtraAndComboSectionProps {
   brochureFile: File | null;
   setBrochureFile: (f: File | null) => void;
   existingBrochure: string | null;
+  removeBrochure: boolean;
+  setRemoveBrochure: (v: boolean) => void;
   comboItems: ComboItemRow[];
   setComboItems: Dispatch<SetStateAction<ComboItemRow[]>>;
   onApplyComboTotals: (purchaseSum: number, sellSum: number) => void;
@@ -62,6 +64,8 @@ export function ProductExtraAndComboSection({
   brochureFile,
   setBrochureFile,
   existingBrochure,
+  removeBrochure,
+  setRemoveBrochure,
   comboItems,
   setComboItems,
   onApplyComboTotals,
@@ -318,7 +322,11 @@ export function ProductExtraAndComboSection({
                 <input
                   type="file"
                   accept="application/pdf,image/jpeg,image/png,image/webp"
-                  onChange={(e) => setBrochureFile(e.target.files?.[0] ?? null)}
+                  onChange={(e) => {
+                    const next = e.target.files?.[0] ?? null;
+                    setBrochureFile(next);
+                    if (next) setRemoveBrochure(false);
+                  }}
                   className="hidden"
                 />
               </label>
@@ -331,15 +339,38 @@ export function ProductExtraAndComboSection({
                   <X className="w-3.5 h-3.5" />
                 </button>
               )}
-              {!brochureFile && brochureHref && (
-                <a
-                  href={brochureHref}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-indigo-600 font-semibold hover:underline"
-                >
-                  {isBn ? 'বর্তমান ব্রোশিওর দেখুন' : 'View Current Brochure'}
-                </a>
+              {!brochureFile && brochureHref && !removeBrochure && (
+                <div className="inline-flex items-center gap-2">
+                  <a
+                    href={brochureHref}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-indigo-600 font-semibold hover:underline"
+                  >
+                    {isBn ? 'বর্তমান ব্রোশিওর দেখুন' : 'View Current Brochure'}
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setRemoveBrochure(true)}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-500/10 text-rose-600 hover:bg-rose-500/20 font-semibold cursor-pointer"
+                    title={isBn ? 'ব্রোশিওর মুছে ফেলুন' : 'Remove brochure'}
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>{isBn ? 'মুছুন' : 'Remove'}</span>
+                  </button>
+                </div>
+              )}
+              {!brochureFile && brochureHref && removeBrochure && (
+                <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 font-semibold">
+                  <span>{isBn ? 'সেভ করলে ব্রোশিওর মুছে যাবে' : 'Will remove on save'}</span>
+                  <button
+                    type="button"
+                    onClick={() => setRemoveBrochure(false)}
+                    className="underline hover:text-rose-900 cursor-pointer"
+                  >
+                    {isBn ? 'বাতিল' : 'Undo'}
+                  </button>
+                </div>
               )}
             </div>
           </div>
