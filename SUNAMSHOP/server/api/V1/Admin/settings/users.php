@@ -78,6 +78,7 @@ if ($method === 'POST') {
     $allowLogin = !empty($input['allow_login']) ? 1 : 0;
     $username  = trim((string) ($input['username'] ?? $email));
     $password  = (string) ($input['password'] ?? '');
+    $confirmPw = array_key_exists('confirm_password', $input) ? (string) $input['confirm_password'] : null;
     $roleId    = !empty($input['role_id']) ? (int) $input['role_id'] : null;
 
     if ($firstName === '' || $email === '') {
@@ -85,6 +86,31 @@ if ($method === 'POST') {
     }
     if ($allowLogin && ($username === '' || strlen($password) < 6)) {
         Response::error('Username and password (min 6 chars) are required when login is allowed.', 422);
+    }
+    if ($confirmPw !== null && $password !== $confirmPw) {
+        Response::error('Password and Confirm Password do not match.', 422);
+    }
+    if ($roleId !== null && $roleId > 0) {
+        $rChk = $pdo->prepare('SELECT id, is_system FROM roles WHERE id = :id AND business_id = :biz LIMIT 1');
+        $rChk->execute([':id' => $roleId, ':biz' => $businessId]);
+        $rRow = $rChk->fetch(PDO::FETCH_ASSOC);
+        if (!$rRow) {
+            Response::error('Invalid role selected.', 422);
+        }
+        $callerIsAdmin = (($authUser['role_name'] ?? '') === 'admin' || in_array('*', $authUser['permissions'] ?? [], true));
+        if ((int) ($rRow['is_system'] ?? 0) === 1 && !$callerIsAdmin) {
+            Response::error('Forbidden: only a system Admin can assign the Admin role.', 403);
+        }
+    }
+    $validLocIds = [];
+    if (!empty($input['location_ids']) && is_array($input['location_ids'])) {
+        $rawLocs = array_values(array_unique(array_filter(array_map('intval', $input['location_ids']))));
+        if (!empty($rawLocs)) {
+            $ph = implode(',', array_fill(0, count($rawLocs), '?'));
+            $lChk = $pdo->prepare("SELECT id FROM business_locations WHERE business_id = ? AND id IN ({$ph})");
+            $lChk->execute(array_merge([$businessId], $rawLocs));
+            $validLocIds = array_map('intval', $lChk->fetchAll(PDO::FETCH_COLUMN) ?: []);
+        }
     }
     if ($username === '') {
         $username = $email;
@@ -158,7 +184,7 @@ if ($method === 'POST') {
             ':max_disc'     => isset($input['max_sales_discount_percent']) && $input['max_sales_discount_percent'] !== ''
                 ? (float) $input['max_sales_discount_percent'] : null,
             ':sel_contacts' => !empty($input['selected_contacts']) ? 1 : 0,
-            ':loc_ids'      => json_encode(array_values(array_map('intval', (array) ($input['location_ids'] ?? [])))),
+            ':loc_ids'      => json_encode($validLocIds),
             ':more_info'    => json_encode((array) ($input['more_info'] ?? []), JSON_UNESCAPED_UNICODE),
             ':bank'         => json_encode((array) ($input['bank_details'] ?? []), JSON_UNESCAPED_UNICODE),
             ':hrm'          => json_encode((array) ($input['hrm_details'] ?? []), JSON_UNESCAPED_UNICODE),
@@ -200,13 +226,29 @@ if ($method === 'PUT') {
         Response::error('Username already taken.', 422);
     }
 
-    $password = (string) ($input['password'] ?? '');
+    $password  = (string) ($input['password'] ?? '');
+    $confirmPw = array_key_exists('confirm_password', $input) ? (string) $input['confirm_password'] : null;
     if ($password !== '' && strlen($password) < 6) {
         Response::error('New password must be at least 6 characters.', 422);
+    }
+    if ($password !== '' && $confirmPw !== null && $password !== $confirmPw) {
+        Response::error('Password and Confirm Password do not match.', 422);
     }
 
     $phone = isset($input['phone']) ? trim((string) $input['phone']) : (string) ($existing['phone'] ?? '');
     $newRoleId = !empty($input['role_id']) ? (int) $input['role_id'] : (int) ($existing['role_id'] ?? 0);
+    if ($newRoleId > 0) {
+        $rChk = $pdo->prepare('SELECT id, is_system FROM roles WHERE id = :id AND business_id = :biz LIMIT 1');
+        $rChk->execute([':id' => $newRoleId, ':biz' => $businessId]);
+        $rRow = $rChk->fetch(PDO::FETCH_ASSOC);
+        if (!$rRow) {
+            Response::error('Invalid role selected.', 422);
+        }
+        $callerIsAdmin = (($authUser['role_name'] ?? '') === 'admin' || in_array('*', $authUser['permissions'] ?? [], true));
+        if ((int) ($rRow['is_system'] ?? 0) === 1 && !$callerIsAdmin && $newRoleId !== (int) ($existing['role_id'] ?? 0)) {
+            Response::error('Forbidden: only a system Admin can assign the Admin role.', 403);
+        }
+    }
 
     $userParams = [
         ':prefix'      => trim((string) ($input['prefix'] ?? $existing['prefix'] ?? '')),
@@ -232,10 +274,29 @@ if ($method === 'PUT') {
     $selContacts = isset($input['selected_contacts'])
         ? ((int) $input['selected_contacts'] ? 1 : 0)
         : (int) ($existing['selected_contacts'] ?? 0);
-    $locIds = json_encode(array_values(array_map('intval', (array) ($input['location_ids'] ?? []))));
-    $moreInfo = json_encode((array) ($input['more_info'] ?? []), JSON_UNESCAPED_UNICODE);
-    $bank = json_encode((array) ($input['bank_details'] ?? []), JSON_UNESCAPED_UNICODE);
-    $hrm = json_encode((array) ($input['hrm_details'] ?? []), JSON_UNESCAPED_UNICODE);
+    $locIds = is_string($existing['location_ids_json'] ?? null)
+        ? $existing['location_ids_json']
+        : json_encode(is_array($existing['location_ids_json'] ?? null) ? $existing['location_ids_json'] : []);
+    if (array_key_exists('location_ids', $input) && is_array($input['location_ids'])) {
+        $rawLocs = array_values(array_unique(array_filter(array_map('intval', $input['location_ids']))));
+        $validLocIds = [];
+        if (!empty($rawLocs)) {
+            $ph = implode(',', array_fill(0, count($rawLocs), '?'));
+            $lChk = $pdo->prepare("SELECT id FROM business_locations WHERE business_id = ? AND id IN ({$ph})");
+            $lChk->execute(array_merge([$businessId], $rawLocs));
+            $validLocIds = array_map('intval', $lChk->fetchAll(PDO::FETCH_COLUMN) ?: []);
+        }
+        $locIds = json_encode($validLocIds);
+    }
+    $moreInfo = array_key_exists('more_info', $input)
+        ? json_encode((array) $input['more_info'], JSON_UNESCAPED_UNICODE)
+        : (is_string($existing['more_info_json'] ?? null) ? $existing['more_info_json'] : json_encode((array) ($existing['more_info_json'] ?? []), JSON_UNESCAPED_UNICODE));
+    $bank = array_key_exists('bank_details', $input)
+        ? json_encode((array) $input['bank_details'], JSON_UNESCAPED_UNICODE)
+        : (is_string($existing['bank_details_json'] ?? null) ? $existing['bank_details_json'] : json_encode((array) ($existing['bank_details_json'] ?? []), JSON_UNESCAPED_UNICODE));
+    $hrm = array_key_exists('hrm_details', $input)
+        ? json_encode((array) $input['hrm_details'], JSON_UNESCAPED_UNICODE)
+        : (is_string($existing['hrm_details_json'] ?? null) ? $existing['hrm_details_json'] : json_encode((array) ($existing['hrm_details_json'] ?? []), JSON_UNESCAPED_UNICODE));
 
     $pdo->beginTransaction();
     try {

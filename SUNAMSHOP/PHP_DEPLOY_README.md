@@ -129,5 +129,14 @@
 
 ---
 
-**মোট:** **৩টি SQL Migration** + **৭১টি PHP ফাইল** (১১টি নতুন ফাইল সহ)।  
-**সর্বশেষ যাচাই:** Phase 1–5 Master Audit-এর সব ৩১টি আপডেটেড PHP ফাইলে `php -l` পাস (`FAIL=0`), `admin/`-এ `tsc --noEmit` এবং `npm run build` পাস।
+### ধাপ ১১: Phase 6 — Settings, Users & Invoice Layouts
+- [ ] `server/api/V1/Admin/settings/users.php` — `confirm_password`, `role_id`/`location_ids` টেন্যান্ট যাচাই, সিস্টেম `Admin` রোল প্রোটেকশন, এবং partial `PUT` সুরক্ষা।
+- [ ] `server/api/V1/Admin/settings/locations.php` — `GET`-এ `products`, `featured_products` (`receipt_settings_json`-এ মার্জ), ও `selling_price_group_id` টেন্যান্ট যাচাই।
+- [ ] `server/api/V1/Admin/settings/invoice-layouts.php` — Hostinger `ImageService::publicRoot()`, `finfo` MIME চেক, আলাদা `logo`/`letterhead`/`watermark` আপলোড ও ডিলিট ক্লিনআপ, এবং ব্যবহৃত লেআউট ডিলিট গার্ড।
+
+*(Phase 6-এর জন্য কোনো নতুন SQL Migration লাগবে না।)*
+
+---
+
+**মোট:** **৩টি SQL Migration** + **৭৩টি PHP ফাইল** (১১টি নতুন ফাইল সহ)।  
+**সর্বশেষ যাচাই:** Phase 6-এর সব ৩টি PHP ফাইলে `php -l` পাস (`FAIL=0`), `admin/` ও `user/`-এ `tsc --noEmit` এবং `npm run build` পাস।

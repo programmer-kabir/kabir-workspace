@@ -19,13 +19,21 @@ export function ReceiptDocumentCard({
   const layout = doc.layout ?? null;
   const ls = (layout?.settings ?? {}) as Record<string, unknown>;
   const logoUrl = layout?.show_logo ? resolveUploadUrl(layout.logo ?? s.business_logo) : null;
+  const letterheadUrl = ls.letterhead_path ? resolveUploadUrl(String(ls.letterhead_path)) : null;
+  const watermarkUrl = ls.watermark_path ? resolveUploadUrl(String(ls.watermark_path)) : null;
   const showBizName = layout ? Boolean(layout.show_business_name ?? 1) : true;
   const showLocName = layout ? layout.show_location_name !== 0 : true;
+  const showLandmark = ls.show_landmark !== false;
   const showCust = layout ? layout.show_customer !== 0 : true;
   const showPayInfo = layout ? layout.show_payment_info !== 0 : true;
   const showMobile = ls.show_mobile !== false;
   const showSku = ls.show_sku !== false;
   const showQr = Boolean(layout?.show_qr_code || ls.zatca_qr);
+  const qrFields = Array.isArray(ls.qr_fields) ? (ls.qr_fields as string[]) : ['business_name', 'invoice_no', 'date', 'total'];
+  const tblProdLabel = String(ls.table_product_label ?? 'Product');
+  const tblQtyLabel = String(ls.table_qty_label ?? 'Qty');
+  const tblPriceLabel = String(ls.table_price_label ?? 'Unit');
+  const tblSubLabel = String(ls.table_subtotal_label ?? 'Total');
   const subHeadings = [1, 2, 3, 4, 5]
     .map((idx) => String(ls[`sub_heading_${idx}`] ?? '').trim())
     .filter(Boolean);
@@ -58,9 +66,24 @@ export function ReceiptDocumentCard({
   }
 
   return (
-    <div className={`${containerClass} break-after-page`}>
-      <div className="text-center border-b border-dashed border-slate-300 pb-2 mb-2">
-        {logoUrl && (
+    <div className={`${containerClass} break-after-page relative overflow-hidden`}>
+      {watermarkUrl && (
+        <img
+          src={watermarkUrl}
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none select-none absolute inset-0 m-auto max-h-48 opacity-10 object-contain"
+        />
+      )}
+      <div className="relative z-10 text-center border-b border-dashed border-slate-300 pb-2 mb-2">
+        {letterheadUrl && (
+          <img
+            src={letterheadUrl}
+            alt="Letterhead"
+            className="w-full max-h-24 object-contain mb-1.5"
+          />
+        )}
+        {logoUrl && !letterheadUrl && (
           <img
             src={logoUrl}
             alt={s.business_name ?? 'Logo'}
@@ -69,7 +92,7 @@ export function ReceiptDocumentCard({
         )}
         {showBizName && <div className="font-bold text-sm">{s.business_name ?? 'সুনামশপ'}</div>}
         {showLocName && <div className="text-slate-600">{s.location_name ?? 'সুনামশপ'}</div>}
-        {s.location_landmark && <div className="text-slate-500">{s.location_landmark}</div>}
+        {showLandmark && s.location_landmark && <div className="text-slate-500">{s.location_landmark}</div>}
         {showMobile && s.location_mobile && (
           <div className="text-slate-500">Mobile: {s.location_mobile}</div>
         )}
@@ -86,7 +109,9 @@ export function ReceiptDocumentCard({
             ? 'PACKING SLIP'
             : s.status === 'quotation'
               ? String(ls.quotation_heading ?? 'QUOTATION')
-              : 'INVOICE'}
+              : s.status === 'proforma'
+                ? String(ls.proforma_heading ?? 'PROFORMA INVOICE')
+                : String(ls.invoice_heading ?? 'INVOICE')}
         </div>
       </div>
 
@@ -118,10 +143,10 @@ export function ReceiptDocumentCard({
         <thead>
           <tr className="border-b border-dashed border-slate-300 text-left">
             <th className="py-1">#</th>
-            <th className="py-1">Product</th>
-            <th className="py-1 text-right">Qty</th>
-            {!isPacking && !isThermal && <th className="py-1 text-right">Unit</th>}
-            {!isPacking && <th className="py-1 text-right">Total</th>}
+            <th className="py-1">{tblProdLabel}</th>
+            <th className="py-1 text-right">{tblQtyLabel}</th>
+            {!isPacking && !isThermal && <th className="py-1 text-right">{tblPriceLabel}</th>}
+            {!isPacking && <th className="py-1 text-right">{tblSubLabel}</th>}
           </tr>
         </thead>
         <tbody>
@@ -196,7 +221,7 @@ export function ReceiptDocumentCard({
           {shipping > 0 && <div>Shipping (+): {formatBDT(shipping)}</div>}
           {invDiscAmt > 0 && (
             <div className="text-emerald-700 font-semibold">
-              Investor Extra Discount ({invDiscPct > 0 ? invDiscPct : 2}%): -
+              Investor Extra Discount{invDiscPct > 0 ? ` (${invDiscPct}%)` : ''}: -
               {formatBDT(invDiscAmt)}
             </div>
           )}
@@ -228,7 +253,14 @@ export function ReceiptDocumentCard({
       {showQr && !isPacking && (
         <div className="mt-2 pt-2 border-t border-dashed border-slate-300 text-center text-[9px] text-slate-600">
           <div className="inline-block border border-slate-400 px-2 py-1 font-mono tracking-wider">
-            QR · {s.invoice_no || s.ref_no || s.id} · {total.toFixed(2)}
+            {[
+              'QR',
+              qrFields.includes('business_name') ? (s.business_name ?? 'SunamShop') : null,
+              qrFields.includes('invoice_no') ? (s.invoice_no || s.ref_no || s.id) : null,
+              qrFields.includes('date') ? s.transaction_date : null,
+              qrFields.includes('total') ? total.toFixed(2) : null,
+              qrFields.includes('tax') && orderTax > 0 ? `Tax:${orderTax.toFixed(2)}` : null,
+            ].filter(Boolean).join(' · ')}
           </div>
         </div>
       )}

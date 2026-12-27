@@ -39,6 +39,9 @@ interface LocationFormModalProps {
   setPayments: Dispatch<SetStateAction<Record<string, number>>>;
   accountMap: Record<string, number>;
   setAccountMap: Dispatch<SetStateAction<Record<string, number>>>;
+  featuredProducts: number[];
+  setFeaturedProducts: Dispatch<SetStateAction<number[]>>;
+  productOptions: Array<{ id: number; name: string; sku: string }>;
   onToggleAllPayments: (enable: boolean) => void;
   schemeOptions: SelectOpt[];
   layoutOptions: SelectOpt[];
@@ -49,7 +52,8 @@ interface LocationFormModalProps {
 
 export function LocationFormModal({
   isBn, open, onClose, editing, formError, form, setForm,
-  customFields, setCustomFields, payments, setPayments, accountMap, setAccountMap, onToggleAllPayments,
+  customFields, setCustomFields, payments, setPayments, accountMap, setAccountMap,
+  featuredProducts, setFeaturedProducts, productOptions, onToggleAllPayments,
   schemeOptions, layoutOptions, priceGroupOptions, saving, onSave,
 }: LocationFormModalProps) {
   const { data: paymentAccounts = [] } = usePaymentAccounts(true);
@@ -211,6 +215,40 @@ export function LocationFormModal({
             })}
           </div>
         </div>
+
+        {/* Section 5: POS Featured Products */}
+        {productOptions.length > 0 && (
+          <div className="space-y-2.5 pt-4 border-t border-slate-500/15">
+            <div className="text-xs font-bold text-slate-800">
+              {isBn
+                ? `POS ফিচার্ড পণ্য (${featuredProducts.length}টি সিলেক্টেড)`
+                : `POS Featured Products (${featuredProducts.length} selected)`}
+            </div>
+            <div className="max-h-36 overflow-y-auto flex flex-wrap gap-1.5 rounded-xl border border-slate-500/15 bg-slate-500/4 p-2.5">
+              {productOptions.slice(0, 120).map((prod) => {
+                const selected = featuredProducts.includes(prod.id);
+                return (
+                  <button
+                    key={prod.id}
+                    type="button"
+                    onClick={() =>
+                      setFeaturedProducts((prev) =>
+                        selected ? prev.filter((x) => x !== prod.id) : [...prev, prod.id]
+                      )
+                    }
+                    className={`px-2.5 py-1 rounded-lg text-[11px] border transition cursor-pointer ${
+                      selected
+                        ? 'bg-sky-600 text-white border-sky-600 font-semibold'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    {prod.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <div className="flex justify-end gap-2 pt-4 border-t border-slate-500/15">
           <button type="button" onClick={onClose} className="px-4 py-2 rounded-xl border border-slate-500/20 text-xs font-semibold text-slate-700 hover:bg-slate-500/8 transition cursor-pointer">

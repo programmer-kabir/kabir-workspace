@@ -37,6 +37,7 @@ export function UserFormPage() {
   const [allowLogin, setAllowLogin] = useState(true);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [roleId, setRoleId] = useState<string>('');
   const [locationIds, setLocationIds] = useState<number[]>([]);
   const [cmmsnPercent, setCmmsnPercent] = useState('0.00');
@@ -85,9 +86,22 @@ export function UserFormPage() {
     );
   };
 
+  const toggleAllLocations = () => {
+    const allIds = (meta?.locations ?? []).map((l) => l.id);
+    if (allIds.length > 0 && allIds.every((lid) => locationIds.includes(lid))) {
+      setLocationIds([]);
+    } else {
+      setLocationIds(allIds);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (password !== '' && password !== confirmPassword) {
+      setError(isBn ? 'পাসওয়ার্ড এবং কনফার্ম পাসওয়ার্ড মেলেনি।' : 'Password and Confirm Password do not match.');
+      return;
+    }
     setSubmitting(true);
 
     try {
@@ -102,6 +116,7 @@ export function UserFormPage() {
           allow_login: allowLogin ? 1 : 0,
           username,
           password,
+          confirm_password: confirmPassword,
           role_id: roleId ? Number(roleId) : null,
           location_ids: locationIds,
           cmmsn_percent: Number(cmmsnPercent || 0),
@@ -113,6 +128,9 @@ export function UserFormPage() {
         }),
       });
       await queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+      if (isEdit && id) {
+        await queryClient.invalidateQueries({ queryKey: ['admin-user-detail', id] });
+      }
       navigate('/users');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save user.');
@@ -200,12 +218,15 @@ export function UserFormPage() {
             setUsername={setUsername}
             password={password}
             setPassword={setPassword}
+            confirmPassword={confirmPassword}
+            setConfirmPassword={setConfirmPassword}
             roleId={roleId}
             setRoleId={setRoleId}
             roleOptions={roleOptions}
             locations={meta?.locations ?? []}
             locationIds={locationIds}
             toggleLocation={toggleLocation}
+            toggleAllLocations={toggleAllLocations}
           />
 
           <UserFormSalesAndHrmSections

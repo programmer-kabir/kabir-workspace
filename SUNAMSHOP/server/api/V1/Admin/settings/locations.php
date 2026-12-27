@@ -57,11 +57,15 @@ if ($method === 'GET') {
     $spgs = $pdo->prepare('SELECT id, name FROM selling_price_groups WHERE business_id = :biz AND is_active = 1 ORDER BY id ASC');
     $spgs->execute([':biz' => $businessId]);
 
+    $prods = $pdo->prepare('SELECT id, name, sku FROM products WHERE business_id = :biz AND is_inactive = 0 ORDER BY name ASC LIMIT 500');
+    $prods->execute([':biz' => $businessId]);
+
     Response::json([
         'locations'            => $locations,
         'invoice_schemes'      => $schemes->fetchAll(),
         'invoice_layouts'      => $layouts->fetchAll(),
         'selling_price_groups' => $spgs->fetchAll(),
+        'products'             => $prods->fetchAll(),
     ]);
 }
 
@@ -101,6 +105,23 @@ if ($method === 'POST') {
     $schemeId     = !empty($input['invoice_scheme_id']) ? (int) $input['invoice_scheme_id'] : 1;
     $layoutPosId  = !empty($input['invoice_layout_id']) ? (int) $input['invoice_layout_id'] : 1;
     $layoutSaleId = !empty($input['sale_invoice_layout_id']) ? (int) $input['sale_invoice_layout_id'] : $layoutPosId;
+    $spgId        = !empty($input['selling_price_group_id']) ? (int) $input['selling_price_group_id'] : null;
+
+    if ($spgId !== null) {
+        $spgChk = $pdo->prepare('SELECT id FROM selling_price_groups WHERE id = :id AND business_id = :biz LIMIT 1');
+        $spgChk->execute([':id' => $spgId, ':biz' => $businessId]);
+        if (!$spgChk->fetchColumn()) Response::error('Invalid selling price group.', 422);
+    }
+    $featuredIds = [];
+    if (!empty($input['featured_products']) && is_array($input['featured_products'])) {
+        $rawFp = array_values(array_unique(array_filter(array_map('intval', $input['featured_products']))));
+        if (!empty($rawFp)) {
+            $ph = implode(',', array_fill(0, count($rawFp), '?'));
+            $pChk = $pdo->prepare("SELECT id FROM products WHERE business_id = ? AND id IN ({$ph})");
+            $pChk->execute(array_merge([$businessId], $rawFp));
+            $featuredIds = array_map('intval', $pChk->fetchAll(PDO::FETCH_COLUMN) ?: []);
+        }
+    }
 
     $stmt->execute([
         ':biz'         => $businessId,
@@ -118,10 +139,16 @@ if ($method === 'POST') {
         ':scheme'      => $schemeId,
         ':layout_pos'  => $layoutPosId,
         ':layout_sale' => $layoutSaleId,
-        ':spg'         => !empty($input['selling_price_group_id']) ? (int) $input['selling_price_group_id'] : null,
+        ':spg'         => $spgId,
         ':payments'    => json_encode((array) ($input['default_payment_accounts'] ?? []), JSON_UNESCAPED_UNICODE),
         ':acc_map'     => json_encode((array) ($input['default_account_map'] ?? []), JSON_UNESCAPED_UNICODE),
-        ':receipt'     => json_encode(['auto_print' => 1, 'printer_type' => 'browser', 'invoice_layout_id' => $layoutPosId, 'invoice_scheme_id' => $schemeId]),
+        ':receipt'     => json_encode([
+            'auto_print'        => 1,
+            'printer_type'      => 'browser',
+            'invoice_layout_id' => $layoutPosId,
+            'invoice_scheme_id' => $schemeId,
+            'featured_products' => $featuredIds,
+        ]),
         ':custom'      => json_encode((array) ($input['custom_fields'] ?? []), JSON_UNESCAPED_UNICODE),
         ':active'      => isset($input['is_active']) ? ((int) $input['is_active'] ? 1 : 0) : 1,
     ]);
@@ -160,6 +187,22 @@ if ($method === 'PUT') {
         ? json_encode((array) ($input['default_account_map'] ?? []), JSON_UNESCAPED_UNICODE)
         : (is_string($existing['default_account_map'] ?? null) ? $existing['default_account_map'] : json_encode((array) ($existing['default_account_map'] ?? []), JSON_UNESCAPED_UNICODE));
 
+    $nextReceiptArr = is_string($existing['receipt_settings_json'] ?? null)
+        ? (json_decode($existing['receipt_settings_json'], true) ?? [])
+        : (is_array($existing['receipt_settings_json'] ?? null) ? $existing['receipt_settings_json'] : []);
+    if (array_key_exists('featured_products', $input) && is_array($input['featured_products'])) {
+        $rawFp = array_values(array_unique(array_filter(array_map('intval', $input['featured_products']))));
+        $featuredIds = [];
+        if (!empty($rawFp)) {
+            $ph = implode(',', array_fill(0, count($rawFp), '?'));
+            $pChk = $pdo->prepare("SELECT id FROM products WHERE business_id = ? AND id IN ({$ph})");
+            $pChk->execute(array_merge([$businessId], $rawFp));
+            $featuredIds = array_map('intval', $pChk->fetchAll(PDO::FETCH_COLUMN) ?: []);
+        }
+        $nextReceiptArr['featured_products'] = $featuredIds;
+    }
+    $nextReceipt = json_encode($nextReceiptArr, JSON_UNESCAPED_UNICODE);
+
     $pdo->prepare(
         'UPDATE business_locations SET
             location_id = :loc_id, name = :name, landmark = :landmark, city = :city,
@@ -167,7 +210,8 @@ if ($method === 'PUT') {
             alternate_number = :alt, email = :email, website = :website,
             invoice_scheme_id = :scheme, invoice_layout_id = :layout_pos,
             sale_invoice_layout_id = :layout_sale, selling_price_group_id = :spg,
-            default_payment_accounts = :payments, default_account_map = :acc_map, custom_fields_json = :custom, is_active = :active
+            default_payment_accounts = :payments, default_account_map = :acc_map,
+            receipt_settings_json = :receipt, custom_fields_json = :custom, is_active = :active
          WHERE id = :id AND business_id = :biz'
     )->execute([
         ':loc_id'      => trim((string) ($input['location_id'] ?? $existing['location_id'])),
@@ -187,6 +231,7 @@ if ($method === 'PUT') {
         ':spg'         => !empty($input['selling_price_group_id']) ? (int) $input['selling_price_group_id'] : null,
         ':payments'    => $nextPayments,
         ':acc_map'     => $nextAccMap,
+        ':receipt'     => $nextReceipt,
         ':custom'      => $nextCustom,
         ':active'      => isset($input['is_active']) ? ((int) $input['is_active'] ? 1 : 0) : (int) $existing['is_active'],
         ':id'          => $id,

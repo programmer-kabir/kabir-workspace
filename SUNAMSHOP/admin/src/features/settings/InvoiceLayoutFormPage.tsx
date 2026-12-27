@@ -46,12 +46,30 @@ export function InvoiceLayoutFormPage() {
     show_hsn: true,
     show_mobile: true,
     show_tax_1: true,
+    show_landmark: true,
+    show_city: true,
+    show_state: true,
+    show_zip: true,
+    show_country: true,
     zatca_qr: false,
+    date_format: 'YYYY-MM-DD',
     word_format: 'international',
+    invoice_heading: 'INVOICE',
+    proforma_heading: 'Proforma Invoice',
+    sales_order_heading: 'Sales Order',
     credit_note_heading: 'Credit Note',
     quotation_heading: 'Quotation',
+    table_product_label: 'Product',
+    table_qty_label: 'Qty',
+    table_price_label: 'Unit',
+    table_subtotal_label: 'Total',
+    qr_fields: ['business_name', 'invoice_no', 'date', 'total'],
   });
   const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [letterheadFile, setLetterheadFile] = useState<File | null>(null);
+  const [watermarkFile, setWatermarkFile] = useState<File | null>(null);
+  const [removeLetterhead, setRemoveLetterhead] = useState(false);
+  const [removeWatermark, setRemoveWatermark] = useState(false);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -100,13 +118,17 @@ export function InvoiceLayoutFormPage() {
         show_payment_info: showPaymentInfo,
         show_qr_code: showQrCode,
         is_default: isDefault,
+        remove_letterhead: removeLetterhead ? 1 : 0,
+        remove_watermark: removeWatermark ? 1 : 0,
         settings: extra,
       });
 
-      if (logoFile) {
+      if (logoFile || letterheadFile || watermarkFile) {
         const fd = new FormData();
         fd.append('payload', payload);
-        fd.append('logo', logoFile);
+        if (logoFile) fd.append('logo', logoFile);
+        if (letterheadFile) fd.append('letterhead', letterheadFile);
+        if (watermarkFile) fd.append('watermark', watermarkFile);
         await apiRequest(`/settings/invoice-layouts${isEdit ? `?id=${id}` : ''}`, {
           method: 'POST',
           body: fd,
@@ -118,6 +140,9 @@ export function InvoiceLayoutFormPage() {
         });
       }
       await qc.invalidateQueries({ queryKey: ['admin-invoice-layouts'] });
+      if (isEdit && id) {
+        await qc.invalidateQueries({ queryKey: ['admin-invoice-layout', id] });
+      }
       navigate('/invoice-schemes');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to save invoice layout.');
@@ -136,6 +161,11 @@ export function InvoiceLayoutFormPage() {
     { key: 'show_hsn', label: isBn ? 'HSN / ক্যাটাগরি কোড দেখান' : 'Show HSN / Category Code', checked: Boolean(extra.show_hsn), onChange: (next: boolean) => setExtra((p) => ({ ...p, show_hsn: next })) },
     { key: 'show_mobile', label: isBn ? 'মোবাইল নম্বর দেখান (Mobile)' : 'Show Mobile Number', checked: Boolean(extra.show_mobile ?? true), onChange: (next: boolean) => setExtra((p) => ({ ...p, show_mobile: next })) },
     { key: 'show_tax_1', label: isBn ? 'ট্যাক্স বিবরণ দেখান (Tax Info)' : 'Show Tax Info', checked: Boolean(extra.show_tax_1 ?? true), onChange: (next: boolean) => setExtra((p) => ({ ...p, show_tax_1: next })) },
+    { key: 'show_landmark', label: isBn ? 'ঠিকানা / ল্যান্ডমার্ক দেখান' : 'Show Landmark', checked: extra.show_landmark !== false, onChange: (next: boolean) => setExtra((p) => ({ ...p, show_landmark: next })) },
+    { key: 'show_city', label: isBn ? 'শহর (City)' : 'Show City', checked: extra.show_city !== false, onChange: (next: boolean) => setExtra((p) => ({ ...p, show_city: next })) },
+    { key: 'show_state', label: isBn ? 'জেলা (State)' : 'Show State', checked: extra.show_state !== false, onChange: (next: boolean) => setExtra((p) => ({ ...p, show_state: next })) },
+    { key: 'show_zip', label: isBn ? 'পোস্ট কোড (Zip)' : 'Show Zip', checked: extra.show_zip !== false, onChange: (next: boolean) => setExtra((p) => ({ ...p, show_zip: next })) },
+    { key: 'show_country', label: isBn ? 'দেশ (Country)' : 'Show Country', checked: extra.show_country !== false, onChange: (next: boolean) => setExtra((p) => ({ ...p, show_country: next })) },
     { key: 'show_qr_code', label: isBn ? 'QR কোড দেখান (Show QR Code)' : 'Show QR Code', checked: showQrCode, onChange: setShowQrCode },
     { key: 'zatca_qr', label: 'ZATCA (Fatoora) QR', checked: Boolean(extra.zatca_qr), onChange: (next: boolean) => setExtra((p) => ({ ...p, zatca_qr: next })) },
     { key: 'is_default', label: isBn ? 'ডিফল্ট হিসেবে সেট করুন' : 'Set as default', checked: isDefault, onChange: setIsDefault },
@@ -203,6 +233,40 @@ export function InvoiceLayoutFormPage() {
                   </label>
                   {logoFile && (
                     <button type="button" onClick={() => setLogoFile(null)} title="Clear selected logo" className="p-2 rounded-xl border border-slate-500/20 text-slate-500 hover:text-rose-600 cursor-pointer">
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  {isBn ? 'লেটারহেড ইমেজ (Letterhead, Max 2 MB)' : 'Letterhead Image (Max 2 MB)'}
+                </label>
+                <div className="flex items-center gap-2">
+                  <label className="flex-1 inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-dashed border-slate-500/30 bg-slate-500/4 hover:bg-slate-500/8 text-slate-700 cursor-pointer transition truncate">
+                    <Upload className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                    <span className="truncate">{letterheadFile ? letterheadFile.name : Boolean(extra.letterhead_path) && !removeLetterhead ? (isBn ? 'লেটারহেড যুক্ত আছে' : 'Letterhead uploaded') : isBn ? 'লেটারহেড বাছাই করুন' : 'Choose letterhead'}</span>
+                    <input type="file" accept="image/*" className="sr-only" onChange={(e) => { setLetterheadFile(e.target.files?.[0] ?? null); setRemoveLetterhead(false); }} />
+                  </label>
+                  {(letterheadFile || (Boolean(extra.letterhead_path) && !removeLetterhead)) && (
+                    <button type="button" onClick={() => { setLetterheadFile(null); setRemoveLetterhead(true); }} className="p-2 rounded-xl border border-slate-500/20 text-rose-600 cursor-pointer" title="Remove letterhead">
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  {isBn ? 'ওয়াটারমার্ক ইমেজ (Watermark, Max 2 MB)' : 'Watermark Image (Max 2 MB)'}
+                </label>
+                <div className="flex items-center gap-2">
+                  <label className="flex-1 inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-dashed border-slate-500/30 bg-slate-500/4 hover:bg-slate-500/8 text-slate-700 cursor-pointer transition truncate">
+                    <Upload className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                    <span className="truncate">{watermarkFile ? watermarkFile.name : Boolean(extra.watermark_path) && !removeWatermark ? (isBn ? 'ওয়াটারমার্ক যুক্ত আছে' : 'Watermark uploaded') : isBn ? 'ওয়াটারমার্ক বাছাই করুন' : 'Choose watermark'}</span>
+                    <input type="file" accept="image/*" className="sr-only" onChange={(e) => { setWatermarkFile(e.target.files?.[0] ?? null); setRemoveWatermark(false); }} />
+                  </label>
+                  {(watermarkFile || (Boolean(extra.watermark_path) && !removeWatermark)) && (
+                    <button type="button" onClick={() => { setWatermarkFile(null); setRemoveWatermark(true); }} className="p-2 rounded-xl border border-slate-500/20 text-rose-600 cursor-pointer" title="Remove watermark">
                       <X className="w-3.5 h-3.5" />
                     </button>
                   )}

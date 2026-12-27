@@ -136,7 +136,21 @@ export function InvoiceLayoutFormSections({
           <span>{isBn ? 'শব্দ ফরম্যাট ও ডকুমেন্ট হেডিং' : 'Number Words & Document Headings'}</span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Date Format</label>
+            <SelectField
+              value={String(extra.date_format ?? 'YYYY-MM-DD')}
+              onChange={(val) => setExtra((prev) => ({ ...prev, date_format: val }))}
+              searchable={false}
+              options={[
+                { value: 'YYYY-MM-DD', label: 'YYYY-MM-DD' },
+                { value: 'DD/MM/YYYY', label: 'DD/MM/YYYY' },
+                { value: 'MM/DD/YYYY', label: 'MM/DD/YYYY' },
+                { value: 'DD-MMM-YYYY', label: 'DD-MMM-YYYY' },
+              ]}
+            />
+          </div>
           <div>
             <label className="block text-[11px] font-semibold text-slate-600 mb-1">
               Word Format
@@ -149,6 +163,30 @@ export function InvoiceLayoutFormSections({
                 { value: 'international', label: 'International' },
                 { value: 'indian', label: 'Indian (Lakh / Crore)' },
               ]}
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Invoice Heading</label>
+            <input
+              value={String(extra.invoice_heading ?? 'INVOICE')}
+              onChange={(e) => setExtra((prev) => ({ ...prev, invoice_heading: e.target.value }))}
+              className="w-full px-3 py-2 border border-slate-500/20 rounded-xl bg-white"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Proforma Heading</label>
+            <input
+              value={String(extra.proforma_heading ?? 'Proforma Invoice')}
+              onChange={(e) => setExtra((prev) => ({ ...prev, proforma_heading: e.target.value }))}
+              className="w-full px-3 py-2 border border-slate-500/20 rounded-xl bg-white"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Sales Order Heading</label>
+            <input
+              value={String(extra.sales_order_heading ?? 'Sales Order')}
+              onChange={(e) => setExtra((prev) => ({ ...prev, sales_order_heading: e.target.value }))}
+              className="w-full px-3 py-2 border border-slate-500/20 rounded-xl bg-white"
             />
           </div>
           <div>
@@ -174,6 +212,72 @@ export function InvoiceLayoutFormSections({
               }
               className="w-full px-3 py-2 border border-slate-500/20 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-sky-500/30"
             />
+          </div>
+        </div>
+
+        <div className="space-y-2 pt-3 border-t border-slate-500/12">
+          <div className="text-[11px] font-semibold text-slate-600">
+            {isBn ? 'কাস্টম টেবিল কলাম লেবেল' : 'Custom Table Column Labels'}
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            {[
+              ['table_product_label', 'Product Label', 'Product'],
+              ['table_qty_label', 'Qty Label', 'Qty'],
+              ['table_price_label', 'Unit Price Label', 'Unit'],
+              ['table_subtotal_label', 'Subtotal Label', 'Total'],
+            ].map(([key, label, def]) => (
+              <div key={key}>
+                <label className="block text-[10px] text-slate-500 mb-0.5">{label}</label>
+                <input
+                  value={String(extra[key] ?? def)}
+                  onChange={(e) => setExtra((prev) => ({ ...prev, [key]: e.target.value }))}
+                  className="w-full px-2.5 py-1.5 border border-slate-500/20 rounded-xl bg-white"
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-2 pt-3 border-t border-slate-500/12">
+          <div className="text-[11px] font-semibold text-slate-600">
+            {isBn ? 'QR কোডে প্রদর্শিত তথ্য (QR Fields)' : 'QR Code Displayed Fields'}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {[
+              ['business_name', 'Business Name'],
+              ['invoice_no', 'Invoice No'],
+              ['date', 'Date'],
+              ['total', 'Total Amount'],
+              ['tax', 'Tax Amount'],
+            ].map(([key, label]) => {
+              const cur = Array.isArray(extra.qr_fields) ? (extra.qr_fields as string[]) : ['business_name', 'invoice_no', 'date', 'total'];
+              const checked = cur.includes(key);
+              return (
+                <label
+                  key={key}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border cursor-pointer text-[11px] ${
+                    checked ? 'border-sky-500/40 bg-sky-500/8 font-semibold text-slate-900' : 'border-slate-500/15 bg-slate-500/4 text-slate-600'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={(e) =>
+                      setExtra((prev) => {
+                        const prevArr = Array.isArray(prev.qr_fields) ? (prev.qr_fields as string[]) : ['business_name', 'invoice_no', 'date', 'total'];
+                        return {
+                          ...prev,
+                          qr_fields: e.target.checked
+                            ? Array.from(new Set([...prevArr, key]))
+                            : prevArr.filter((x) => x !== key),
+                        };
+                      })
+                    }
+                  />
+                  <span>{label}</span>
+                </label>
+              );
+            })}
           </div>
         </div>
 

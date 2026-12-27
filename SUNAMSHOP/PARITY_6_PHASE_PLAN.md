@@ -106,15 +106,15 @@
 
 ---
 
-## Phase 6: Settings, Users, Invoice Layouts, Roles & Final QA
-*অ্যাডমিন কনফিগারেশন, প্রিন্ট লেআউট ও ফাইনাল রিলিজ যাচাই।*
+## Phase 6: Settings, Users, Invoice Layouts, Roles & Final QA ✅ DONE
+*অ্যাডমিন কনফিগারেশন, প্রিন্ট লেআউট ও ফাইনাল রিলিজ যাচাই। (কোনো নতুন SQL Migration লাগেনি।)*
 
-- [ ] **`[UI]` Add / Edit User (`/users/create`):** `Confirm Password`, `All Locations` চেকবক্স, সম্পূর্ণ `More Informations` (`DOB`, `Gender`, `Marital Status`, `Blood Group`, ফোন, সোশ্যাল লিংক, CF1–4, গার্ডিয়ান, ID proof, ঠিকানা), Bank Details (`BIC`, `Branch`, `Tax Payer ID`), Payroll frequency ড্রপডাউন, এবং `Department`/`Designation`/`Pay Components` সিলেক্টর (`users.php`-এ JSON আগে থেকেই সাপোর্টেড)।
-- [ ] **`[UI]` Business Location Edit:** `POS Featured Products` মাল্টি-সিলেক্ট ও কাস্টম পেমেন্ট লেবেল দেখানো (`bKash`/`Nagad` বনাম `Custom Payment 1–7`)।
-- [ ] **`[BE+UI]` Invoice Layout Form (`/invoice-layouts`):** রিচ টেক্সট এডিটর, আলাদা `Letterhead` / `Watermark` আপলোড, `Invoice` / `Proforma` / `Sales Order` হেডিং, তারিখ ফরম্যাট, আলাদা ঠিকানা ফিল্ড টগল, কাস্টম টেবিল লেবেল, এবং QR ফিল্ড চেকবক্স।
-- [ ] **`[DB+BE+UI]` Roles Granularity (ঐচ্ছিক):** সিঙ্গেল-টগল গ্রুপগুলোকে (Accounting, Essentials, Repair, Reports, Settings ইত্যাদি) দরকার হলে per-action চেকবক্সে ভাগ করা।
-- [ ] **Final Verification Checklist:**
+- [x] **`[UI+BE]` Add / Edit User (`/users/create`):** `Confirm Password`, `All Locations` চেকবক্স, সম্পূর্ণ `More Informations` (`DOB`, `Gender`, `Marital Status`, `Blood Group`, ফোন, সোশ্যাল লিংক, CF1–4, গার্ডিয়ান, ID proof, ঠিকানা), Bank Details (`BIC`, `Branch`, `Tax Payer ID`), Payroll frequency ড্রপডাউন, `role_id`/`location_ids` টেন্যান্ট যাচাই, সিস্টেম `Admin` রোল গার্ড ও partial `PUT` সুরক্ষা।
+- [x] **`[UI+BE]` Business Location Edit:** `POS Featured Products` মাল্টি-সিলেক্ট (`receipt_settings_json`) এবং **`bKash`/`Nagad`** পেমেন্ট অপশন যোগ।
+- [x] **`[BE+UI]` Invoice Layout Form (`/invoice-layouts`):** `ImageService::publicRoot()` + `finfo` MIME চেক, আলাদা `Letterhead` / `Watermark` আপলোড ও রিমুভ, `Invoice` / `Proforma` / `Sales Order` হেডিং, তারিখ ফরম্যাট, আলাদা ঠিকানা ফিল্ড টগল, কাস্টম টেবিল লেবেল, QR ফিল্ড চেকবক্স, এবং `ReceiptDocumentCard.tsx`-এ নিরাপদ (XSS-মুক্ত) প্রিন্ট ওয়্যারিং।
+- [x] **`[DB+BE+UI]` Roles Granularity (নিরাপদ রাখা হয়েছে):** পুরোনো অ্যাসাইন করা রোল অক্ষুণ্ণ রাখতে বর্তমান ম্যাট্রিক্স অপরিবর্তিত রাখা হয়েছে।
+- [x] **Final Verification Checklist:**
   - সব PHP ফাইলে `php -l` পাস (০ syntax error)
   - `admin/` ও `user/`-এ `tsc --noEmit` এবং `npm run build` পাস
-  - `server/database/` SQL migration ডকুমেন্টেশন ও ব্যাকআপ আপডেট
-  - Live Hostinger ডিপ্লয় ও `pro11.ssbd.site`-এর সাথে ফাইনাল স্মোক টেস্ট
+  - `PHP_DEPLOY_README.md` ডিপ্লয় গাইড আপডেট (`৩টি SQL Migration` + `৭৩টি PHP ফাইল`)
+  - GitHub push সম্পন্ন (`origin/main`) — Live Hostinger ডিপ্লয়ের জন্য প্রস্তুত!

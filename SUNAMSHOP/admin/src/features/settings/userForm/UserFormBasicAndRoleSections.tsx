@@ -21,12 +21,15 @@ interface UserFormBasicAndRoleSectionsProps {
   setUsername: (v: string) => void;
   password: string;
   setPassword: (v: string) => void;
+  confirmPassword: string;
+  setConfirmPassword: (v: string) => void;
   roleId: string;
   setRoleId: (v: string) => void;
   roleOptions: { value: string; label: string }[];
   locations: LocationOption[];
   locationIds: number[];
   toggleLocation: (id: number) => void;
+  toggleAllLocations: () => void;
 }
 
 export function UserFormBasicAndRoleSections({
@@ -48,13 +51,17 @@ export function UserFormBasicAndRoleSections({
   setUsername,
   password,
   setPassword,
+  confirmPassword,
+  setConfirmPassword,
   roleId,
   setRoleId,
   roleOptions,
   locations,
   locationIds,
   toggleLocation,
+  toggleAllLocations,
 }: UserFormBasicAndRoleSectionsProps) {
+  const allLocSelected = locations.length > 0 && locations.every((l) => locationIds.includes(l.id));
   return (
     <>
       <Section
@@ -120,7 +127,7 @@ export function UserFormBasicAndRoleSections({
           </label>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 pt-1">
           <Field
             label={isBn ? 'ইউজারনেম' : 'Username'}
             value={username}
@@ -131,7 +138,7 @@ export function UserFormBasicAndRoleSections({
             label={
               isEdit
                 ? isBn
-                  ? 'পাসওয়ার্ড (পরিবর্তন করতে চাইলে লিখুন)'
+                  ? 'পাসওয়ার্ড (পরিবর্তন করতে চাইলে)'
                   : 'Password (leave blank to keep)'
                 : isBn
                   ? 'পাসওয়ার্ড *'
@@ -141,6 +148,13 @@ export function UserFormBasicAndRoleSections({
             value={password}
             onChange={setPassword}
             required={!isEdit && allowLogin}
+          />
+          <Field
+            label={isBn ? 'কনফার্ম পাসওয়ার্ড' : 'Confirm Password'}
+            type="password"
+            value={confirmPassword}
+            onChange={setConfirmPassword}
+            required={(!isEdit && allowLogin) || password !== ''}
           />
           <div>
             <label className="block text-[11px] font-semibold text-slate-600 mb-1">
@@ -156,9 +170,22 @@ export function UserFormBasicAndRoleSections({
         </div>
 
         <div className="pt-2 border-t border-slate-500/12">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 mb-2">
-            <MapPin className="w-3.5 h-3.5" />
-            <span>{isBn ? 'অনুমোদিত শাখাসমূহ (Access locations)' : 'Access locations'}</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
+              <MapPin className="w-3.5 h-3.5" />
+              <span>{isBn ? 'অনুমোদিত শাখাসমূহ (Access locations)' : 'Access locations'}</span>
+            </div>
+            {locations.length > 0 && (
+              <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-sky-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={allLocSelected}
+                  onChange={toggleAllLocations}
+                  className="rounded border-slate-300 accent-sky-600"
+                />
+                <span>{isBn ? 'সব শাখা (All Locations)' : 'All Locations'}</span>
+              </label>
+            )}
           </div>
           <div className="flex flex-wrap gap-2.5">
             {locations.map((loc) => {

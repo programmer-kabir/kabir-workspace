@@ -39,7 +39,9 @@ if ($method === 'POST' || $method === 'PUT') {
     $input = Response::requestJson();
     if (!empty($_POST['payload']) && is_string($_POST['payload'])) {
         $decoded = json_decode($_POST['payload'], true);
-        if (is_array($decoded)) $input = $decoded;
+        if (is_array($decoded)) {
+            $input = $decoded;
+        }
     }
 
     $id        = (int) ($_GET['id'] ?? $input['id'] ?? 0);
@@ -51,84 +53,178 @@ if ($method === 'POST' || $method === 'PUT') {
         Response::error('Layout name is required.', 422);
     }
 
-    $logoPath = null;
-    if (!empty($_FILES['logo']['tmp_name'])) {
-        if ((int) $_FILES['logo']['size'] > 1048576) {
-            Response::error('Invoice layout logo/watermark exceeds 1 MB limit.', 422);
+    $existing = null;
+    $existingSettings = [];
+    if ($id > 0) {
+        $exStmt = $pdo->prepare('SELECT * FROM invoice_layouts WHERE id = :id AND business_id = :biz LIMIT 1');
+        $exStmt->execute([':id' => $id, ':biz' => $businessId]);
+        $existing = $exStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$existing) {
+            Response::error('Invoice layout not found.', 404);
         }
-        $ext = strtolower(pathinfo((string) $_FILES['logo']['name'], PATHINFO_EXTENSION));
-        if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true)) {
-            $dir = dirname(__DIR__, 4) . '/public/uploads/logos';
-            if (!is_dir($dir)) mkdir($dir, 0755, true);
-            $fname = 'layout_' . time() . '_' . bin2hex(random_bytes(3)) . '.' . $ext;
-            if (move_uploaded_file($_FILES['logo']['tmp_name'], $dir . '/' . $fname)) {
-                $logoPath = 'uploads/logos/' . $fname;
-            }
-        }
+        $existingSettings = is_string($existing['settings_json'] ?? null)
+            ? (json_decode($existing['settings_json'], true) ?? [])
+            : [];
     }
 
-    $savedId = Database::transaction(function (PDO $db) use ($id, $businessId, $name, $design, $isDefault, $input, $logoPath): int {
-        if ($isDefault) {
-            $db->prepare('UPDATE invoice_layouts SET is_default = 0 WHERE business_id = :biz')
-               ->execute([':biz' => $businessId]);
+    $uploadLayoutImg = static function (string $field, string $prefix, int $maxBytes): ?string {
+        if (!isset($_FILES[$field]) || !is_array($_FILES[$field])) {
+            return null;
         }
-
-        $params = [
-            ':name'     => $name,
-            ':design'   => $design,
-            ':header'   => (string) ($input['header_text'] ?? ''),
-            ':footer'   => (string) ($input['footer_text'] ?? ''),
-            ':slogo'    => !empty($input['show_logo']) ? 1 : 0,
-            ':sbiz'     => !empty($input['show_business_name']) ? 1 : 0,
-            ':sloc'     => isset($input['show_location_name']) ? (!empty($input['show_location_name']) ? 1 : 0) : 1,
-            ':scust'    => isset($input['show_customer']) ? (!empty($input['show_customer']) ? 1 : 0) : 1,
-            ':spay'     => isset($input['show_payment_info']) ? (!empty($input['show_payment_info']) ? 1 : 0) : 1,
-            ':sqr'      => !empty($input['show_qr_code']) ? 1 : 0,
-            ':sjson'    => json_encode((array) ($input['settings'] ?? []), JSON_UNESCAPED_UNICODE),
-            ':def'      => $isDefault,
+        $file = $_FILES[$field];
+        $err  = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
+        if ($err === UPLOAD_ERR_NO_FILE) {
+            return null;
+        }
+        if ($err !== UPLOAD_ERR_OK) {
+            Response::error("Upload failed for {$field} (check file size).", 422);
+        }
+        $size = (int) ($file['size'] ?? 0);
+        $tmp  = (string) ($file['tmp_name'] ?? '');
+        if ($size <= 0 || $size > $maxBytes) {
+            Response::error("File {$field} exceeds allowed size limit.", 422);
+        }
+        if ($tmp === '' || !is_uploaded_file($tmp)) {
+            Response::error("Invalid upload for {$field}.", 422);
+        }
+        $finfo = new finfo(FILEINFO_MIME_TYPE);
+        $mime = $finfo->file($tmp) ?: '';
+        $extMap = [
+            'image/jpeg' => 'jpg',
+            'image/png'  => 'png',
+            'image/webp' => 'webp',
+            'image/gif'  => 'gif',
         ];
-
-        if ($id > 0) {
-            $db->prepare(
-                'UPDATE invoice_layouts SET
-                    name = :name, design = :design, header_text = :header, footer_text = :footer,
-                    logo = COALESCE(:logo, logo), show_logo = :slogo, show_business_name = :sbiz,
-                    show_location_name = :sloc, show_customer = :scust, show_payment_info = :spay,
-                    show_qr_code = :sqr, settings_json = :sjson, is_default = :def
-                 WHERE id = :id AND business_id = :biz'
-            )->execute(array_merge($params, [':logo' => $logoPath, ':id' => $id, ':biz' => $businessId]));
-            return $id;
+        if (!isset($extMap[$mime])) {
+            Response::error("Unsupported image format for {$field} (use JPG, PNG, WEBP, or GIF).", 422);
         }
+        $dir = ImageService::publicRoot() . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'logos';
+        if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
+            Response::error('Unable to create logos upload folder.', 500);
+        }
+        $fname = $prefix . '_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $extMap[$mime];
+        if (!move_uploaded_file($tmp, $dir . DIRECTORY_SEPARATOR . $fname)) {
+            Response::error("Failed to store {$field} image.", 500);
+        }
+        return 'uploads/logos/' . $fname;
+    };
 
-        $db->prepare(
-            'INSERT INTO invoice_layouts (
-                business_id, name, design, header_text, footer_text, logo,
-                show_logo, show_business_name, show_location_name, show_customer,
-                show_payment_info, show_qr_code, settings_json, is_default
-             ) VALUES (
-                :biz, :name, :design, :header, :footer, :logo,
-                :slogo, :sbiz, :sloc, :scust, :spay, :sqr, :sjson, :def
-             )'
-        )->execute(array_merge($params, [':biz' => $businessId, ':logo' => $logoPath]));
-        return (int) $db->lastInsertId();
-    });
+    $newUploads = [];
+    $logoPath       = $uploadLayoutImg('logo', 'layout_logo', 2 * 1024 * 1024);
+    if ($logoPath) $newUploads[] = $logoPath;
+    $letterheadPath = $uploadLayoutImg('letterhead', 'layout_lh', 2 * 1024 * 1024);
+    if ($letterheadPath) $newUploads[] = $letterheadPath;
+    $watermarkPath  = $uploadLayoutImg('watermark', 'layout_wm', 2 * 1024 * 1024);
+    if ($watermarkPath) $newUploads[] = $watermarkPath;
+
+    $incomingSettings = is_array($input['settings'] ?? null) ? $input['settings'] : [];
+    $mergedSettings   = array_merge($existingSettings, $incomingSettings);
+    $oldFilesToDelete = [];
+
+    if ($logoPath && !empty($existing['logo'])) {
+        $oldFilesToDelete[] = (string) $existing['logo'];
+    }
+    if ($letterheadPath) {
+        if (!empty($existingSettings['letterhead_path'])) $oldFilesToDelete[] = (string) $existingSettings['letterhead_path'];
+        $mergedSettings['letterhead_path'] = $letterheadPath;
+    } elseif (!empty($input['remove_letterhead'])) {
+        if (!empty($existingSettings['letterhead_path'])) $oldFilesToDelete[] = (string) $existingSettings['letterhead_path'];
+        $mergedSettings['letterhead_path'] = '';
+    }
+    if ($watermarkPath) {
+        if (!empty($existingSettings['watermark_path'])) $oldFilesToDelete[] = (string) $existingSettings['watermark_path'];
+        $mergedSettings['watermark_path'] = $watermarkPath;
+    } elseif (!empty($input['remove_watermark'])) {
+        if (!empty($existingSettings['watermark_path'])) $oldFilesToDelete[] = (string) $existingSettings['watermark_path'];
+        $mergedSettings['watermark_path'] = '';
+    }
+
+    try {
+        $savedId = Database::transaction(function (PDO $db) use ($id, $businessId, $name, $design, $isDefault, $input, $logoPath, $mergedSettings): int {
+            if ($isDefault) {
+                $db->prepare('UPDATE invoice_layouts SET is_default = 0 WHERE business_id = :biz')
+                   ->execute([':biz' => $businessId]);
+            }
+
+            $params = [
+                ':name'   => $name,
+                ':design' => $design,
+                ':header' => (string) ($input['header_text'] ?? ''),
+                ':footer' => (string) ($input['footer_text'] ?? ''),
+                ':slogo'  => !empty($input['show_logo']) ? 1 : 0,
+                ':sbiz'   => !empty($input['show_business_name']) ? 1 : 0,
+                ':sloc'   => isset($input['show_location_name']) ? (!empty($input['show_location_name']) ? 1 : 0) : 1,
+                ':scust'  => isset($input['show_customer']) ? (!empty($input['show_customer']) ? 1 : 0) : 1,
+                ':spay'   => isset($input['show_payment_info']) ? (!empty($input['show_payment_info']) ? 1 : 0) : 1,
+                ':sqr'    => !empty($input['show_qr_code']) ? 1 : 0,
+                ':sjson'  => json_encode($mergedSettings, JSON_UNESCAPED_UNICODE),
+                ':def'    => $isDefault,
+            ];
+
+            if ($id > 0) {
+                $db->prepare(
+                    'UPDATE invoice_layouts SET
+                        name = :name, design = :design, header_text = :header, footer_text = :footer,
+                        logo = COALESCE(:logo, logo), show_logo = :slogo, show_business_name = :sbiz,
+                        show_location_name = :sloc, show_customer = :scust, show_payment_info = :spay,
+                        show_qr_code = :sqr, settings_json = :sjson, is_default = :def
+                     WHERE id = :id AND business_id = :biz'
+                )->execute(array_merge($params, [':logo' => $logoPath, ':id' => $id, ':biz' => $businessId]));
+                return $id;
+            }
+
+            $db->prepare(
+                'INSERT INTO invoice_layouts (
+                    business_id, name, design, header_text, footer_text, logo,
+                    show_logo, show_business_name, show_location_name, show_customer,
+                    show_payment_info, show_qr_code, settings_json, is_default
+                 ) VALUES (
+                    :biz, :name, :design, :header, :footer, :logo,
+                    :slogo, :sbiz, :sloc, :scust, :spay, :sqr, :sjson, :def
+                 )'
+            )->execute(array_merge($params, [':biz' => $businessId, ':logo' => $logoPath]));
+            return (int) $db->lastInsertId();
+        });
+    } catch (Throwable $e) {
+        foreach ($newUploads as $nu) {
+            ImageService::deleteRelativeFile($nu);
+        }
+        throw $e;
+    }
+
+    foreach ($oldFilesToDelete as $oldPath) {
+        ImageService::deleteRelativeFile($oldPath);
+    }
 
     Response::json(['id' => $savedId, 'message' => 'Invoice layout saved.'], $id > 0 ? 200 : 201);
 }
 
 if ($method === 'DELETE') {
     $id = (int) ($_GET['id'] ?? 0);
-    $chk = $pdo->prepare('SELECT is_default FROM invoice_layouts WHERE id = :id AND business_id = :biz LIMIT 1');
+    $chk = $pdo->prepare('SELECT is_default, logo, settings_json FROM invoice_layouts WHERE id = :id AND business_id = :biz LIMIT 1');
     $chk->execute([':id' => $id, ':biz' => $businessId]);
-    $row = $chk->fetch();
+    $row = $chk->fetch(PDO::FETCH_ASSOC);
     if (!$row) {
         Response::error('Invoice layout not found.', 404);
     }
     if ((int) $row['is_default'] === 1) {
         Response::error('Cannot delete the default invoice layout.', 422);
     }
+    $inUse = $pdo->prepare(
+        'SELECT COUNT(*) FROM business_locations WHERE business_id = :biz AND (invoice_layout_id = :l1 OR sale_invoice_layout_id = :l2)'
+    );
+    $inUse->execute([':biz' => $businessId, ':l1' => $id, ':l2' => $id]);
+    if ((int) $inUse->fetchColumn() > 0) {
+        Response::error('Cannot delete a layout currently assigned to a business location.', 422);
+    }
     $pdo->prepare('DELETE FROM invoice_layouts WHERE id = :id AND business_id = :biz')
         ->execute([':id' => $id, ':biz' => $businessId]);
+
+    if (!empty($row['logo'])) ImageService::deleteRelativeFile((string) $row['logo']);
+    $sJson = is_string($row['settings_json'] ?? null) ? (json_decode($row['settings_json'], true) ?? []) : [];
+    if (!empty($sJson['letterhead_path'])) ImageService::deleteRelativeFile((string) $sJson['letterhead_path']);
+    if (!empty($sJson['watermark_path'])) ImageService::deleteRelativeFile((string) $sJson['watermark_path']);
+
     Response::json(['message' => 'Invoice layout deleted.']);
 }
 

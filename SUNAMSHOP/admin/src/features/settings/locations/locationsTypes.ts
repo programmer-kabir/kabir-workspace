@@ -21,6 +21,7 @@ export interface LocationRow {
   selling_price_group_name: string | null;
   default_payment_accounts: Record<string, number>;
   default_account_map?: Record<string, number>;
+  receipt_settings_json?: { featured_products?: number[]; [k: string]: unknown };
   custom_fields_json: Record<string, string>;
   is_active: number;
 }
@@ -49,11 +50,13 @@ export interface LocationFormState {
 }
 
 export const PAYMENT_OPTIONS = [
-  ['cash', 'নগদ', 'Cash'],
-  ['card', 'কার্ড', 'Card'],
-  ['cheque', 'চেক', 'Cheque'],
+  ['cash', 'নগদ (Cash)', 'Cash'],
+  ['bkash', 'বিকাশ (bKash)', 'bKash'],
+  ['nagad', 'নগদ অ্যাপ (Nagad)', 'Nagad'],
+  ['card', 'কার্ড (Card)', 'Card'],
+  ['cheque', 'চেক (Cheque)', 'Cheque'],
   ['bank_transfer', 'ব্যাংক ট্রান্সফার', 'Bank Transfer'],
-  ['other', 'অন্যান্য', 'Other'],
+  ['other', 'অন্যান্য (Other)', 'Other'],
   ['custom_pay_1', 'Custom Payment 1', 'Custom Payment 1'],
   ['custom_pay_2', 'Custom Payment 2', 'Custom Payment 2'],
   ['custom_pay_3', 'Custom Payment 3', 'Custom Payment 3'],

@@ -29,6 +29,7 @@ export function LocationsListPage() {
   const [form, setForm] = useState<LocationFormState>(() => createEmptyLocationForm());
   const [payments, setPayments] = useState<Record<string, number>>({});
   const [accountMap, setAccountMap] = useState<Record<string, number>>({});
+  const [featuredProducts, setFeaturedProducts] = useState<number[]>([]);
   const [customFields, setCustomFields] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -44,6 +45,7 @@ export function LocationsListPage() {
         invoice_schemes: SelectOption[];
         invoice_layouts: SelectOption[];
         selling_price_groups: SelectOption[];
+        products?: Array<{ id: number; name: string; sku: string }>;
       }>('/settings/locations'),
   });
 
@@ -71,6 +73,7 @@ export function LocationsListPage() {
     });
     setPayments(defaultPay);
     setAccountMap({});
+    setFeaturedProducts([]);
     setCustomFields({});
     setModalOpen(true);
   };
@@ -81,6 +84,7 @@ export function LocationsListPage() {
     setForm(locationToForm(loc));
     setPayments(loc.default_payment_accounts ?? {});
     setAccountMap(loc.default_account_map ?? {});
+    setFeaturedProducts(Array.isArray(loc.receipt_settings_json?.featured_products) ? loc.receipt_settings_json.featured_products.map(Number) : []);
     setCustomFields(loc.custom_fields_json ?? {});
     setModalOpen(true);
   };
@@ -100,6 +104,7 @@ export function LocationsListPage() {
           selling_price_group_id: form.selling_price_group_id ? Number(form.selling_price_group_id) : null,
           default_payment_accounts: payments,
           default_account_map: accountMap,
+          featured_products: featuredProducts,
           custom_fields: customFields,
         }),
       });
@@ -212,6 +217,9 @@ export function LocationsListPage() {
         setPayments={setPayments}
         accountMap={accountMap}
         setAccountMap={setAccountMap}
+        featuredProducts={featuredProducts}
+        setFeaturedProducts={setFeaturedProducts}
+        productOptions={data?.products ?? []}
         onToggleAllPayments={toggleAllPayments}
         schemeOptions={schemeOptions}
         layoutOptions={layoutOptions}
