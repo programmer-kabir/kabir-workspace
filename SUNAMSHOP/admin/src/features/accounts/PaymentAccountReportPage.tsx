@@ -33,7 +33,7 @@ export function PaymentAccountReportPage() {
   const { locations } = useAuth();
   const qc = useQueryClient();
   const { toast, clear, success, error: showErr } = useLuxuryToast();
-  const { data: accounts = [] } = usePaymentAccounts();
+  const { data: accounts = [] } = usePaymentAccounts(true);
 
   const [accountId, setAccountId] = useState('');
   const [locationId, setLocationId] = useState('');
@@ -170,7 +170,11 @@ export function PaymentAccountReportPage() {
                           className="px-2 py-1 rounded-lg border border-slate-300 bg-white text-[11px]"
                         >
                           <option value="">{isBn ? '— আনলিংকড —' : '— Unlinked —'}</option>
-                          {accounts.map((a) => <option key={a.id} value={String(a.id)}>{a.name}</option>)}
+                          {accounts.map((a) => (
+                            <option key={a.id} value={String(a.id)}>
+                              {a.name}{a.is_closed ? ' (Closed)' : ''}
+                            </option>
+                          ))}
                         </select>
                       </Can>
                     </td>

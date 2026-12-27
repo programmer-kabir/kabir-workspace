@@ -69,6 +69,11 @@ if ($method === 'POST') {
     if ($locationId <= 0 || $contactId <= 0 || empty($itemsRaw)) {
         Response::error('Branch, customer, and at least one return item are required.', 422);
     }
+    $locChk = $pdo->prepare('SELECT id FROM business_locations WHERE id = :id AND business_id = :biz LIMIT 1');
+    $locChk->execute([':id' => $locationId, ':biz' => $businessId]);
+    if (!$locChk->fetchColumn()) {
+        Response::error('Invalid business location.', 422);
+    }
     BusinessRules::enforceLocationAccess($authUser, $locationId);
 
     $res = Database::transaction(function (PDO $db) use ($businessId, $authUser, $parentId, $locationId, $contactId, $itemsRaw, $input): array {
@@ -163,8 +168,16 @@ if ($method === 'POST') {
              VALUES (:tx, :pid, :vid, :qty, :up1, :up2, :up3)'
         );
         $enChk = $db->prepare('SELECT enable_stock FROM products WHERE id = :pid AND business_id = :biz LIMIT 1');
+        $ownChk = $db->prepare(
+            'SELECT v.id FROM variations v INNER JOIN products p ON p.id = v.product_id
+             WHERE v.id = :vid AND p.id = :pid AND p.business_id = :biz LIMIT 1'
+        );
 
         foreach ($parsed as $l) {
+            $ownChk->execute([':vid' => $l['variation_id'], ':pid' => $l['product_id'], ':biz' => $businessId]);
+            if (!$ownChk->fetchColumn()) {
+                throw new RuntimeException('Invalid product/variation in sell return items.');
+            }
             $insLine->execute([
                 ':tx'  => $retId,
                 ':pid' => $l['product_id'],

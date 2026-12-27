@@ -15,5 +15,7 @@ CatalogCrud::handleSimpleCrud(
         'duration'      => 'int',
         'duration_type' => 'string',
     ],
-    ['name']
+    ['name'],
+    [],
+    ['product.create', 'product.update', 'product.delete', 'settings.manage']
 );

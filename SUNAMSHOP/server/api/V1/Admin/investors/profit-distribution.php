@@ -549,27 +549,34 @@ if ($method === 'POST') {
                 Response::error('Distribution record not found.', 404);
             }
 
-            $pendingStmt = $pdo->prepare(
-                "SELECT p.id, p.investor_id, p.total_amount, p.slot_code, i.user_id
-                 FROM investor_profit_payouts p
-                 INNER JOIN investors i ON i.id = p.investor_id
-                 WHERE p.distribution_id = :did AND p.status = 'pending'"
-            );
-            $pendingStmt->execute([':did' => $distId]);
-            $pendingRows = $pendingStmt->fetchAll(PDO::FETCH_ASSOC);
-
-            if (count($pendingRows) === 0) {
+            $bulkRes = Database::transaction(function (PDO $db) use ($distId, $businessId): array {
+                $pendingStmt = $db->prepare(
+                    "SELECT p.id, p.investor_id, p.total_amount, p.slot_code, i.user_id
+                     FROM investor_profit_payouts p
+                     INNER JOIN investor_profit_distributions d ON d.id = p.distribution_id
+                     INNER JOIN investors i ON i.id = p.investor_id
+                     WHERE p.distribution_id = :did AND d.business_id = :biz AND p.status = 'pending'
+                     FOR UPDATE"
+                );
+                $pendingStmt->execute([':did' => $distId, ':biz' => $businessId]);
+                $pendingRows = $pendingStmt->fetchAll(PDO::FETCH_ASSOC);
+                if (count($pendingRows) === 0) {
+                    return ['rows' => [], 'count' => 0];
+                }
+                $upd = $db->prepare(
+                    "UPDATE investor_profit_payouts p
+                     INNER JOIN investor_profit_distributions d ON d.id = p.distribution_id
+                     SET p.status = 'paid', p.paid_at = NOW()
+                     WHERE p.distribution_id = :did AND d.business_id = :biz AND p.status = 'pending'"
+                );
+                $upd->execute([':did' => $distId, ':biz' => $businessId]);
+                return ['rows' => $pendingRows, 'count' => $upd->rowCount()];
+            });
+            $pendingRows = $bulkRes['rows'];
+            $paidCount   = $bulkRes['count'];
+            if ($paidCount === 0) {
                 Response::json(['message' => 'No pending payouts left for this distribution.', 'paid_count' => 0]);
             }
-
-            $upd = $pdo->prepare(
-                "UPDATE investor_profit_payouts p
-                 INNER JOIN investor_profit_distributions d ON d.id = p.distribution_id
-                 SET p.status = 'paid', p.paid_at = NOW()
-                 WHERE p.distribution_id = :did AND d.business_id = :biz AND p.status = 'pending'"
-            );
-            $upd->execute([':did' => $distId, ':biz' => $businessId]);
-            $paidCount = $upd->rowCount();
 
             InvestorService::writeAuditLog($pdo, (int) $authUser['id'], 'profit_distribution_mark_all_paid', null, [
                 'distribution_id' => $distId,

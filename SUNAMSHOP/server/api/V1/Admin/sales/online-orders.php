@@ -206,25 +206,18 @@ if ($method === 'POST') {
             $invDiscAmt = $isInvestor ? round($netBeforeInv * ($invDiscPct / 100.0), 2) : 0.0;
             $finalTotal = (float) ceil(max(0.0, round($netBeforeInv - $invDiscAmt, 2)));
 
-            // Deduct stock atomically via StockService + consume FIFO purchase lines
+            // Deduct stock atomically via SalesService::consumeLineStock (handles combo components)
+            $rules = BusinessRules::loadRules($db, $businessId);
             foreach ($lines as $line) {
                 if ((int) $line['enable_stock'] === 1) {
-                    $qty = (float) $line['quantity'];
-                    StockService::adjustLocationStock(
-                        $db,
-                        (int) $line['product_id'],
-                        (int) $line['variation_id'],
-                        $locationId,
-                        -$qty,
-                        true
-                    );
-                    StockService::consumeFifoLines(
+                    SalesService::consumeLineStock(
                         $db,
                         $businessId,
                         $locationId,
+                        (int) $line['product_id'],
                         (int) $line['variation_id'],
-                        $qty,
-                        'quantity_sold'
+                        (float) $line['quantity'],
+                        !$rules['allow_overselling']
                     );
                 }
             }

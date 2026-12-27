@@ -145,7 +145,16 @@ $result = Database::transaction(function (PDO $db) use (
          VALUES (:tx, :pid, :vid, :qty, :pp, :pp_inc, :lot)'
     );
 
+    $ownChk = $db->prepare(
+        'SELECT v.id FROM variations v INNER JOIN products p ON p.id = v.product_id
+         WHERE v.id = :vid AND p.id = :pid AND p.business_id = :biz LIMIT 1'
+    );
+
     foreach ($parsedItems as $line) {
+        $ownChk->execute([':vid' => $line['variation_id'], ':pid' => $line['product_id'], ':biz' => $businessId]);
+        if (!$ownChk->fetchColumn()) {
+            throw new RuntimeException('Invalid product/variation in purchase items.');
+        }
         $insLine->execute([
             ':tx'     => $txId,
             ':pid'    => $line['product_id'],
@@ -169,13 +178,17 @@ $result = Database::transaction(function (PDO $db) use (
 
         if ($line['sell_price'] !== null) {
             $db->prepare(
-                'UPDATE variations SET default_purchase_price = :pp, dpp_inc_tax = :pp2, default_sell_price = :sp, sell_price_inc_tax = :sp2 WHERE id = :vid'
+                'UPDATE variations v
+                 INNER JOIN products p ON p.id = v.product_id
+                 SET v.default_purchase_price = :pp, v.dpp_inc_tax = :pp2, v.default_sell_price = :sp, v.sell_price_inc_tax = :sp2
+                 WHERE v.id = :vid AND p.business_id = :biz'
             )->execute([
                 ':pp'  => $line['purchase_price'],
                 ':pp2' => $line['purchase_price'],
                 ':sp'  => $line['sell_price'],
                 ':sp2' => $line['sell_price'],
                 ':vid' => $line['variation_id'],
+                ':biz' => $businessId,
             ]);
         }
     }

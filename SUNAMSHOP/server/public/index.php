@@ -13,6 +13,7 @@ require_once $baseDir . '/core/Services/CsvHelper.php';
 require_once $baseDir . '/core/Services/CatalogCrud.php';
 require_once $baseDir . '/core/Services/StockService.php';
 require_once $baseDir . '/core/Services/SalesService.php';
+require_once $baseDir . '/core/Services/AccountService.php';
 require_once $baseDir . '/core/Services/ReportService.php';
 require_once $baseDir . '/core/Services/BusinessRules.php';
 require_once $baseDir . '/core/Services/InvestorService.php';

@@ -96,7 +96,7 @@ foreach ($rows as &$r) {
         $r['direction'] = AccountService::directionForTransactionType($txT);
     } else {
         $ref = (string) ($r['payment_ref_no'] ?? '');
-        $r['direction'] = str_starts_with($ref, 'PP-') || ($r['contact_type'] ?? '') === 'supplier' ? 'debit' : 'credit';
+        $r['direction'] = (!empty($r['is_return']) || str_starts_with($ref, 'ADV-PP-') || str_starts_with($ref, 'PP-') || ($r['contact_type'] ?? '') === 'supplier') ? 'debit' : 'credit';
     }
     $totalAmount += $r['direction'] === 'credit' ? $r['amount'] : -$r['amount'];
     if (!empty($r['account_id'])) {

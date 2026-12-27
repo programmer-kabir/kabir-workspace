@@ -56,6 +56,29 @@ if ($linesTotal <= 0) {
     Response::error('Enter at least one expense line with amount > 0.', 422);
 }
 
+// Validate tenant ownership of optional contact, expense_for user, and expense categories
+if (!empty($input['contact_id'])) {
+    $cChk = $pdo->prepare('SELECT id FROM contacts WHERE id = :id AND business_id = :biz LIMIT 1');
+    $cChk->execute([':id' => (int) $input['contact_id'], ':biz' => $businessId]);
+    if (!$cChk->fetchColumn()) Response::error('Invalid contact selected.', 422);
+}
+if (!empty($input['expense_for'])) {
+    $uChk = $pdo->prepare('SELECT id FROM users WHERE id = :id AND business_id = :biz LIMIT 1');
+    $uChk->execute([':id' => (int) $input['expense_for'], ':biz' => $businessId]);
+    if (!$uChk->fetchColumn()) Response::error('Invalid user selected for Expense For.', 422);
+}
+$ecChk = $pdo->prepare('SELECT id FROM expense_categories WHERE id = :id AND business_id = :biz LIMIT 1');
+foreach ($parsedLines as $pl) {
+    if ($pl['expense_category_id']) {
+        $ecChk->execute([':id' => $pl['expense_category_id'], ':biz' => $businessId]);
+        if (!$ecChk->fetchColumn()) Response::error('Invalid expense category.', 422);
+    }
+    if ($pl['sub_category_id']) {
+        $ecChk->execute([':id' => $pl['sub_category_id'], ':biz' => $businessId]);
+        if (!$ecChk->fetchColumn()) Response::error('Invalid expense sub-category.', 422);
+    }
+}
+
 $taxId   = !empty($input['tax_id']) ? (int) $input['tax_id'] : null;
 $taxRate = 0.0;
 if ($taxId) {
@@ -136,7 +159,14 @@ $res = Database::transaction(function (PDO $db) use ($businessId, $authUser, $lo
     }
 
     if ($appliedPay > 0) {
-        $payMethod = trim((string) ($input['payment_method'] ?? 'cash'));
+        $payMethod = strtolower(trim((string) ($input['payment_method'] ?? 'cash')));
+        $allowedMethods = [
+            'cash', 'card', 'bank_transfer', 'bkash', 'nagad', 'rocket', 'cheque', 'other',
+            'custom_pay_1', 'custom_pay_2', 'custom_pay_3', 'custom_pay_4', 'custom_pay_5', 'custom_pay_6', 'custom_pay_7',
+        ];
+        if (!in_array($payMethod, $allowedMethods, true)) {
+            $payMethod = 'cash';
+        }
         $paidOn    = BusinessRules::normalizeDateTime((string) ($input['paid_on'] ?? ''), $txDate);
         $accountId = AccountService::resolveAccountId(
             $db,

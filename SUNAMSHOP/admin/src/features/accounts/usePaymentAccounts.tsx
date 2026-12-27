@@ -6,15 +6,18 @@ export interface ActivePaymentAccount {
   name: string;
   account_number: string;
   account_type_id: number | null;
-  balance: number;
+  is_closed?: number;
+  balance?: number;
 }
 
-export function usePaymentAccounts() {
+export function usePaymentAccounts(includeClosed = false) {
   return useQuery({
-    queryKey: ['admin-payment-accounts-active'],
+    queryKey: [includeClosed ? 'admin-payment-accounts-all-lite' : 'admin-payment-accounts-active'],
     queryFn: async (): Promise<ActivePaymentAccount[]> => {
       try {
-        const res = await apiRequest<{ accounts: ActivePaymentAccount[] }>('/account/accounts?active_only=1');
+        const res = await apiRequest<{ accounts: ActivePaymentAccount[] }>(
+          includeClosed ? '/account/accounts' : '/account/accounts?active_only=1'
+        );
         return res.accounts ?? [];
       } catch {
         return [];

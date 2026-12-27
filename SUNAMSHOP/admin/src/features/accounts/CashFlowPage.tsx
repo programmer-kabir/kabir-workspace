@@ -35,7 +35,7 @@ export function CashFlowPage() {
   const isBn = i18n.language === 'bn';
   const { locations } = useAuth();
   const [sp] = useSearchParams();
-  const { data: accounts = [] } = usePaymentAccounts();
+  const { data: accounts = [] } = usePaymentAccounts(true);
 
   const [accountId, setAccountId] = useState(sp.get('account_id') ?? '');
   const [locationId, setLocationId] = useState('');
@@ -129,7 +129,11 @@ export function CashFlowPage() {
           <label className="block font-semibold opacity-70 mb-1">{isBn ? 'অ্যাকাউন্ট' : 'Account'}</label>
           <select value={accountId} onChange={(e) => setAccountId(e.target.value)} className="w-full px-2.5 py-2 border border-slate-300 rounded-xl bg-white">
             <option value="">{isBn ? 'সব অ্যাকাউন্ট' : 'All Accounts'}</option>
-            {accounts.map((a) => <option key={a.id} value={String(a.id)}>{a.name}</option>)}
+            {accounts.map((a) => (
+              <option key={a.id} value={String(a.id)}>
+                {a.name}{a.is_closed ? ' (Closed)' : ''}
+              </option>
+            ))}
           </select>
         </div>
         <div>

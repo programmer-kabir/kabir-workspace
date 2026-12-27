@@ -49,8 +49,8 @@ $result = Database::transaction(function (PDO $db) use ($businessId, $txId, $amo
     if (!in_array($methodKey, $allowedMethods, true)) {
         $methodKey = 'cash';
     }
-    if ($methodKey === 'advance') {
-        BusinessRules::consumeContactAdvance($db, $businessId, (int) $tx['contact_id'], $amount);
+    if ($methodKey === 'advance' && $tx['type'] === 'purchase_return') {
+        Response::error('Advance balance cannot be used on a purchase return refund.', 422);
     }
     $method = $methodKey;
 
@@ -65,6 +65,9 @@ $result = Database::transaction(function (PDO $db) use ($businessId, $txId, $amo
     }
     if ($amount > $remaining + 0.01) {
         $amount = $remaining;
+    }
+    if ($method === 'advance') {
+        BusinessRules::consumeContactAdvance($db, $businessId, (int) $tx['contact_id'], $amount);
     }
 
     $prefix = $tx['type'] === 'purchase_return' ? 'PR-PAY' : 'PP';

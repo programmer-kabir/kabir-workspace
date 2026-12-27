@@ -73,14 +73,44 @@ $sql = "SELECT atx.id, atx.account_id, atx.transaction_id, atx.transaction_payme
         LEFT JOIN transaction_payments tp ON tp.id = atx.transaction_payment_id
         LEFT JOIN users u ON u.id = atx.created_by
         WHERE {$where}
-        ORDER BY atx.operation_date ASC, atx.id ASC
+        ORDER BY atx.operation_date DESC, atx.id DESC
         LIMIT 1000";
 
 $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
-$rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+$descRows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+$rows = array_reverse($descRows);
 
-$running = $openingBalance;
+// If filtered slice starts later than start_date (due to >1000 rows), anchor running balance accurately
+$effectiveOpening = $openingBalance;
+if ($txType === '' && count($descRows) === 1000 && !empty($rows)) {
+    $firstRow = $rows[0];
+    $preWhere = 'atx.business_id = :biz';
+    $preParams = [':biz' => $businessId];
+    if ($accountId > 0) {
+        $preWhere .= ' AND atx.account_id = :aid';
+        $preParams[':aid'] = $accountId;
+    }
+    if ($locationId > 0) {
+        $preWhere .= $includeUnlinked
+            ? ' AND (t.location_id = :lid OR atx.transaction_id IS NULL)'
+            : ' AND t.location_id = :lid';
+        $preParams[':lid'] = $locationId;
+    }
+    $preParams[':fdt1'] = $firstRow['operation_date'];
+    $preParams[':fdt2'] = $firstRow['operation_date'];
+    $preParams[':fid']  = (int) $firstRow['id'];
+    $preStmt = $pdo->prepare(
+        "SELECT COALESCE(SUM(CASE WHEN atx.type = 'credit' THEN atx.amount ELSE -atx.amount END), 0)
+         FROM account_transactions atx
+         LEFT JOIN transactions t ON t.id = atx.transaction_id
+         WHERE {$preWhere} AND (atx.operation_date < :fdt1 OR (atx.operation_date = :fdt2 AND atx.id < :fid))"
+    );
+    $preStmt->execute($preParams);
+    $effectiveOpening = round((float) $preStmt->fetchColumn(), 2);
+}
+
+$running = $effectiveOpening;
 $totalCredit = 0.0;
 $totalDebit  = 0.0;
 foreach ($rows as &$r) {
@@ -95,17 +125,18 @@ foreach ($rows as &$r) {
     }
     $r['debit']           = $r['type'] === 'debit' ? $amt : 0.0;
     $r['credit']          = $r['type'] === 'credit' ? $amt : 0.0;
-    $r['running_balance'] = round($running, 2);
+    $r['running_balance'] = $txType === '' ? round($running, 2) : 0.0;
 }
 unset($r);
 
 Response::json([
     'summary' => [
-        'opening_balance' => $openingBalance,
+        'opening_balance' => $txType === '' ? $effectiveOpening : 0.0,
         'total_credit'    => round($totalCredit, 2),
         'total_debit'     => round($totalDebit, 2),
-        'closing_balance' => round($running, 2),
+        'closing_balance' => $txType === '' ? round($running, 2) : round($totalCredit - $totalDebit, 2),
         'net_change'      => round($totalCredit - $totalDebit, 2),
+        'truncated'       => count($descRows) === 1000,
     ],
     'rows' => array_reverse($rows),
 ]);

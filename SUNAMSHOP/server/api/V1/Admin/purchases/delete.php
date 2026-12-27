@@ -41,6 +41,42 @@ Database::transaction(function (PDO $db) use ($id, $businessId, $authUser): void
         }
     }
 
+    // Reverse paired PR-ADJ return-credit payments linked to this purchase's ref_no
+    if (!empty($tx['ref_no'])) {
+        $adjStmt = $db->prepare(
+            "SELECT id, transaction_id FROM transaction_payments
+             WHERE business_id = :biz AND contact_id = :cid AND method = 'return_credit'
+               AND payment_ref_no LIKE 'PR-ADJ%' AND note = :note"
+        );
+        $adjStmt->execute([
+            ':biz'  => $businessId,
+            ':cid'  => (int) $tx['contact_id'],
+            ':note' => 'Adjusted against ' . (string) $tx['ref_no'],
+        ]);
+        $adjRows = $adjStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        if (!empty($adjRows)) {
+            $delAdj = $db->prepare('DELETE FROM transaction_payments WHERE id = :id AND business_id = :biz');
+            $affectedRets = [];
+            foreach ($adjRows as $ar) {
+                $delAdj->execute([':id' => (int) $ar['id'], ':biz' => $businessId]);
+                if (!empty($ar['transaction_id'])) {
+                    $affectedRets[(int) $ar['transaction_id']] = true;
+                }
+            }
+            $sumR = $db->prepare('SELECT COALESCE(SUM(amount), 0) FROM transaction_payments WHERE transaction_id = :tx AND business_id = :biz');
+            $getR = $db->prepare('SELECT final_total FROM transactions WHERE id = :id AND business_id = :biz');
+            $updR = $db->prepare('UPDATE transactions SET payment_status = :ps WHERE id = :id AND business_id = :biz');
+            foreach (array_keys($affectedRets) as $retTxId) {
+                $sumR->execute([':tx' => $retTxId, ':biz' => $businessId]);
+                $paidR = (float) $sumR->fetchColumn();
+                $getR->execute([':id' => $retTxId, ':biz' => $businessId]);
+                $totR = (float) $getR->fetchColumn();
+                $psR = $paidR >= ($totR - 0.01) && $totR > 0 ? 'paid' : ($paidR > 0 ? 'partial' : 'due');
+                $updR->execute([':ps' => $psR, ':id' => $retTxId, ':biz' => $businessId]);
+            }
+        }
+    }
+
     AccountService::deleteEntriesForTransaction($db, $businessId, $id);
     $db->prepare('DELETE FROM transaction_payments WHERE transaction_id = :tx AND business_id = :biz')
        ->execute([':tx' => $id, ':biz' => $businessId]);

@@ -80,6 +80,21 @@ if ($taxId) {
     $tStmt->execute([':id' => $taxId, ':biz' => $businessId]);
     $taxRate = (float) ($tStmt->fetchColumn() ?: 0);
 }
+
+$checkTenantFk = static function (PDO $db, int $bizId, string $table, int $val, string $label) use ($imagePath, $brochurePath): void {
+    $st = $db->prepare("SELECT id FROM {$table} WHERE id = :id AND business_id = :biz LIMIT 1");
+    $st->execute([':id' => $val, ':biz' => $bizId]);
+    if (!$st->fetchColumn()) {
+        if ($imagePath) ImageService::deleteRelativeFile($imagePath);
+        if ($brochurePath) ImageService::deleteRelativeFile($brochurePath);
+        Response::error("Invalid {$label} selected.", 422);
+    }
+};
+if ($unitId > 0) $checkTenantFk($pdo, $businessId, 'units', $unitId, 'unit');
+if (array_key_exists('brand_id', $input) && !empty($input['brand_id'])) $checkTenantFk($pdo, $businessId, 'brands', (int) $input['brand_id'], 'brand');
+if (array_key_exists('category_id', $input) && !empty($input['category_id'])) $checkTenantFk($pdo, $businessId, 'categories', (int) $input['category_id'], 'category');
+if (array_key_exists('sub_category_id', $input) && !empty($input['sub_category_id'])) $checkTenantFk($pdo, $businessId, 'categories', (int) $input['sub_category_id'], 'sub-category');
+if (array_key_exists('warranty_id', $input) && !empty($input['warranty_id'])) $checkTenantFk($pdo, $businessId, 'warranties', (int) $input['warranty_id'], 'warranty');
 $taxType = ($input['tax_type'] ?? $existing['tax_type']) === 'inclusive' ? 'inclusive' : 'exclusive';
 
 if ($imagePath !== null && $imagePath !== '') {
@@ -96,9 +111,18 @@ $removeBrochure = !empty($input['remove_brochure']);
 $nextBrochurePath = $brochurePath !== null
     ? $brochurePath
     : ($removeBrochure ? null : ($existing['brochure_path'] ?? null));
-$subUnitIdsStr = array_key_exists('sub_unit_ids', $input)
-    ? (implode(',', array_values(array_unique(array_filter(array_map('intval', (array) $input['sub_unit_ids']))))) ?: null)
-    : ($existing['sub_unit_ids'] ?? null);
+$subUnitIdsStr = $existing['sub_unit_ids'] ?? null;
+if (array_key_exists('sub_unit_ids', $input)) {
+    $rawSubU = array_values(array_unique(array_filter(array_map('intval', (array) $input['sub_unit_ids']))));
+    if (!empty($rawSubU)) {
+        $uChk = $pdo->prepare('SELECT id FROM units WHERE id = :id AND business_id = :biz LIMIT 1');
+        $rawSubU = array_values(array_filter($rawSubU, static function (int $uid) use ($uChk, $businessId): bool {
+            $uChk->execute([':id' => $uid, ':biz' => $businessId]);
+            return (bool) $uChk->fetchColumn();
+        }));
+    }
+    $subUnitIdsStr = !empty($rawSubU) ? implode(',', $rawSubU) : null;
+}
 $expPeriod = array_key_exists('expiry_period', $input)
     ? ($input['expiry_period'] !== '' && $input['expiry_period'] !== null ? (float) $input['expiry_period'] : null)
     : ($existing['expiry_period'] ?? null);
@@ -106,7 +130,9 @@ $expPeriodType = array_key_exists('expiry_period_type', $input)
     ? (in_array((string) $input['expiry_period_type'], ['days', 'months'], true) ? (string) $input['expiry_period_type'] : null)
     : ($existing['expiry_period_type'] ?? null);
 
-Database::transaction(function (PDO $db) use ($id, $businessId, $input, $existing, $name, $unitId, $sku, $taxId, $taxType, $taxRate, $imagePath, $nextBrochurePath, $nextCustom, $subUnitIdsStr, $expPeriod, $expPeriodType): void {
+$oldFilesToDelete = [];
+try {
+Database::transaction(function (PDO $db) use ($id, $businessId, $input, $existing, $name, $unitId, $sku, $taxId, $taxType, $taxRate, $imagePath, $nextBrochurePath, $nextCustom, $subUnitIdsStr, $expPeriod, $expPeriodType, &$oldFilesToDelete): void {
     $db->prepare(
         'UPDATE products SET
             name = :name, name_en = :name_en, unit_id = :unit, sub_unit_ids = :sub_units, brand_id = :brand, category_id = :cat,
@@ -149,13 +175,13 @@ Database::transaction(function (PDO $db) use ($id, $businessId, $input, $existin
     ]);
 
     if (!empty($existing['brochure_path']) && $nextBrochurePath !== $existing['brochure_path']) {
-        ImageService::deleteRelativeFile((string) $existing['brochure_path']);
+        $oldFilesToDelete[] = (string) $existing['brochure_path'];
     }
     if ($imagePath !== null && !empty($existing['image']) && $imagePath !== $existing['image']) {
-        ImageService::deleteRelativeFile((string) $existing['image']);
+        $oldFilesToDelete[] = (string) $existing['image'];
         $oldThumb = preg_replace('/\.webp$/i', '-thumb.webp', (string) $existing['image']);
         if (is_string($oldThumb) && $oldThumb !== $existing['image']) {
-            ImageService::deleteRelativeFile($oldThumb);
+            $oldFilesToDelete[] = $oldThumb;
         }
     }
 
@@ -287,7 +313,12 @@ Database::transaction(function (PDO $db) use ($id, $businessId, $input, $existin
     }
 
     if (isset($input['location_ids']) && is_array($input['location_ids'])) {
-        $targetLocs = array_values(array_unique(array_filter(array_map('intval', $input['location_ids']))));
+        $rawTargetLocs = array_values(array_unique(array_filter(array_map('intval', $input['location_ids']))));
+        $locOwn = $db->prepare('SELECT id FROM business_locations WHERE id = :id AND business_id = :biz LIMIT 1');
+        $targetLocs = array_values(array_filter($rawTargetLocs, static function (int $lid) use ($locOwn, $businessId): bool {
+            $locOwn->execute([':id' => $lid, ':biz' => $businessId]);
+            return (bool) $locOwn->fetchColumn();
+        }));
         $vRows = $db->prepare('SELECT id FROM variations WHERE product_id = :pid');
         $vRows->execute([':pid' => $id]);
         $varIds = array_column($vRows->fetchAll(), 'id');
@@ -312,5 +343,15 @@ Database::transaction(function (PDO $db) use ($id, $businessId, $input, $existin
         }
     }
 });
+} catch (Throwable $e) {
+    if ($imagePath) ImageService::deleteRelativeFile($imagePath);
+    if ($brochurePath) ImageService::deleteRelativeFile($brochurePath);
+    throw $e;
+}
+
+// Delete replaced files ONLY after DB transaction commits successfully.
+foreach ($oldFilesToDelete as $oldPath) {
+    ImageService::deleteRelativeFile($oldPath);
+}
 
 Response::json(['message' => 'Product updated successfully.']);

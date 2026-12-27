@@ -119,5 +119,15 @@
 
 ---
 
-**মোট:** **৩টি SQL Migration** + **৬৬টি PHP ফাইল** (১১টি নতুন ফাইল সহ)।  
-**সর্বশেষ যাচাই:** Phase 5-এর সব ২৫টি PHP ফাইলে `php -l` পাস, `admin/`-এ `tsc --noEmit` এবং `npm run build` পাস।
+### ধাপ ১০: Phase 1–5 Master Audit Fixes (অতিরিক্ত আপলোড ফাইল)
+> নিচের ফাইলগুলো আগে তালিকায় না থাকলেও মাস্টার অডিটে ফিক্স করা হয়েছে — অবশ্যই আপলোড করবেন!
+- [ ] `server/public/index.php` *(CRITICAL)* — `AccountService.php` `require_once` যোগ করা হয়েছে।
+- [ ] `server/core/Services/MailService.php` — `sendInvestorConfirmed()` থেকে পুরোনো `২%` ফ্ল্যাট ডিসকাউন্ট লেখা সরানো হয়েছে।
+- [ ] `server/api/V1/Admin/products/price-groups.php` *(CRITICAL)* — write RBAC (`product.create`/`product.update`/`product.delete`/`settings.manage`)।
+- [ ] `server/api/V1/Admin/products/warranties.php` *(CRITICAL)* — write RBAC (`product.create`/`product.update`/`product.delete`/`settings.manage`)।
+- [ ] `server/api/V1/Admin/purchases/update.php` *(CRITICAL)* — missing `$pdo = Database::connection()`, supplier/product/variation ownership ও `AND business_id = :biz`।
+
+---
+
+**মোট:** **৩টি SQL Migration** + **৭১টি PHP ফাইল** (১১টি নতুন ফাইল সহ)।  
+**সর্বশেষ যাচাই:** Phase 1–5 Master Audit-এর সব ৩১টি আপডেটেড PHP ফাইলে `php -l` পাস (`FAIL=0`), `admin/`-এ `tsc --noEmit` এবং `npm run build` পাস।

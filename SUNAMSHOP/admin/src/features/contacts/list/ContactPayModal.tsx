@@ -201,6 +201,7 @@ export function ContactPayModal({
             value={accountId}
             onChange={setAccountId}
             accounts={paymentAccounts}
+            allowEmptyLabel={isBn ? '— অ্যাকাউন্ট নির্বাচন করুন (ঐচ্ছিক) —' : '— Select Account (Optional) —'}
           />
         )}
 

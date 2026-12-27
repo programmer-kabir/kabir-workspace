@@ -22,24 +22,24 @@ try {
              LEFT JOIN transactions t2 ON t2.id = tp.transaction_id
              WHERE atx.business_id = :biz
                AND (
-                 (t.business_id = :biz2 AND t.type IN ('sell', 'purchase', 'sell_return', 'purchase_return', 'stock_adjustment'))
-                 OR (t2.business_id = :biz3 AND t2.type IN ('sell', 'purchase', 'sell_return', 'purchase_return', 'stock_adjustment'))
+                 (t.business_id = :biz2 AND t.type IN ('sell', 'purchase', 'sell_return', 'purchase_return', 'stock_adjustment', 'opening_stock', 'stock_transfer'))
+                 OR (t2.business_id = :biz3 AND t2.type IN ('sell', 'purchase', 'sell_return', 'purchase_return', 'stock_adjustment', 'opening_stock', 'stock_transfer'))
                )"
         )->execute([':biz' => $businessId, ':biz2' => $businessId, ':biz3' => $businessId]);
 
-        // Delete payments for product-related transactions (sales, purchases, returns, adjustments)
+        // Delete payments for product-related transactions (sales, purchases, returns, adjustments, opening stock, transfers)
         $db->prepare(
             "DELETE tp FROM transaction_payments tp
              INNER JOIN transactions t ON t.id = tp.transaction_id
              WHERE t.business_id = :biz
-               AND t.type IN ('sell', 'purchase', 'sell_return', 'purchase_return', 'stock_adjustment')"
+               AND t.type IN ('sell', 'purchase', 'sell_return', 'purchase_return', 'stock_adjustment', 'opening_stock', 'stock_transfer')"
         )->execute([':biz' => $businessId]);
 
         // Delete product-related transactions (cascades sell/purchase lines if FK exists)
         $db->prepare(
             "DELETE FROM transactions
              WHERE business_id = :biz
-               AND type IN ('sell', 'purchase', 'sell_return', 'purchase_return', 'stock_adjustment')"
+               AND type IN ('sell', 'purchase', 'sell_return', 'purchase_return', 'stock_adjustment', 'opening_stock', 'stock_transfer')"
         )->execute([':biz' => $businessId]);
 
         $bStmt = $db->prepare('SELECT id, brochure_path FROM products WHERE business_id = :biz');

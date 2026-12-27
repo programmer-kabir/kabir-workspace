@@ -10,6 +10,7 @@ if ($method !== 'PUT' && $method !== 'POST') {
 $authUser   = AuthMiddleware::requireAuth('admin');
 PermissionMiddleware::requirePermission($authUser, 'purchase.update');
 
+$pdo        = Database::connection();
 $businessId = (int) $authUser['business_id'];
 $input      = Response::requestJson();
 if (!empty($_POST['payload']) && is_string($_POST['payload'])) {
@@ -40,6 +41,12 @@ if (!$locChk->fetch()) {
     Response::error('Invalid business location.', 422);
 }
 BusinessRules::enforceLocationAccess($authUser, $locationId);
+
+$supChk = $pdo->prepare('SELECT id, is_active FROM contacts WHERE id = :id AND business_id = :biz LIMIT 1');
+$supChk->execute([':id' => $contactId, ':biz' => $businessId]);
+if (!$supChk->fetch(PDO::FETCH_ASSOC)) {
+    Response::error('Invalid supplier.', 422);
+}
 
 $txDate = BusinessRules::normalizeDateTime((string) ($input['transaction_date'] ?? ''));
 
@@ -124,7 +131,16 @@ $result = Database::transaction(function (PDO $db) use (
          VALUES (:tx, :pid, :vid, :qty, :pp, :pp_inc, :lot)'
     );
 
+    $ownChk = $db->prepare(
+        'SELECT v.id FROM variations v INNER JOIN products p ON p.id = v.product_id
+         WHERE v.id = :vid AND p.id = :pid AND p.business_id = :biz LIMIT 1'
+    );
+
     foreach ($parsedItems as $line) {
+        $ownChk->execute([':vid' => $line['variation_id'], ':pid' => $line['product_id'], ':biz' => $businessId]);
+        if (!$ownChk->fetchColumn()) {
+            throw new RuntimeException('Invalid product/variation in purchase items.');
+        }
         $insLine->execute([
             ':tx'     => $id,
             ':pid'    => $line['product_id'],
@@ -148,13 +164,17 @@ $result = Database::transaction(function (PDO $db) use (
 
         if ($line['sell_price'] !== null) {
             $db->prepare(
-                'UPDATE variations SET default_purchase_price = :pp, dpp_inc_tax = :pp2, default_sell_price = :sp, sell_price_inc_tax = :sp2 WHERE id = :vid'
+                'UPDATE variations v
+                 INNER JOIN products p ON p.id = v.product_id
+                 SET v.default_purchase_price = :pp, v.dpp_inc_tax = :pp2, v.default_sell_price = :sp, v.sell_price_inc_tax = :sp2
+                 WHERE v.id = :vid AND p.business_id = :biz'
             )->execute([
                 ':pp'  => $line['purchase_price'],
                 ':pp2' => $line['purchase_price'],
                 ':sp'  => $line['sell_price'],
                 ':sp2' => $line['sell_price'],
                 ':vid' => $line['variation_id'],
+                ':biz' => $businessId,
             ]);
         }
     }
@@ -177,7 +197,7 @@ $result = Database::transaction(function (PDO $db) use (
             ref_no = :ref, transaction_date = :tx_date, total_before_tax = :sub,
             discount_type = :dtype, discount_amount = :damt, additional_expense_amount = :add_exp,
             final_total = :total, additional_notes = :notes
-         WHERE id = :id'
+         WHERE id = :id AND business_id = :biz'
     )->execute([
         ':lid'     => $locationId,
         ':status'  => $status,
@@ -192,6 +212,7 @@ $result = Database::transaction(function (PDO $db) use (
         ':total'   => $finalTotal,
         ':notes'   => trim((string) ($input['additional_notes'] ?? '')),
         ':id'      => $id,
+        ':biz'     => $businessId,
     ]);
 
     $db->prepare(

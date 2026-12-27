@@ -14,14 +14,21 @@ final class CatalogCrud
         string $listKey,
         array $writableFields,
         array $requiredFields = ['name'],
-        array $readPermissions = []
+        array $readPermissions = [],
+        ?array $writePermissions = null
     ): void {
         $method     = $_SERVER['REQUEST_METHOD'] ?? 'GET';
         $pdo        = Database::connection();
         $businessId = (int) $authUser['business_id'];
 
-        if ($method === 'GET' && !empty($readPermissions)) {
-            PermissionMiddleware::requireAnyPermission($authUser, array_values(array_unique(array_merge([$permission], $readPermissions))));
+        if ($method === 'GET') {
+            if (!empty($readPermissions)) {
+                PermissionMiddleware::requireAnyPermission($authUser, array_values(array_unique(array_merge([$permission], $readPermissions))));
+            } else {
+                PermissionMiddleware::requirePermission($authUser, $permission);
+            }
+        } elseif (!empty($writePermissions)) {
+            PermissionMiddleware::requireAnyPermission($authUser, $writePermissions);
         } else {
             PermissionMiddleware::requirePermission($authUser, $permission);
         }

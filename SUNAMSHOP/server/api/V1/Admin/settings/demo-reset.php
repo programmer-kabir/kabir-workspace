@@ -38,6 +38,7 @@ $summary = Database::transaction(function (PDO $db) use ($businessId, $currentUs
 
         // 2. Account ledger transactions & transaction payments
         $db->prepare('DELETE FROM account_transactions WHERE business_id = :biz')->execute([':biz' => $businessId]);
+        $db->prepare('UPDATE payment_accounts SET opening_balance = 0 WHERE business_id = :biz')->execute([':biz' => $businessId]);
         $db->prepare('DELETE FROM transaction_payments WHERE business_id = :biz')->execute([':biz' => $businessId]);
         $db->prepare(
             'DELETE sal FROM stock_adjustment_lines sal

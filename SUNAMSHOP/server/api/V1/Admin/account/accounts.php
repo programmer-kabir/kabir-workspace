@@ -55,7 +55,6 @@ if ($method === 'GET') {
                 'name'            => (string) $r['name'],
                 'account_number'  => (string) ($r['account_number'] ?? ''),
                 'account_type_id' => $r['account_type_id'] ? (int) $r['account_type_id'] : null,
-                'balance'         => $r['balance'],
             ];
         }
     }
@@ -260,7 +259,7 @@ if ($method === 'PUT') {
         Response::error('Payment account not found.', 404);
     }
 
-    if (array_key_exists('toggle_closed', $input)) {
+    if (!empty($input['toggle_closed'])) {
         $nextClosed = !empty($input['is_closed']) ? 1 : 0;
         $pdo->prepare('UPDATE payment_accounts SET is_closed = :c WHERE id = :id AND business_id = :biz')
             ->execute([':c' => $nextClosed, ':id' => $id, ':biz' => $businessId]);

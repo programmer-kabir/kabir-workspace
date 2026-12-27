@@ -147,8 +147,8 @@ $accOut = 0.0;
 $accTotalBal = 0.0;
 try {
     $accStmt = $pdo->prepare(
-        "SELECT COALESCE(SUM(CASE WHEN atx.type = 'credit' AND atx.sub_type <> 'fund_transfer' THEN atx.amount ELSE 0 END), 0) AS total_in,
-                COALESCE(SUM(CASE WHEN atx.type = 'debit' AND atx.sub_type <> 'fund_transfer' THEN atx.amount ELSE 0 END), 0) AS total_out
+        "SELECT COALESCE(SUM(CASE WHEN atx.type = 'credit' AND atx.sub_type NOT IN ('fund_transfer', 'opening_balance') AND atx.transfer_transaction_id IS NULL THEN atx.amount ELSE 0 END), 0) AS total_in,
+                COALESCE(SUM(CASE WHEN atx.type = 'debit' AND atx.sub_type NOT IN ('fund_transfer', 'opening_balance') AND atx.transfer_transaction_id IS NULL THEN atx.amount ELSE 0 END), 0) AS total_out
          FROM account_transactions atx
          LEFT JOIN transactions t ON t.id = atx.transaction_id
          WHERE atx.business_id = :biz {$accLocSql} {$accDateSql}"

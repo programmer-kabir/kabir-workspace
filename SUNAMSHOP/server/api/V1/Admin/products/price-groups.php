@@ -15,5 +15,6 @@ CatalogCrud::handleSimpleCrud(
         'is_active'   => 'bool',
     ],
     ['name'],
-    ['product.view', 'product.create', 'pos.create', 'pos.view', 'sell.create', 'sell.view', 'customer.view']
+    ['product.view', 'product.create', 'pos.create', 'pos.view', 'sell.create', 'sell.view', 'customer.view'],
+    ['product.create', 'product.update', 'product.delete', 'settings.manage']
 );

@@ -29,7 +29,22 @@ Database::transaction(function (PDO $db) use ($id, $businessId, $authUser, $inpu
         if ($amt <= 0) {
             Response::error('Payment amount must be greater than 0.', 422);
         }
-        $methodName = trim((string) ($input['method'] ?? 'cash'));
+        $prevStmt = $db->prepare('SELECT COALESCE(SUM(amount), 0) FROM transaction_payments WHERE transaction_id = :tx AND business_id = :biz');
+        $prevStmt->execute([':tx' => $id, ':biz' => $businessId]);
+        $alreadyPaid = (float) $prevStmt->fetchColumn();
+        $remaining   = max(0.0, (float) $exp['final_total'] - $alreadyPaid);
+        if ($remaining <= 0.009) {
+            Response::error('This expense is already fully paid.', 422);
+        }
+        $amt = min($amt, $remaining);
+        $methodName = strtolower(trim((string) ($input['method'] ?? 'cash')));
+        $allowedMethods = [
+            'cash', 'card', 'bank_transfer', 'bkash', 'nagad', 'rocket', 'cheque', 'other',
+            'custom_pay_1', 'custom_pay_2', 'custom_pay_3', 'custom_pay_4', 'custom_pay_5', 'custom_pay_6', 'custom_pay_7',
+        ];
+        if (!in_array($methodName, $allowedMethods, true)) {
+            $methodName = 'cash';
+        }
         $paidOn     = BusinessRules::normalizeDateTime((string) ($input['paid_on'] ?? ''));
         $accountId  = AccountService::resolveAccountId(
             $db,

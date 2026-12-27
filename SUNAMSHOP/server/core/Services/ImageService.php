@@ -216,11 +216,13 @@ class ImageService
             }
         }
 
-        $ext = strtolower(pathinfo($origName, PATHINFO_EXTENSION) ?: 'jpg');
-        if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
-            $ext = 'jpg';
+        $finfo = new finfo(FILEINFO_MIME_TYPE);
+        $mime = $finfo->file($tmpPath) ?: '';
+        $imgMimes = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'image/gif' => 'gif'];
+        if (!isset($imgMimes[$mime]) || (filesize($tmpPath) ?: 0) > 10 * 1024 * 1024) {
+            return null;
         }
-        $fname = "contact-{$businessId}-{$slug}-{$ts}.{$ext}";
+        $fname = "contact-{$businessId}-{$slug}-{$ts}.{$imgMimes[$mime]}";
         if (@move_uploaded_file($tmpPath, $dir . '/' . $fname)) {
             return 'uploads/contacts/' . $fname;
         }
@@ -243,23 +245,34 @@ class ImageService
         }
 
         $tmpNames = is_array($filesField['tmp_name']) ? $filesField['tmp_name'] : [$filesField['tmp_name']];
-        $names    = is_array($filesField['name'] ?? null) ? $filesField['name'] : [$filesField['name'] ?? 'memo.jpg'];
+        $errors   = is_array($filesField['error'] ?? null) ? $filesField['error'] : [$filesField['error'] ?? UPLOAD_ERR_OK];
+        $sizes    = is_array($filesField['size'] ?? null) ? $filesField['size'] : [$filesField['size'] ?? 0];
+        $maxBytes = (int) Config::get('MAX_UPLOAD_BYTES', '20971520');
+        $finfo    = new finfo(FILEINFO_MIME_TYPE);
+        $imgMimes = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'image/gif' => 'gif'];
         $saved    = [];
 
         foreach ($tmpNames as $idx => $tmpPath) {
-            if (!is_string($tmpPath) || $tmpPath === '' || !is_uploaded_file($tmpPath)) {
+            if ((int) ($errors[$idx] ?? UPLOAD_ERR_OK) !== UPLOAD_ERR_OK) {
                 continue;
             }
-            $origName = (string) ($names[$idx] ?? 'memo.jpg');
-            $ext      = strtolower(pathinfo($origName, PATHINFO_EXTENSION) ?: 'jpg');
-            $pageNum  = count($saved) + 1;
-            $ts       = time() . '_' . bin2hex(random_bytes(2));
+            $size = (int) ($sizes[$idx] ?? 0);
+            if ($size <= 0 || $size > $maxBytes || !is_string($tmpPath) || $tmpPath === '' || !is_uploaded_file($tmpPath)) {
+                continue;
+            }
+            $mime    = $finfo->file($tmpPath) ?: '';
+            $pageNum = count($saved) + 1;
+            $ts      = time() . '_' . bin2hex(random_bytes(2));
 
-            if ($ext === 'pdf') {
+            if ($mime === 'application/pdf') {
                 $fname = "memo-{$pageNum}-{$ts}.pdf";
                 if (@move_uploaded_file($tmpPath, $dir . '/' . $fname)) {
                     $saved[] = "uploads/purchases/{$txId}/{$fname}";
                 }
+                continue;
+            }
+
+            if (!isset($imgMimes[$mime])) {
                 continue;
             }
 
@@ -283,10 +296,7 @@ class ImageService
                 }
             }
 
-            if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
-                $ext = 'jpg';
-            }
-            $fname = "memo-{$pageNum}-{$ts}.{$ext}";
+            $fname = "memo-{$pageNum}-{$ts}.{$imgMimes[$mime]}";
             if (@move_uploaded_file($tmpPath, $dir . '/' . $fname)) {
                 $saved[] = "uploads/purchases/{$txId}/{$fname}";
             }

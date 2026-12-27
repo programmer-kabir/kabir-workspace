@@ -150,6 +150,12 @@ if ($method === 'PUT') {
         Response::error('Name, City, Zip Code, State, and Country are required.', 422);
     }
 
+    $nextPayments = array_key_exists('default_payment_accounts', $input)
+        ? json_encode((array) ($input['default_payment_accounts'] ?? []), JSON_UNESCAPED_UNICODE)
+        : (is_string($existing['default_payment_accounts'] ?? null) ? $existing['default_payment_accounts'] : json_encode((array) ($existing['default_payment_accounts'] ?? []), JSON_UNESCAPED_UNICODE));
+    $nextCustom = array_key_exists('custom_fields', $input)
+        ? json_encode((array) ($input['custom_fields'] ?? []), JSON_UNESCAPED_UNICODE)
+        : (is_string($existing['custom_fields_json'] ?? null) ? $existing['custom_fields_json'] : json_encode((array) ($existing['custom_fields_json'] ?? []), JSON_UNESCAPED_UNICODE));
     $nextAccMap = array_key_exists('default_account_map', $input)
         ? json_encode((array) ($input['default_account_map'] ?? []), JSON_UNESCAPED_UNICODE)
         : (is_string($existing['default_account_map'] ?? null) ? $existing['default_account_map'] : json_encode((array) ($existing['default_account_map'] ?? []), JSON_UNESCAPED_UNICODE));
@@ -179,9 +185,9 @@ if ($method === 'PUT') {
         ':layout_pos'  => !empty($input['invoice_layout_id']) ? (int) $input['invoice_layout_id'] : $existing['invoice_layout_id'],
         ':layout_sale' => !empty($input['sale_invoice_layout_id']) ? (int) $input['sale_invoice_layout_id'] : $existing['sale_invoice_layout_id'],
         ':spg'         => !empty($input['selling_price_group_id']) ? (int) $input['selling_price_group_id'] : null,
-        ':payments'    => json_encode((array) ($input['default_payment_accounts'] ?? []), JSON_UNESCAPED_UNICODE),
+        ':payments'    => $nextPayments,
         ':acc_map'     => $nextAccMap,
-        ':custom'      => json_encode((array) ($input['custom_fields'] ?? []), JSON_UNESCAPED_UNICODE),
+        ':custom'      => $nextCustom,
         ':active'      => isset($input['is_active']) ? ((int) $input['is_active'] ? 1 : 0) : (int) $existing['is_active'],
         ':id'          => $id,
         ':biz'         => $businessId,

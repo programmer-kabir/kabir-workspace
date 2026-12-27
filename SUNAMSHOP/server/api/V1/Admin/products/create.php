@@ -86,6 +86,21 @@ if ($taxId) {
     $taxRate = (float) ($tStmt->fetchColumn() ?: 0);
 }
 
+$checkTenantFk = static function (PDO $db, int $bizId, string $table, int $val, string $label) use ($imagePath, $brochurePath): void {
+    $st = $db->prepare("SELECT id FROM {$table} WHERE id = :id AND business_id = :biz LIMIT 1");
+    $st->execute([':id' => $val, ':biz' => $bizId]);
+    if (!$st->fetchColumn()) {
+        if ($imagePath) ImageService::deleteRelativeFile($imagePath);
+        if ($brochurePath) ImageService::deleteRelativeFile($brochurePath);
+        Response::error("Invalid {$label} selected.", 422);
+    }
+};
+$checkTenantFk($pdo, $businessId, 'units', $unitId, 'unit');
+if (!empty($input['brand_id'])) $checkTenantFk($pdo, $businessId, 'brands', (int) $input['brand_id'], 'brand');
+if (!empty($input['category_id'])) $checkTenantFk($pdo, $businessId, 'categories', (int) $input['category_id'], 'category');
+if (!empty($input['sub_category_id'])) $checkTenantFk($pdo, $businessId, 'categories', (int) $input['sub_category_id'], 'sub-category');
+if (!empty($input['warranty_id'])) $checkTenantFk($pdo, $businessId, 'warranties', (int) $input['warranty_id'], 'warranty');
+
 $rawTaxType  = $input['tax_type'] ?? 'exclusive';
 $taxType     = $rawTaxType === 'inclusive' ? 'inclusive' : 'exclusive';
 $rawType     = $input['type'] ?? 'single';
@@ -93,6 +108,18 @@ $type        = in_array($rawType, ['single', 'variable', 'combo'], true) ? $rawT
 $enableStock = !empty($input['enable_stock']) ? 1 : 0;
 
 $locationIds = array_values(array_filter(array_map('intval', (array) ($input['location_ids'] ?? []))));
+if (!empty($locationIds)) {
+    $lChk = $pdo->prepare('SELECT id FROM business_locations WHERE id = :id AND business_id = :biz LIMIT 1');
+    $locationIds = array_values(array_unique(array_filter($locationIds, static function (int $lid) use ($lChk, $businessId): bool {
+        $lChk->execute([':id' => $lid, ':biz' => $businessId]);
+        return (bool) $lChk->fetchColumn();
+    })));
+    if (empty($locationIds)) {
+        if ($imagePath) ImageService::deleteRelativeFile($imagePath);
+        if ($brochurePath) ImageService::deleteRelativeFile($brochurePath);
+        Response::error('Invalid business location selected.', 422);
+    }
+}
 if (empty($locationIds)) {
     $defLoc = $pdo->prepare('SELECT id FROM business_locations WHERE business_id = :biz ORDER BY id ASC LIMIT 1');
     $defLoc->execute([':biz' => $businessId]);
@@ -120,6 +147,13 @@ if (empty($variationsInput)) {
 }
 
 $subUnitIdsRaw = array_values(array_unique(array_filter(array_map('intval', (array) ($input['sub_unit_ids'] ?? [])))));
+if (!empty($subUnitIdsRaw)) {
+    $uChk = $pdo->prepare('SELECT id FROM units WHERE id = :id AND business_id = :biz LIMIT 1');
+    $subUnitIdsRaw = array_values(array_filter($subUnitIdsRaw, static function (int $uid) use ($uChk, $businessId): bool {
+        $uChk->execute([':id' => $uid, ':biz' => $businessId]);
+        return (bool) $uChk->fetchColumn();
+    }));
+}
 $subUnitIdsStr = !empty($subUnitIdsRaw) ? implode(',', $subUnitIdsRaw) : null;
 $expPeriod     = isset($input['expiry_period']) && $input['expiry_period'] !== '' ? (float) $input['expiry_period'] : null;
 $expPeriodType = in_array((string) ($input['expiry_period_type'] ?? ''), ['days', 'months'], true) ? (string) $input['expiry_period_type'] : null;

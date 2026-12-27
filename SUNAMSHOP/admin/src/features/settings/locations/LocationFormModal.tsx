@@ -52,7 +52,7 @@ export function LocationFormModal({
   customFields, setCustomFields, payments, setPayments, accountMap, setAccountMap, onToggleAllPayments,
   schemeOptions, layoutOptions, priceGroupOptions, saving, onSave,
 }: LocationFormModalProps) {
-  const { data: paymentAccounts = [] } = usePaymentAccounts();
+  const { data: paymentAccounts = [] } = usePaymentAccounts(true);
   const enabledPaymentsCount = PAYMENT_OPTIONS.filter(([k]) => Boolean(payments[k])).length;
 
   return (
@@ -201,7 +201,7 @@ export function LocationFormModal({
                       <option value="">{isBn ? '— ডিফল্ট অ্যাকাউন্ট —' : '— Default Account —'}</option>
                       {paymentAccounts.map((acc) => (
                         <option key={acc.id} value={String(acc.id)}>
-                          {acc.name}
+                          {acc.name}{acc.is_closed ? ' (Closed)' : ''}
                         </option>
                       ))}
                     </select>

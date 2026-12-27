@@ -167,7 +167,16 @@ $res = Database::transaction(function (PDO $db) use (
          VALUES (:tx, :pid, :vid, :qty, :pp, :pp2, :lot)'
     );
 
+    $ownChk = $db->prepare(
+        'SELECT v.id FROM variations v INNER JOIN products p ON p.id = v.product_id
+         WHERE v.id = :vid AND p.id = :pid AND p.business_id = :biz LIMIT 1'
+    );
+
     foreach ($parsed as $line) {
+        $ownChk->execute([':vid' => $line['variation_id'], ':pid' => $line['product_id'], ':biz' => $businessId]);
+        if (!$ownChk->fetchColumn()) {
+            throw new RuntimeException('Invalid product/variation in purchase return items.');
+        }
         StockService::adjustLocationStock(
             $db,
             $line['product_id'],

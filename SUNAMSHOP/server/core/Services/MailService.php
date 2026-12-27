@@ -310,7 +310,7 @@ HTML;
 
         $body = "
           <p style='margin:0 0 12px;'>অভিনন্দন <strong>{$safeName}</strong>!</p>
-          <p style='margin:0 0 14px;'>আপনার ইনভেস্টর শেয়ার ও পেমেন্ট সফলভাবে কনফার্ম করা হয়েছে। এখন থেকে সুনামশপের প্রতিটি কেনাকাটায় আপনি অটোমেটিক <strong>২% অতিরিক্ত ইনভেস্টর ডিসকাউন্ট</strong> পাবেন।</p>
+          <p style='margin:0 0 14px;'>আপনার ইনভেস্টর শেয়ার ও পেমেন্ট সফলভাবে কনফার্ম করা হয়েছে। কোম্পানির অফিসিয়াল নীতিমালা (ধারা ৯) অনুযায়ী আপনি মাসিক লাভ বণ্টন ও শপার বোনাস সুবিধা পাবেন।</p>
           <table width='100%' style='background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:14px;font-size:13px;margin:14px 0;'>
             <tr><td style='color:#166534;padding:4px 0;'>স্লট আইডি</td><td align='right' style='font-weight:800;color:#14532d;'>{$safeSlot}</td></tr>
             <tr><td style='color:#166534;padding:4px 0;'>জমাকৃত টাকা</td><td align='right' style='font-weight:800;color:#15803d;'>৳ {$amtFmt}</td></tr>

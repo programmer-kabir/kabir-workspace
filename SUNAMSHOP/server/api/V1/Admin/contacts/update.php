@@ -135,22 +135,24 @@ if ($contactKind === 'business' && trim((string) ($input['supplier_business_name
     $effectiveFirstName = trim((string) $input['supplier_business_name']);
 }
 
-$pdo->prepare(
-    'UPDATE users SET
-        prefix = :prefix, first_name = :fn, middle_name = :mn, last_name = :ln,
-        email = :email, phone = :phone, profile_photo = :img
-     WHERE id = :uid AND business_id = :biz'
-)->execute([
-    ':prefix' => $prefix !== '' ? $prefix : null,
-    ':fn'     => $effectiveFirstName !== '' ? $effectiveFirstName : ($middleName === '' && $lastName === '' ? $fullName : ''),
-    ':mn'     => $middleName !== '' ? $middleName : null,
-    ':ln'     => $lastName !== '' ? $lastName : null,
-    ':email'  => $newEmail !== '' ? $newEmail : null,
-    ':phone'  => $newMobile !== '' ? $newMobile : null,
-    ':img'    => $effectiveImgPath,
-    ':uid'    => (int) $existing['user_id'],
-    ':biz'    => $businessId,
-]);
+if (!$linkedIsStaff) {
+    $pdo->prepare(
+        'UPDATE users SET
+            prefix = :prefix, first_name = :fn, middle_name = :mn, last_name = :ln,
+            email = :email, phone = :phone, profile_photo = :img
+         WHERE id = :uid AND business_id = :biz'
+    )->execute([
+        ':prefix' => $prefix !== '' ? $prefix : null,
+        ':fn'     => $effectiveFirstName !== '' ? $effectiveFirstName : ($middleName === '' && $lastName === '' ? $fullName : ''),
+        ':mn'     => $middleName !== '' ? $middleName : null,
+        ':ln'     => $lastName !== '' ? $lastName : null,
+        ':email'  => $newEmail !== '' ? $newEmail : null,
+        ':phone'  => $newMobile !== '' ? $newMobile : null,
+        ':img'    => $effectiveImgPath,
+        ':uid'    => (int) $existing['user_id'],
+        ':biz'    => $businessId,
+    ]);
+}
 
 if (in_array($newType, ['customer', 'both'], true) && !$linkedIsStaff) {
     UserModel::ensureCustomerRole($pdo, (int) $existing['user_id'], $businessId);

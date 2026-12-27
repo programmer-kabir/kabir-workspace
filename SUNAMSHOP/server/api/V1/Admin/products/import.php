@@ -25,8 +25,11 @@ $pdo        = Database::connection();
 $businessId = (int) $authUser['business_id'];
 $rows       = CsvHelper::parseUploadedRows();
 
-$defUnit = (int) ($pdo->query("SELECT id FROM units WHERE business_id = {$businessId} ORDER BY id ASC LIMIT 1")->fetchColumn() ?: 1);
-$defLoc  = (int) ($pdo->query("SELECT id FROM business_locations WHERE business_id = {$businessId} ORDER BY id ASC LIMIT 1")->fetchColumn() ?: 1);
+$defUnit = (int) ($pdo->query("SELECT id FROM units WHERE business_id = {$businessId} ORDER BY id ASC LIMIT 1")->fetchColumn() ?: 0);
+$defLoc  = (int) ($pdo->query("SELECT id FROM business_locations WHERE business_id = {$businessId} ORDER BY id ASC LIMIT 1")->fetchColumn() ?: 0);
+if ($defLoc <= 0) {
+    Response::error('No business location configured for this business.', 422);
+}
 
 $imported = 0;
 $skipped  = 0;
@@ -138,6 +141,8 @@ Database::transaction(function (PDO $db) use ($rows, $businessId, $authUser, $de
         }
         $customJson = !empty($customFields) ? json_encode($customFields, JSON_UNESCAPED_UNICODE) : null;
 
+        $rawNfs      = strtolower(trim((string) ($r['not_for_selling'] ?? '')));
+        $notForSell  = in_array($rawNfs, ['1', 'true', 'yes'], true) ? 1 : 0;
         $db->prepare(
             'INSERT INTO products (business_id, name, name_en, type, unit_id, brand_id, category_id, sub_category_id, tax_type, enable_stock, alert_quantity, sku, barcode_type, not_for_selling, description, description_en, custom_fields_json)
              VALUES (:biz, :name, :name_en, :ptype, :unit, :brand, :cat, :subcat, :ttype, :estock, :alert, :sku, :btype, :nfs, :desc, :desc_en, :cfjson)'
@@ -155,7 +160,7 @@ Database::transaction(function (PDO $db) use ($rows, $businessId, $authUser, $de
             ':alert'   => (float) ($r['alert_quantity'] ?? 0),
             ':sku'     => $sku,
             ':btype'   => $barcodeType,
-            ':nfs'     => !empty($r['not_for_selling']) ? 1 : 0,
+            ':nfs'     => $notForSell,
             ':desc'    => $r['description'] ?? '',
             ':desc_en' => $descEn !== '' ? $descEn : null,
             ':cfjson'  => $customJson,

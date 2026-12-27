@@ -236,6 +236,9 @@ export function useProductForm(isBn: boolean, id?: string) {
       }
 
       await qc.invalidateQueries({ queryKey: ['admin-products'] });
+      if (isEdit && id) {
+        await qc.invalidateQueries({ queryKey: ['admin-product-detail', id] });
+      }
       success(
         isEdit
           ? isBn ? 'পণ্য সফলভাবে আপডেট হয়েছে' : 'Product updated successfully'
@@ -305,7 +308,7 @@ export function useProductForm(isBn: boolean, id?: string) {
             Number(vr.default_sell_price) > 0
         )
       : type === 'combo'
-        ? comboItems.length > 0 && purchasePrice.trim() !== '' && Number(sellPrice) > 0
+        ? comboItems.length > 0 && comboItems.every((ci) => Number(ci.quantity) > 0) && purchasePrice.trim() !== '' && Number(purchasePrice) >= 0 && Number(sellPrice) > 0
         : purchasePrice.trim() !== '' && Number(purchasePrice) >= 0 && Number(sellPrice) > 0);
 
   return {
