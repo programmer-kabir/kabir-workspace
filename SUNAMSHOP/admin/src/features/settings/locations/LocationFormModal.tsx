@@ -1,5 +1,5 @@
-import type { Dispatch, FormEvent, SetStateAction } from 'react';
-import { AlertCircle, Building2, CreditCard, FileText, Loader2, Sparkles } from 'lucide-react';
+import { useState, type Dispatch, type FormEvent, type SetStateAction } from 'react';
+import { AlertCircle, Building2, CreditCard, FileText, Loader2, Search, Sparkles } from 'lucide-react';
 import { Modal } from '../../../components/ui/Modal';
 import { SelectField } from '../../../components/ui/SelectField';
 import { usePaymentAccounts } from '../../accounts/usePaymentAccounts';
@@ -57,7 +57,14 @@ export function LocationFormModal({
   schemeOptions, layoutOptions, priceGroupOptions, saving, onSave,
 }: LocationFormModalProps) {
   const { data: paymentAccounts = [] } = usePaymentAccounts(true);
+  const [prodSearch, setProdSearch] = useState('');
   const enabledPaymentsCount = PAYMENT_OPTIONS.filter(([k]) => Boolean(payments[k])).length;
+  const filteredProducts = prodSearch.trim()
+    ? productOptions.filter((p) => {
+        const q = prodSearch.trim().toLowerCase();
+        return p.name.toLowerCase().includes(q) || (p.sku ?? '').toLowerCase().includes(q);
+      })
+    : productOptions;
 
   return (
     <Modal
@@ -219,13 +226,25 @@ export function LocationFormModal({
         {/* Section 5: POS Featured Products */}
         {productOptions.length > 0 && (
           <div className="space-y-2.5 pt-4 border-t border-slate-500/15">
-            <div className="text-xs font-bold text-slate-800">
-              {isBn
-                ? `POS ফিচার্ড পণ্য (${featuredProducts.length}টি সিলেক্টেড)`
-                : `POS Featured Products (${featuredProducts.length} selected)`}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-bold text-slate-800">
+                {isBn
+                  ? `POS ফিচার্ড পণ্য (${featuredProducts.length}টি সিলেক্টেড)`
+                  : `POS Featured Products (${featuredProducts.length} selected)`}
+              </div>
+              <div className="relative w-full sm:w-56">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={prodSearch}
+                  onChange={(e) => setProdSearch(e.target.value)}
+                  placeholder={isBn ? 'পণ্য বা SKU খুঁজুন...' : 'Search product or SKU...'}
+                  className="w-full pl-8 pr-2.5 py-1 text-[11px] rounded-lg border border-slate-300 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+                />
+              </div>
             </div>
             <div className="max-h-36 overflow-y-auto flex flex-wrap gap-1.5 rounded-xl border border-slate-500/15 bg-slate-500/4 p-2.5">
-              {productOptions.slice(0, 120).map((prod) => {
+              {filteredProducts.map((prod) => {
                 const selected = featuredProducts.includes(prod.id);
                 return (
                   <button
@@ -246,6 +265,11 @@ export function LocationFormModal({
                   </button>
                 );
               })}
+              {filteredProducts.length === 0 && (
+                <span className="text-[11px] text-slate-500 px-1 py-0.5">
+                  {isBn ? 'কোনো পণ্য পাওয়া যায়নি' : 'No products match your search'}
+                </span>
+              )}
             </div>
           </div>
         )}

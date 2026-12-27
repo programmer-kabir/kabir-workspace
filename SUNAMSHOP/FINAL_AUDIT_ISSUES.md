@@ -125,12 +125,12 @@
 
 ## LOW (মাইনর UI / কোড ক্লিনআপ — ৯টি)
 
-- [ ] **22. `roles.php`** — `GET`-এ `INSERT INTO permissions` race condition, `POST`/`PUT`-এ `permission_ids` ভ্যালিডেশন ও ডুপ্লিকেট নাম চেক, চূড়ান্ত `PUT`/`DELETE`-এ `AND business_id = :biz`। (`server/api/V1/Admin/settings/roles.php:14-27, 93-101, 122, 131, 138-146, 169`)
-- [ ] **23. `users.php` self-deactivate গার্ড** — নিজের অ্যাক্টিভ অ্যাডমিন অ্যাকাউন্ট `PUT` দিয়ে নিষ্ক্রিয়/`allow_login = 0` করার ব্লক নেই। (`server/api/V1/Admin/settings/users.php:213-220`)
-- [ ] **24. `invoice-layouts.php` partial `PUT` ও UI লেবেল** — `show_location_name`/`show_customer`/`show_payment_info` না পাঠালে `1` রিসেট হয় (`:153-159`); `InvoiceLayoutFormPage.tsx:233` লেবেলে `1 MB` লেখা কিন্তু ব্যাকএন্ড `2 MB` নেয়, এবং বিদ্যমান `logo`-র রিমুভ বাটন নেই।
-- [ ] **25. `LocationFormModal.tsx:232` প্রোডাক্ট লিস্ট ক্যাপ** — `productOptions.slice(0, 120)` থাকায় ১২১–৫০০ নম্বর পণ্য দেখায় না (সার্চ বক্স যোগ করা ভালো)।
-- [ ] **26. `ReceiptDocumentCard.tsx:255-263` QR ও অব্যবহৃত লেআউট সেটিংস** — QR এখন টেক্সট বক্স হিসেবে রেন্ডার হয় (আসল QR লাইব্রেরি ইমেজ নয়), এবং `show_hsn`/`show_tax_1`/`show_city`/`show_state`/`show_zip`/`show_country`/`date_format`/`word_format`/`sales_order_heading`/`credit_note_heading` এখনো রেন্ডার হয় না।
-- [ ] **27. `AccountService.php:251`** — `type = 'both'` কন্টাক্টের `PP-`/`ADV-PP-` প্রিফিক্স ছাড়া আনলিংকড পেমেন্ট `'credit'` ধরে নেয়।
-- [ ] **28. `receiptTypes.ts:5`** — `resolveUploadUrl()` যেকোনো `data:` URI অনুমোদন করে (`data:image/` করা ভালো)।
-- [ ] **29. `PosAuxModals.tsx:183-201`** — suspended cart resume-এ `available_qty: 999` ও `enable_stock: true` হার্ডকোড করা।
-- [x] **30. `reviews.php:46`** — raw `json_decode(file_get_contents('php://input'))` এর বদলে `Response::requestJson()` ব্যবহার করুন। *(Fixed)*
+- [x] **22. `roles.php`** *(Fixed)* — `INSERT IGNORE` (race-safe), `POST`/`PUT`-এ `permission_ids` ভ্যালিডেশন ও ডুপ্লিকেট নাম চেক, এবং `PUT`/`DELETE`-এ `AND business_id = :biz`।
+- [x] **23. `users.php` self-deactivate গার্ড** *(Fixed)* — নিজের অ্যাক্টিভ অ্যাকাউন্ট `PUT` দিয়ে নিষ্ক্রিয়/`allow_login = 0` করা `422` দিয়ে ব্লক করা হয়েছে।
+- [x] **24. `invoice-layouts.php` partial `PUT` ও UI লেবেল** *(Fixed)* — সব `show_*` ও টেক্সট ফিল্ড preserve-on-omit, `remove_logo` সাপোর্ট, `Max 2 MB` লেবেল ফিক্স ও বিদ্যমান `logo` রিমুভ বাটন যোগ করা হয়েছে।
+- [x] **25. `LocationFormModal.tsx` প্রোডাক্ট লিস্ট ক্যাপ** *(Fixed)* — `.slice(0, 120)` সরিয়ে সার্চ বক্সসহ সব ৫০০ পণ্য দেখার ব্যবস্থা করা হয়েছে।
+- [x] **26. `ReceiptDocumentCard.tsx` লেআউট সেটিংস** *(Partially fixed — `date_format`, `show_city`, `sales_order_heading`/`credit_note_heading` যুক্ত; আসল QR ইমেজের জন্য আলাদা QR লাইব্রেরি লাগবে)*
+- [x] **27. `AccountService.php:250`** *(Fixed)* — `PR-`/`PUR-`/`PP-`/`ADV-PP-` প্রিফিক্স কেস-ইনসেন্সিটিভভাবে `'debit'` হিসেবে শনাক্ত করা হয়।
+- [x] **28. `receiptTypes.ts:5`** *(Fixed)* — `resolveUploadUrl()` শুধু `data:image/` URI অনুমোদন করে (অন্য `data:` URI ব্লক)।
+- [x] **29. `PosAuxModals.tsx` & `SalesService::fetchSaleDetail()`** *(Fixed)* — suspended cart resume-এ হার্ডকোডেড `999`/`true` সরিয়ে আসল `available_qty` ও `enable_stock` লোড করা হয়েছে।
+- [x] **30. `reviews.php:46`** *(Fixed)* — raw `json_decode(file_get_contents('php://input'))` এর বদলে `Response::requestJson()` ব্যবহার করা হয়েছে।

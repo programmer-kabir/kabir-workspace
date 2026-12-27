@@ -2,7 +2,8 @@ import { API_ORIGIN } from '../../lib/api';
 
 export function resolveUploadUrl(path?: string | null): string | null {
   if (!path) return null;
-  if (/^https?:\/\//i.test(path) || path.startsWith('data:')) return path;
+  if (/^https?:\/\//i.test(path) || /^data:image\//i.test(path)) return path;
+  if (path.trim().toLowerCase().startsWith('data:')) return null;
   const cleaned = path.replace(/^\/+/, '');
   const rel = cleaned.startsWith('uploads/') ? `/${cleaned}` : `/uploads/${cleaned}`;
   return `${API_ORIGIN}${rel}`;

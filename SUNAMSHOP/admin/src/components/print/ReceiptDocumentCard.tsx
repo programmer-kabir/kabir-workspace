@@ -24,11 +24,21 @@ export function ReceiptDocumentCard({
   const showBizName = layout ? Boolean(layout.show_business_name ?? 1) : true;
   const showLocName = layout ? layout.show_location_name !== 0 : true;
   const showLandmark = ls.show_landmark !== false;
+  const showCity = ls.show_city !== false;
   const showCust = layout ? layout.show_customer !== 0 : true;
   const showPayInfo = layout ? layout.show_payment_info !== 0 : true;
   const showMobile = ls.show_mobile !== false;
   const showSku = ls.show_sku !== false;
   const showQr = Boolean(layout?.show_qr_code || ls.zatca_qr);
+  const dateFmt = String(ls.date_format ?? 'YYYY-MM-DD');
+  const formatReceiptDate = (raw: string): string => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})(.*)$/.exec(raw.trim());
+    if (!m) return raw;
+    const [, y, mo, d, rest] = m;
+    if (dateFmt === 'DD/MM/YYYY') return `${d}/${mo}/${y}${rest}`;
+    if (dateFmt === 'MM/DD/YYYY') return `${mo}/${d}/${y}${rest}`;
+    return raw;
+  };
   const qrFields = Array.isArray(ls.qr_fields) ? (ls.qr_fields as string[]) : ['business_name', 'invoice_no', 'date', 'total'];
   const tblProdLabel = String(ls.table_product_label ?? 'Product');
   const tblQtyLabel = String(ls.table_qty_label ?? 'Qty');
@@ -93,6 +103,7 @@ export function ReceiptDocumentCard({
         {showBizName && <div className="font-bold text-sm">{s.business_name ?? 'সুনামশপ'}</div>}
         {showLocName && <div className="text-slate-600">{s.location_name ?? 'সুনামশপ'}</div>}
         {showLandmark && s.location_landmark && <div className="text-slate-500">{s.location_landmark}</div>}
+        {showCity && s.location_city && <div className="text-slate-500">{s.location_city}</div>}
         {showMobile && s.location_mobile && (
           <div className="text-slate-500">Mobile: {s.location_mobile}</div>
         )}
@@ -111,7 +122,11 @@ export function ReceiptDocumentCard({
               ? String(ls.quotation_heading ?? 'QUOTATION')
               : s.status === 'proforma'
                 ? String(ls.proforma_heading ?? 'PROFORMA INVOICE')
-                : String(ls.invoice_heading ?? 'INVOICE')}
+                : s.status === 'sales_order'
+                  ? String(ls.sales_order_heading ?? 'SALES ORDER')
+                  : s.status === 'credit_note'
+                    ? String(ls.credit_note_heading ?? 'CREDIT NOTE')
+                    : String(ls.invoice_heading ?? 'INVOICE')}
         </div>
       </div>
 
@@ -120,7 +135,7 @@ export function ReceiptDocumentCard({
           <span className="text-slate-500">No:</span>{' '}
           <strong>{s.invoice_no || s.ref_no || `#${s.id}`}</strong>
         </div>
-        <div className="text-right">{s.transaction_date}</div>
+        <div className="text-right">{formatReceiptDate(s.transaction_date)}</div>
         {showCust && (
           <>
             <div>

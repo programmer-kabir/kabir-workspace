@@ -258,6 +258,12 @@ if ($method === 'PUT') {
         }
     }
 
+    $nextAllowLogin = isset($input['allow_login']) ? ((int) $input['allow_login'] ? 1 : 0) : (int) $existing['allow_login'];
+    $nextIsActive   = isset($input['is_active']) ? ((int) $input['is_active'] ? 1 : 0) : (int) $existing['is_active'];
+    if ($id === (int) $authUser['id'] && ($nextAllowLogin === 0 || $nextIsActive === 0)) {
+        Response::error('You cannot deactivate or disable login for your own account.', 422);
+    }
+
     $userParams = [
         ':prefix'      => trim((string) ($input['prefix'] ?? $existing['prefix'] ?? '')),
         ':first_name'  => $firstName,
@@ -265,8 +271,8 @@ if ($method === 'PUT') {
         ':username'    => $username,
         ':phone'       => $phone !== '' ? $phone : null,
         ':email'       => $email,
-        ':allow_login' => isset($input['allow_login']) ? ((int) $input['allow_login'] ? 1 : 0) : (int) $existing['allow_login'],
-        ':is_active'   => isset($input['is_active']) ? ((int) $input['is_active'] ? 1 : 0) : (int) $existing['is_active'],
+        ':allow_login' => $nextAllowLogin,
+        ':is_active'   => $nextIsActive,
         ':id'          => $id,
     ];
 

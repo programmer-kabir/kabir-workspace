@@ -157,5 +157,10 @@
 
 ---
 
+### ধাপ ১৪: Final Audit — LOW Fixes
+- [ ] *(আগের তালিকাভুক্ত ৫টি PHP ফাইল `roles.php`, `users.php`, `invoice-layouts.php`, `AccountService.php`, `SalesService.php` আপডেট করা হয়েছে — নতুন কোনো PHP ফাইল যোগ হয়নি।)*
+
+---
+
 **মোট:** **৩টি SQL Migration** + **৮২টি PHP ফাইল** (১১টি নতুন ফাইল সহ)।  
-**সর্বশেষ যাচাই:** MEDIUM ফিক্স শেষে সব **১৮৯ / ১৮৯টি** `server/` PHP ফাইলে `php -l` পাস (`FAIL=0`)।
+**সর্বশেষ যাচাই:** LOW ফিক্সের **৫ / ৫টি** PHP ফাইলে `php -l` পাস (`FAIL=0`), এবং `admin` অ্যাপে `tsc --noEmit` (`ADMIN_TSC=OK`) ও `vite build` (`7.34s`) পাস।

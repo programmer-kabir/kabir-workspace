@@ -927,7 +927,8 @@ final class SalesService
         }
 
         $linesStmt = $db->prepare(
-            'SELECT tsl.*, p.name AS product_name, p.sku, v.name AS variation_name, v.sub_sku, un.short_name AS unit_short_name
+            'SELECT tsl.*, p.name AS product_name, p.sku, p.enable_stock, v.name AS variation_name, v.sub_sku, un.short_name AS unit_short_name,
+                    COALESCE((SELECT vld.qty_available FROM variation_location_details vld WHERE vld.variation_id = tsl.variation_id AND vld.location_id = :lid_vld LIMIT 1), 0) AS available_qty
              FROM transaction_sell_lines tsl
              INNER JOIN products p ON p.id = tsl.product_id
              INNER JOIN variations v ON v.id = tsl.variation_id
@@ -935,7 +936,7 @@ final class SalesService
              WHERE tsl.transaction_id = :tx
              ORDER BY tsl.id ASC'
         );
-        $linesStmt->execute([':tx' => $id]);
+        $linesStmt->execute([':tx' => $id, ':lid_vld' => (int) ($sale['location_id'] ?? 0)]);
         $lines = $linesStmt->fetchAll();
 
         $payStmt = $db->prepare(

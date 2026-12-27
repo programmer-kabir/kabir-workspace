@@ -247,8 +247,14 @@ final class AccountService
             if ($txType !== '') {
                 $dir = self::directionForTransactionType($txType);
             } else {
-                $ref = (string) ($pay['payment_ref_no'] ?? '');
-                $dir = (!empty($pay['is_return']) || str_starts_with($ref, 'ADV-PP-') || str_starts_with($ref, 'PP-') || ($pay['contact_type'] ?? '') === 'supplier') ? 'debit' : 'credit';
+                $ref = strtoupper((string) ($pay['payment_ref_no'] ?? ''));
+                $isSupplierSide = !empty($pay['is_return'])
+                    || str_starts_with($ref, 'ADV-PP-')
+                    || str_starts_with($ref, 'PP-')
+                    || str_starts_with($ref, 'PR-')
+                    || str_starts_with($ref, 'PUR-')
+                    || ($pay['contact_type'] ?? '') === 'supplier';
+                $dir = $isSupplierSide ? 'debit' : 'credit';
             }
             $label = trim((string) ($pay['invoice_no'] ?? $pay['ref_no'] ?? $pay['payment_ref_no'] ?? 'Payment'));
             $note = trim((string) ($pay['note'] ?? ''));

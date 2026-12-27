@@ -66,6 +66,8 @@ export function InvoiceLayoutFormPage() {
     qr_fields: ['business_name', 'invoice_no', 'date', 'total'],
   });
   const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [existingLogo, setExistingLogo] = useState<string | null>(null);
+  const [removeLogo, setRemoveLogo] = useState(false);
   const [letterheadFile, setLetterheadFile] = useState<File | null>(null);
   const [watermarkFile, setWatermarkFile] = useState<File | null>(null);
   const [removeLetterhead, setRemoveLetterhead] = useState(false);
@@ -94,6 +96,8 @@ export function InvoiceLayoutFormPage() {
       setShowPaymentInfo(l.show_payment_info !== 0);
       setShowQrCode(Boolean(l.show_qr_code));
       setIsDefault(Boolean(l.is_default));
+      setExistingLogo(typeof l.logo === 'string' && l.logo.trim() !== '' ? l.logo : null);
+      setRemoveLogo(false);
       if (l.settings && typeof l.settings === 'object') {
         setExtra((prev) => ({ ...prev, ...(l.settings as Record<string, unknown>) }));
       }
@@ -118,6 +122,7 @@ export function InvoiceLayoutFormPage() {
         show_payment_info: showPaymentInfo,
         show_qr_code: showQrCode,
         is_default: isDefault,
+        remove_logo: removeLogo ? 1 : 0,
         remove_letterhead: removeLetterhead ? 1 : 0,
         remove_watermark: removeWatermark ? 1 : 0,
         settings: extra,
@@ -224,15 +229,15 @@ export function InvoiceLayoutFormPage() {
                 <SelectField value={design} onChange={(v) => setDesign(v as LayoutRow['design'])} searchable={false} options={DESIGN_LABELS.map(([k, label]) => ({ value: k, label }))} />
               </div>
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Invoice Logo / Watermark (Max 1 MB)</label>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Invoice Logo (Max 2 MB)</label>
                 <div className="flex items-center gap-2">
                   <label className="flex-1 inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-dashed border-slate-500/30 bg-slate-500/4 hover:bg-slate-500/8 text-slate-700 cursor-pointer transition truncate">
                     {logoFile ? <ImageIcon className="w-3.5 h-3.5 text-sky-600 shrink-0" /> : <Upload className="w-3.5 h-3.5 text-slate-500 shrink-0" />}
-                    <span className="truncate">{logoFile ? logoFile.name : isBn ? 'লোগো ছবি বাছাই করুন' : 'Choose image file'}</span>
-                    <input type="file" accept="image/*" className="sr-only" onChange={(e) => setLogoFile(e.target.files?.[0] ?? null)} />
+                    <span className="truncate">{logoFile ? logoFile.name : existingLogo && !removeLogo ? (isBn ? 'লোগো যুক্ত আছে' : 'Logo uploaded') : isBn ? 'লোগো ছবি বাছাই করুন' : 'Choose image file'}</span>
+                    <input type="file" accept="image/*" className="sr-only" onChange={(e) => { setLogoFile(e.target.files?.[0] ?? null); setRemoveLogo(false); }} />
                   </label>
-                  {logoFile && (
-                    <button type="button" onClick={() => setLogoFile(null)} title="Clear selected logo" className="p-2 rounded-xl border border-slate-500/20 text-slate-500 hover:text-rose-600 cursor-pointer">
+                  {(logoFile || (existingLogo && !removeLogo)) && (
+                    <button type="button" onClick={() => { setLogoFile(null); setRemoveLogo(true); }} title="Remove logo" className="p-2 rounded-xl border border-slate-500/20 text-rose-600 hover:bg-rose-50 cursor-pointer">
                       <X className="w-3.5 h-3.5" />
                     </button>
                   )}

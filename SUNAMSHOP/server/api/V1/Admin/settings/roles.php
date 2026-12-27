@@ -17,13 +17,9 @@ if ($method === 'GET') {
         ['account.view', 'Payment Accounts', 'View Payment Accounts, Balance Sheet & Cash Flow'],
         ['account.manage', 'Payment Accounts', 'Manage Payment Accounts, Deposits & Transfers'],
     ];
-    $chkPerm = $pdo->prepare('SELECT id FROM permissions WHERE name = :n LIMIT 1');
-    $insPerm = $pdo->prepare('INSERT INTO permissions (name, group_name, label) VALUES (:n, :g, :l)');
+    $insPerm = $pdo->prepare('INSERT IGNORE INTO permissions (name, group_name, label) VALUES (:n, :g, :l)');
     foreach ($ensurePerms as [$pName, $pGroup, $pLabel]) {
-        $chkPerm->execute([':n' => $pName]);
-        if (!$chkPerm->fetchColumn()) {
-            $insPerm->execute([':n' => $pName, ':g' => $pGroup, ':l' => $pLabel]);
-        }
+        $insPerm->execute([':n' => $pName, ':g' => $pGroup, ':l' => $pLabel]);
     }
 
     $permsStmt = $pdo->query('SELECT id, name, group_name, label FROM permissions ORDER BY id ASC');
@@ -69,7 +65,16 @@ if ($method === 'POST') {
     $input = Response::requestJson();
 
     $displayName   = trim((string) ($input['display_name'] ?? ''));
-    $permissionIds = array_values(array_unique(array_map('intval', (array) ($input['permission_ids'] ?? []))));
+    $permissionIds = array_values(array_unique(array_filter(array_map('intval', (array) ($input['permission_ids'] ?? [])), static fn(int $pid): bool => $pid > 0)));
+    if (!empty($permissionIds)) {
+        $ph = implode(',', array_fill(0, count($permissionIds), '?'));
+        $pChk = $pdo->prepare("SELECT id FROM permissions WHERE id IN ({$ph})");
+        $pChk->execute($permissionIds);
+        $validPids = array_map('intval', $pChk->fetchAll(PDO::FETCH_COLUMN) ?: []);
+        if (count($validPids) !== count($permissionIds)) {
+            Response::error('One or more selected permissions are invalid.', 422);
+        }
+    }
 
     if ($displayName === '') {
         Response::error('Role name is required.', 422);
@@ -122,15 +127,31 @@ if ($method === 'PUT') {
     }
 
     $displayName   = trim((string) ($input['display_name'] ?? $role['display_name']));
-    $permissionIds = array_values(array_unique(array_map('intval', (array) ($input['permission_ids'] ?? []))));
+    $permissionIds = array_values(array_unique(array_filter(array_map('intval', (array) ($input['permission_ids'] ?? [])), static fn(int $pid): bool => $pid > 0)));
 
     if ($displayName === '') {
         Response::error('Role name is required.', 422);
     }
 
-    Database::transaction(function (PDO $db) use ($id, $displayName, $permissionIds): void {
-        $db->prepare('UPDATE roles SET display_name = :d WHERE id = :id')
-           ->execute([':d' => $displayName, ':id' => $id]);
+    $dupPut = $pdo->prepare('SELECT id FROM roles WHERE business_id = :biz AND display_name = :d AND id <> :id LIMIT 1');
+    $dupPut->execute([':biz' => $businessId, ':d' => $displayName, ':id' => $id]);
+    if ($dupPut->fetchColumn()) {
+        Response::error('Another role with this name already exists.', 422);
+    }
+
+    if (!empty($permissionIds)) {
+        $ph = implode(',', array_fill(0, count($permissionIds), '?'));
+        $pChk = $pdo->prepare("SELECT id FROM permissions WHERE id IN ({$ph})");
+        $pChk->execute($permissionIds);
+        $validPids = array_map('intval', $pChk->fetchAll(PDO::FETCH_COLUMN) ?: []);
+        if (count($validPids) !== count($permissionIds)) {
+            Response::error('One or more selected permissions are invalid.', 422);
+        }
+    }
+
+    Database::transaction(function (PDO $db) use ($id, $businessId, $displayName, $permissionIds): void {
+        $db->prepare('UPDATE roles SET display_name = :d WHERE id = :id AND business_id = :biz')
+           ->execute([':d' => $displayName, ':id' => $id, ':biz' => $businessId]);
 
         $db->prepare('DELETE FROM role_has_permissions WHERE role_id = :id')
            ->execute([':id' => $id]);
@@ -169,7 +190,7 @@ if ($method === 'DELETE') {
         Response::error('Cannot delete a role currently assigned to users.', 422);
     }
 
-    $pdo->prepare('DELETE FROM roles WHERE id = :id')->execute([':id' => $id]);
+    $pdo->prepare('DELETE FROM roles WHERE id = :id AND business_id = :biz')->execute([':id' => $id, ':biz' => $businessId]);
     Response::json(['message' => 'Role deleted successfully.']);
 }
 

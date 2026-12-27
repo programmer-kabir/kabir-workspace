@@ -121,7 +121,10 @@ if ($method === 'POST' || $method === 'PUT') {
     $mergedSettings   = array_merge($existingSettings, $incomingSettings);
     $oldFilesToDelete = [];
 
+    $removeLogo = !$logoPath && !empty($input['remove_logo']);
     if ($logoPath && !empty($existing['logo'])) {
+        $oldFilesToDelete[] = (string) $existing['logo'];
+    } elseif ($removeLogo && !empty($existing['logo'])) {
         $oldFilesToDelete[] = (string) $existing['logo'];
     }
     if ($letterheadPath) {
@@ -140,7 +143,7 @@ if ($method === 'POST' || $method === 'PUT') {
     }
 
     try {
-        $savedId = Database::transaction(function (PDO $db) use ($id, $businessId, $name, $design, $isDefault, $input, $logoPath, $mergedSettings): int {
+        $savedId = Database::transaction(function (PDO $db) use ($id, $businessId, $name, $design, $isDefault, $input, $existing, $logoPath, $removeLogo, $mergedSettings): int {
             if ($isDefault) {
                 $db->prepare('UPDATE invoice_layouts SET is_default = 0 WHERE business_id = :biz')
                    ->execute([':biz' => $businessId]);
@@ -149,27 +152,32 @@ if ($method === 'POST' || $method === 'PUT') {
             $params = [
                 ':name'   => $name,
                 ':design' => $design,
-                ':header' => (string) ($input['header_text'] ?? ''),
-                ':footer' => (string) ($input['footer_text'] ?? ''),
-                ':slogo'  => !empty($input['show_logo']) ? 1 : 0,
-                ':sbiz'   => !empty($input['show_business_name']) ? 1 : 0,
-                ':sloc'   => isset($input['show_location_name']) ? (!empty($input['show_location_name']) ? 1 : 0) : 1,
-                ':scust'  => isset($input['show_customer']) ? (!empty($input['show_customer']) ? 1 : 0) : 1,
-                ':spay'   => isset($input['show_payment_info']) ? (!empty($input['show_payment_info']) ? 1 : 0) : 1,
-                ':sqr'    => !empty($input['show_qr_code']) ? 1 : 0,
+                ':header' => array_key_exists('header_text', $input) ? (string) ($input['header_text'] ?? '') : (string) ($existing['header_text'] ?? ''),
+                ':footer' => array_key_exists('footer_text', $input) ? (string) ($input['footer_text'] ?? '') : (string) ($existing['footer_text'] ?? ''),
+                ':slogo'  => array_key_exists('show_logo', $input) ? (!empty($input['show_logo']) ? 1 : 0) : (int) ($existing['show_logo'] ?? 0),
+                ':sbiz'   => array_key_exists('show_business_name', $input) ? (!empty($input['show_business_name']) ? 1 : 0) : (int) ($existing['show_business_name'] ?? 0),
+                ':sloc'   => array_key_exists('show_location_name', $input) ? (!empty($input['show_location_name']) ? 1 : 0) : (int) ($existing['show_location_name'] ?? 1),
+                ':scust'  => array_key_exists('show_customer', $input) ? (!empty($input['show_customer']) ? 1 : 0) : (int) ($existing['show_customer'] ?? 1),
+                ':spay'   => array_key_exists('show_payment_info', $input) ? (!empty($input['show_payment_info']) ? 1 : 0) : (int) ($existing['show_payment_info'] ?? 1),
+                ':sqr'    => array_key_exists('show_qr_code', $input) ? (!empty($input['show_qr_code']) ? 1 : 0) : (int) ($existing['show_qr_code'] ?? 0),
                 ':sjson'  => json_encode($mergedSettings, JSON_UNESCAPED_UNICODE),
                 ':def'    => $isDefault,
             ];
 
             if ($id > 0) {
+                $nextLogoSql = $removeLogo ? 'NULL' : 'COALESCE(:logo, logo)';
+                $execParams = array_merge($params, [':id' => $id, ':biz' => $businessId]);
+                if (!$removeLogo) {
+                    $execParams[':logo'] = $logoPath;
+                }
                 $db->prepare(
-                    'UPDATE invoice_layouts SET
+                    "UPDATE invoice_layouts SET
                         name = :name, design = :design, header_text = :header, footer_text = :footer,
-                        logo = COALESCE(:logo, logo), show_logo = :slogo, show_business_name = :sbiz,
+                        logo = {$nextLogoSql}, show_logo = :slogo, show_business_name = :sbiz,
                         show_location_name = :sloc, show_customer = :scust, show_payment_info = :spay,
                         show_qr_code = :sqr, settings_json = :sjson, is_default = :def
-                     WHERE id = :id AND business_id = :biz'
-                )->execute(array_merge($params, [':logo' => $logoPath, ':id' => $id, ':biz' => $businessId]));
+                     WHERE id = :id AND business_id = :biz"
+                )->execute($execParams);
                 return $id;
             }
 

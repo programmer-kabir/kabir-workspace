@@ -183,20 +183,23 @@ export function PosAuxModals({
                             line_discount_amount: string;
                             tax_id: number | null;
                             sell_line_note: string | null;
+                            available_qty?: string | number;
+                            enable_stock?: string | number | boolean;
                           }[];
                         }>(`/sales/show?id=${s.id}`);
                         const resumedLines: CartLine[] = detail.lines.map((l) => {
                           const matchedTax = l.tax_id
                             ? taxRates.find((tr) => Number(tr.id) === Number(l.tax_id))
                             : undefined;
+                          const enableStock = l.enable_stock !== undefined ? Boolean(Number(l.enable_stock)) : true;
                           return {
                             product_id: l.product_id,
                             variation_id: l.variation_id,
                             name: l.product_name,
                             sku: l.sub_sku,
                             unit_short_name: l.unit_short_name ?? 'Pc',
-                            available_qty: 999,
-                            enable_stock: true,
+                            available_qty: l.available_qty !== undefined ? Number(l.available_qty) : 0,
+                            enable_stock: enableStock,
                             quantity: Number(l.quantity),
                             unit_price: Number(l.unit_price_before_discount),
                             line_discount_type: l.line_discount_type ?? 'fixed',
