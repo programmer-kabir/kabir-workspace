@@ -82,6 +82,7 @@ export interface DashboardTotals {
   };
   expenses: { total_expense: number; expense_paid: number; expense_due: number };
   profit_loss: { balance: number; yesterday_sales: number; total_products: number };
+  account_report?: { total_in: number; total_out: number; net_flow: number; total_balance: number };
 }
 
 export interface ChartPoint {

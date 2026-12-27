@@ -41,8 +41,11 @@ Database::transaction(function (PDO $db) use ($id, $businessId, $authUser): void
         }
     }
 
-    $db->prepare('DELETE FROM transaction_payments WHERE transaction_id = :tx')->execute([':tx' => $id]);
-    $db->prepare('DELETE FROM transactions WHERE id = :id')->execute([':id' => $id]);
+    AccountService::deleteEntriesForTransaction($db, $businessId, $id);
+    $db->prepare('DELETE FROM transaction_payments WHERE transaction_id = :tx AND business_id = :biz')
+       ->execute([':tx' => $id, ':biz' => $businessId]);
+    $db->prepare('DELETE FROM transactions WHERE id = :id AND business_id = :biz')
+       ->execute([':id' => $id, ':biz' => $businessId]);
 });
 
 Response::json(['message' => 'Purchase deleted successfully.']);

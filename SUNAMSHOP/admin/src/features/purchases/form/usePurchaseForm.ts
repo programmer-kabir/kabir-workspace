@@ -68,6 +68,7 @@ export function usePurchaseForm(id?: string) {
   const [paidAmount, setPaidAmount] = useState('0');
   const [paidOn, setPaidOn] = useState(() => toLocalDateTimeInput());
   const [payMethod, setPayMethod] = useState('cash');
+  const [accountId, setAccountId] = useState('');
   const [payNote, setPayNote] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -188,6 +189,7 @@ export function usePurchaseForm(id?: string) {
               use_credit_amount: appliedCredit,
               paid_on: paidOn,
               payment_method: payMethod,
+              account_id: accountId ? Number(accountId) : null,
               payment_note: payNote,
               save_mode: mode,
             }),
@@ -267,7 +269,7 @@ export function usePurchaseForm(id?: string) {
     locationId, setLocationId, supplierId, setSupplierId, status, setStatus,
     refNo, setRefNo, txDate, setTxDate, lines, setLines, note, setNote,
     discType, setDiscType, discValue, setDiscValue, addCharges, setAddCharges,
-    paidAmount, setPaidAmount, paidOn, setPaidOn, payMethod, setPayMethod,
+    paidAmount, setPaidAmount, paidOn, setPaidOn, payMethod, setPayMethod, accountId, setAccountId,
     payNote, setPayNote, error, saving, supModal, setSupModal, newSupName,
     setNewSupName, newSupMobile, setNewSupMobile, prodModal, setProdModal,
     newProdName, setNewProdName, newProdPp, setNewProdPp, newProdSp, setNewProdSp,

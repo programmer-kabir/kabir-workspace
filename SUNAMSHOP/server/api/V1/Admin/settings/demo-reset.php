@@ -36,7 +36,8 @@ $summary = Database::transaction(function (PDO $db) use ($businessId, $currentUs
         )->execute([':biz' => $businessId]);
         $db->prepare('DELETE FROM cash_registers WHERE business_id = :biz')->execute([':biz' => $businessId]);
 
-        // 2. Transactions & line items
+        // 2. Account ledger transactions & transaction payments
+        $db->prepare('DELETE FROM account_transactions WHERE business_id = :biz')->execute([':biz' => $businessId]);
         $db->prepare('DELETE FROM transaction_payments WHERE business_id = :biz')->execute([':biz' => $businessId]);
         $db->prepare(
             'DELETE sal FROM stock_adjustment_lines sal

@@ -78,6 +78,7 @@
     "rep_customer_group": "কাস্টমার গ্রুপ রিপোর্ট",
     "rep_stock": "স্টক রিপোর্ট",
     "rep_stock_adj": "স্টক অ্যাডজাস্টমেন্ট রিপোর্ট",
+    "rep_lot": "লট রিপোর্ট (Lot Report)",
     "rep_trending": "জনপ্রিয় পণ্য",
     "rep_entry_stock": "Product Entry Stock Report",
     "rep_items": "পণ্য রিপোর্ট (Items)",
@@ -108,6 +109,11 @@
     "investors": "ইনভেস্টর (১০০ শেয়ার)",
     "profit_distribution": "মুনাফা বণ্টন (Profit Distribution)",
     "company_agreement": "চুক্তিপত্র ও পলিসি",
+    "payment_accounts": "পেমেন্ট অ্যাকাউন্টস",
+    "acc_list": "অ্যাকাউন্ট তালিকা",
+    "acc_balance_sheet": "ব্যালেন্স শিট",
+    "acc_cash_flow": "ক্যাশ ফ্লো",
+    "acc_payment_report": "পেমেন্ট অ্যাকাউন্ট রিপোর্ট",
     "user_guides": "ইউজার গাইড"
   },
   "auth": {

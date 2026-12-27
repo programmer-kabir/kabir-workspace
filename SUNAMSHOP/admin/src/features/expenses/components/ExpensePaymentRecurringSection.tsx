@@ -2,6 +2,7 @@ import { CalendarClock, Loader2, Save } from 'lucide-react';
 import { formatBDT } from '../../../lib/formatters';
 import { PAYMENT_METHODS, amountInWords } from '../../../lib/sales-constants';
 import { SelectField } from '../../../components/ui/SelectField';
+import { PaymentAccountSelect, usePaymentAccounts } from '../../accounts/usePaymentAccounts';
 
 interface ExpenseRecurringNotesProps {
   isBn: boolean;
@@ -123,6 +124,8 @@ interface ExpenseSummaryPaymentProps {
   setPaidOn: (v: string) => void;
   payMethod: string;
   setPayMethod: (v: string) => void;
+  accountId: string;
+  setAccountId: (v: string) => void;
   payNote: string;
   setPayNote: (v: string) => void;
   saving: boolean;
@@ -144,10 +147,13 @@ export function ExpenseSummaryPayment({
   setPaidOn,
   payMethod,
   setPayMethod,
+  accountId,
+  setAccountId,
   payNote,
   setPayNote,
   saving,
 }: ExpenseSummaryPaymentProps) {
+  const { data: paymentAccounts = [] } = usePaymentAccounts();
   return (
     <div className="xl:col-span-4 space-y-4">
       <div className="bg-white rounded-2xl border border-slate-500/15 p-4 sm:p-5 shadow-2xs space-y-3 text-xs">
@@ -241,6 +247,14 @@ export function ExpenseSummaryPayment({
               options={PAYMENT_METHODS.map(([k, l]) => ({ value: k, label: l }))}
             />
           </div>
+          {payMethod !== 'advance' && (
+            <PaymentAccountSelect
+              isBn={isBn}
+              value={accountId}
+              onChange={setAccountId}
+              accounts={paymentAccounts}
+            />
+          )}
           <div>
             <label className="block font-semibold opacity-80 mb-1.5">
               {isBn ? 'পেমেন্ট নোট' : 'Payment Note'}

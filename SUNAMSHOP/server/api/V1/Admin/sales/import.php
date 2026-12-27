@@ -90,6 +90,7 @@ if ($method === 'DELETE') {
                 }
             }
 
+            AccountService::deleteEntriesForTransaction($db, $businessId, $sid);
             $db->prepare('DELETE FROM cash_register_transactions WHERE transaction_id = :tx AND transaction_type = "sell"')
                ->execute([':tx' => $sid]);
             $db->prepare('DELETE FROM transaction_payments WHERE transaction_id = :tx AND business_id = :biz')

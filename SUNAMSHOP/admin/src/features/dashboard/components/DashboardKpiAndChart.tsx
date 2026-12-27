@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { TFunction } from 'i18next';
-import { ChevronRight, TrendingUp } from 'lucide-react';
+import { ChevronRight, Landmark, TrendingUp } from 'lucide-react';
 import { formatBDT } from '../../../lib/formatters';
+import { Can } from '../../../lib/permissions';
 import {
   buildDashboardKpiCards,
   type ChartPoint,
@@ -106,6 +107,43 @@ export function DashboardKpiAndChart({
             </div>
           );
         })}
+
+        <Can permission={['account.view', 'account.manage']}>
+          <div className="md:col-span-2 bg-white relative overflow-hidden rounded-2xl border border-slate-500/15 shadow-2xs p-4 transition-all hover:shadow-md flex flex-wrap items-center justify-between gap-3">
+            <div className="h-1 w-full absolute top-0 left-0 bg-emerald-600 opacity-85" />
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-700 border border-emerald-500/20 flex items-center justify-center shrink-0">
+                <Landmark className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="text-xs font-semibold opacity-65">
+                  {isBn ? 'অ্যাকাউন্ট রিপোর্ট (Account Report)' : 'Account Report'}
+                </div>
+                <div className="text-lg font-bold ss-num">
+                  {formatBDT(totals?.account_report?.total_balance ?? 0)}
+                </div>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="px-2.5 py-1 rounded-xl bg-emerald-500/10 text-emerald-700 font-bold ss-num">
+                + IN: {formatBDT(totals?.account_report?.total_in ?? 0)}
+              </span>
+              <span className="px-2.5 py-1 rounded-xl bg-rose-500/10 text-rose-700 font-bold ss-num">
+                − OUT: {formatBDT(totals?.account_report?.total_out ?? 0)}
+              </span>
+              <span className="px-2.5 py-1 rounded-xl bg-slate-500/8 font-bold ss-num">
+                {isBn ? 'নিট:' : 'Net:'} {formatBDT(totals?.account_report?.net_flow ?? 0)}
+              </span>
+              <Link
+                to="/account/cash-flow"
+                className="w-8 h-8 rounded-xl bg-slate-500/10 hover:bg-emerald-500/15 hover:text-emerald-700 flex items-center justify-center"
+                title={isBn ? 'ক্যাশ ফ্লো দেখুন' : 'View Cash Flow'}
+              >
+                <ChevronRight className="w-4 h-4" />
+              </Link>
+            </div>
+          </div>
+        </Can>
       </div>
 
       {/* 30-Day Interactive Area + Line Chart */}

@@ -1,4 +1,6 @@
-import { Calendar } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Activity, Calendar } from 'lucide-react';
+import { Can } from '../../../lib/permissions';
 import { SelectField } from '../../../components/ui/SelectField';
 import { REPORT_DATE_PRESETS } from './dashboardTypes';
 
@@ -67,6 +69,15 @@ export function DashboardHeaderBar({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
+        <Can permission={['account.view', 'account.manage']}>
+          <Link
+            to="/account/cash-flow"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-500/25 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/15 text-xs font-bold transition-colors"
+          >
+            <Activity className="w-3.5 h-3.5" />
+            <span>{isBn ? 'ক্যাশ ফ্লো' : 'Cash Flow'}</span>
+          </Link>
+        </Can>
         {locations.length > 1 && (
           <div className="w-48">
             <SelectField

@@ -85,24 +85,24 @@
 
 ---
 
-## Phase 5: Payment Accounts & Lot Report (Full Accounting Parity)
+## Phase 5: Payment Accounts & Lot Report (Full Accounting Parity) ✅ DONE
 *নতুন অ্যাকাউন্টিং টেবিল, API ও ৪টি নতুন পেজ + সব ফর্মে Account লিংক।*
 
-- [ ] **`[DB+BE+UI]` Database Migration (SQL):**
+- [x] **`[DB+BE+UI]` Database Migration (SQL):** (`server/database/migrations/phase5_accounts.sql`)
   - `account_types` (প্রধান/সাব টাইপ)
   - `payment_accounts` (নাম, নম্বর, টাইপ, ওপেনিং ব্যালেন্স, details JSON, নোট, active)
   - `account_transactions` (account_id, transaction_id, payment_id, type `debit`/`credit`, amount, operation_date, note)
   - `transaction_payments.account_id` ও `business_locations.default_account_map` কলাম
-- [ ] **`[BE+UI]` ৪টি নতুন পেজ + Sidebar গ্রুপ (`Payment Accounts`):**
-  1. `List Accounts` (`/account/account` — `Accounts` ও `Account Types` ট্যাব + `Add Account` মডাল: নাম, নম্বর, টাইপ, ওপেনিং ব্যালেন্স, ৬টি `Label/Value` রো, নোট)
-  2. `Balance Sheet` (`/account/balance-sheet` — `Liability` vs `Assets`: Supplier Due, Customer Due, Closing Stock, Account Balances)
-  3. `Cash Flow` (`/account/cash-flow` — Account/Location/Date/Type ফিল্টার, Debit/Credit/Running Balance + এক্সপোর্ট)
-  4. `Payment Account Report` (`/account/payment-account-report` — লেনদেন-ভিত্তিক রিপোর্ট)
-- [ ] **`[BE+UI]` Cross-Cutting ইন্টিগ্রেশন:**
+- [x] **`[BE+UI]` ৪টি নতুন পেজ + Sidebar গ্রুপ (`Payment Accounts`):**
+  1. `List Accounts` (`/account/account` — `Accounts` ও `Account Types` ট্যাব + `Add Account` মডাল: নাম, নম্বর, টাইপ, ওপেনিং ব্যালেন্স, ৬টি `Label/Value` রো, নোট, Deposit ও Fund Transfer)
+  2. `Balance Sheet` (`/account/balance-sheet` — `Liability` vs `Assets`: Supplier Due, Customer Due, Customer/Supplier Advance, Closing Stock, Account Balances)
+  3. `Cash Flow` (`/account/cash-flow` — Account/Location/Date/Type ফিল্টার, True Opening Balance, Running Balance + CSV এক্সপোর্ট)
+  4. `Payment Account Report` (`/account/payment-account-report` — লেনদেন-ভিত্তিক রিপোর্ট + পুরোনো পেমেন্টে অ্যাকাউন্ট লিংক)
+- [x] **`[BE+UI]` Cross-Cutting ইন্টিগ্রেশন:**
   - ড্যাশবোর্ডে **`Account Report` KPI কার্ড** (`+ IN`, `- OUT`, ব্যালেন্স) এবং হেডারে **`Cash Flow`** বাটন
-  - **Add Purchase, Add Sale, POS, Add Expense** ফর্মে **`Payment Account`** ড্রপডাউন
-  - **Business Location Edit**-এ প্রতি পেমেন্ট মেথডের জন্য **`Default Account`** ম্যাপিং
-- [ ] **`[BE+UI]` `Lot Report` (`/reports/lot-report`):** `purchase_lines.lot_number` থেকে `SKU`, `Product`, `Lot Number`, `EXP Date`, `Current Stock`, `Total Sold`, `Total Adjusted` রিপোর্ট পেজ ও API।
+  - **Add Purchase, Add Sale, POS, Add Expense, Contact Pay** ফর্মে **`Payment Account`** ড্রপডাউন (`AccountService` সব INSERT/DELETE ফ্লোতে যুক্ত)
+  - **Business Location Edit**-এ প্রতি পেমেন্ট মেথডের জন্য **`Default Account`** ম্যাপিং (`default_account_map`)
+- [x] **`[BE+UI]` `Lot Report` (`/reports/lot-report`):** `purchase_lines.lot_number` থেকে `SKU`, `Product`, `Lot Number`, `EXP Date`, `Current Stock`, `Total Sold`, `Total Adjusted`, `Lot Value` রিপোর্ট পেজ ও API।
 
 ---
 

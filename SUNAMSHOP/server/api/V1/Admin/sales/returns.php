@@ -207,20 +207,33 @@ if ($method === 'POST') {
         if ($appliedPay > 0) {
             $payMethod = trim((string) ($input['payment_method'] ?? 'cash'));
             $payRef    = StockService::nextReference($db, $businessId, 'sell_payment', 'SP');
+            $accountId = AccountService::resolveAccountId(
+                $db,
+                $businessId,
+                !empty($input['account_id']) ? (int) $input['account_id'] : null,
+                $locationId,
+                $payMethod
+            );
             $db->prepare(
-                'INSERT INTO transaction_payments (business_id, transaction_id, contact_id, amount, method, payment_ref_no, paid_on, note, is_return, created_by)
-                 VALUES (:biz, :tx, :cid, :amt, :method, :ref, :paid_on, :note, 1, :uid)'
+                'INSERT INTO transaction_payments (business_id, transaction_id, contact_id, amount, method, account_id, payment_ref_no, paid_on, note, is_return, created_by)
+                 VALUES (:biz, :tx, :cid, :amt, :method, :aid, :ref, :paid_on, :note, 1, :uid)'
             )->execute([
                 ':biz'     => $businessId,
                 ':tx'      => $retId,
                 ':cid'     => $contactId,
                 ':amt'     => $appliedPay,
                 ':method'  => $payMethod,
+                ':aid'     => $accountId,
                 ':ref'     => $payRef,
                 ':paid_on' => $txDate,
                 ':note'    => trim((string) ($input['payment_note'] ?? 'Sell Return Refund')),
                 ':uid'     => $authUser['id'],
             ]);
+            $payId = (int) $db->lastInsertId();
+            AccountService::recordPaymentEntry(
+                $db, $businessId, $accountId, $retId, $payId, $appliedPay, $payMethod, 'debit', $txDate,
+                'Sell Return Refund ' . $invNo, (int) $authUser['id']
+            );
 
             SalesService::recordRegisterMovement($db, $businessId, (int) $authUser['id'], $retId, $appliedPay, $payMethod, 'refund');
         }
@@ -280,6 +293,7 @@ if ($method === 'DELETE') {
             }
         }
 
+        AccountService::deleteEntriesForTransaction($db, $businessId, $id);
         $db->prepare('DELETE FROM cash_register_transactions WHERE transaction_id = :tid AND transaction_type = "refund"')
            ->execute([':tid' => $id]);
         $db->prepare('DELETE FROM transaction_payments WHERE transaction_id = :tid AND business_id = :biz')

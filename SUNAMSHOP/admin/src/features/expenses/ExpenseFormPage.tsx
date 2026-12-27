@@ -41,6 +41,7 @@ export function ExpenseFormPage() {
   const [paidAmount, setPaidAmount] = useState('0');
   const [paidOn, setPaidOn] = useState(() => toLocalDateTimeInput());
   const [payMethod, setPayMethod] = useState('cash');
+  const [accountId, setAccountId] = useState('');
   const [payNote, setPayNote] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -118,6 +119,7 @@ export function ExpenseFormPage() {
           paid_amount: Number(paidAmount || 0),
           paid_on: paidOn,
           payment_method: payMethod,
+          account_id: accountId ? Number(accountId) : null,
           payment_note: payNote,
         }),
       });
@@ -276,6 +278,8 @@ export function ExpenseFormPage() {
           setPaidOn={setPaidOn}
           payMethod={payMethod}
           setPayMethod={setPayMethod}
+          accountId={accountId}
+          setAccountId={setAccountId}
           payNote={payNote}
           setPayNote={setPayNote}
           saving={saving}

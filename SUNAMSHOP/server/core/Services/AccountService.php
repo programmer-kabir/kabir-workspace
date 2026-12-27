@@ -1,0 +1,270 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Shared Payment Accounts & Cash Flow Ledger Service (Phase 5).
+ * Safely degrades if phase5_accounts.sql migration has not been run yet? NO — we follow
+ * clean schema discipline; helper resolves account_id, skips internal non-cash methods
+ * ('advance', 'return_credit'), and enforces strict business_id tenant isolation.
+ */
+final class AccountService
+{
+    private const IGNORED_METHODS = ['advance', 'return_credit'];
+
+    public static function isIgnoredMethod(string $method): bool
+    {
+        return in_array(strtolower(trim($method)), self::IGNORED_METHODS, true);
+    }
+
+    /**
+     * Validate that an explicit account_id belongs to this business and is open (unless $allowClosed).
+     * Returns validated ID or null when $accountId <= 0.
+     */
+    public static function validateAccountId(PDO $db, int $businessId, ?int $accountId, bool $allowClosed = false): ?int
+    {
+        $aid = (int) ($accountId ?? 0);
+        if ($aid <= 0) {
+            return null;
+        }
+        $sql = 'SELECT id, is_closed FROM payment_accounts WHERE id = :id AND business_id = :biz LIMIT 1';
+        $stmt = $db->prepare($sql);
+        $stmt->execute([':id' => $aid, ':biz' => $businessId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row) {
+            Response::error('Invalid payment account selected.', 422);
+        }
+        if (!$allowClosed && (int) ($row['is_closed'] ?? 0) === 1) {
+            Response::error('Selected payment account is closed. Choose an active account.', 422);
+        }
+        return (int) $row['id'];
+    }
+
+    /**
+     * Resolve payment account ID: explicit $explicitAccountId -> location's default_account_map[$method] -> null.
+     */
+    public static function resolveAccountId(
+        PDO $db,
+        int $businessId,
+        ?int $explicitAccountId,
+        ?int $locationId,
+        string $method
+    ): ?int {
+        if (self::isIgnoredMethod($method)) {
+            return null;
+        }
+        if ($explicitAccountId !== null && $explicitAccountId > 0) {
+            return self::validateAccountId($db, $businessId, $explicitAccountId, false);
+        }
+        if ($locationId !== null && $locationId > 0) {
+            $stmt = $db->prepare('SELECT default_account_map FROM business_locations WHERE id = :lid AND business_id = :biz LIMIT 1');
+            $stmt->execute([':lid' => $locationId, ':biz' => $businessId]);
+            $raw = $stmt->fetchColumn();
+            if (is_string($raw) && $raw !== '') {
+                $map = json_decode($raw, true);
+                if (is_array($map)) {
+                    $mKey = strtolower(trim($method));
+                    $mapped = (int) ($map[$mKey] ?? 0);
+                    if ($mapped > 0) {
+                        $chk = $db->prepare('SELECT id FROM payment_accounts WHERE id = :id AND business_id = :biz AND is_closed = 0 LIMIT 1');
+                        $chk->execute([':id' => $mapped, ':biz' => $businessId]);
+                        if ($chk->fetchColumn()) {
+                            return $mapped;
+                        }
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Record a ledger entry in account_transactions for a transaction_payments row.
+     * $direction must be 'credit' (money IN) or 'debit' (money OUT).
+     */
+    public static function recordPaymentEntry(
+        PDO $db,
+        int $businessId,
+        ?int $accountId,
+        ?int $transactionId,
+        ?int $paymentId,
+        float $amount,
+        string $method,
+        string $direction,
+        string $operationDate,
+        string $note,
+        int $createdBy,
+        string $subType = 'payment'
+    ): void {
+        if ($accountId === null || $accountId <= 0 || $amount <= 0.0001 || self::isIgnoredMethod($method)) {
+            return;
+        }
+        $type = $direction === 'credit' ? 'credit' : 'debit';
+        $db->prepare(
+            'INSERT INTO account_transactions (
+                business_id, account_id, transaction_id, transaction_payment_id,
+                type, sub_type, amount, operation_date, note, created_by
+             ) VALUES (
+                :biz, :aid, :txid, :pid,
+                :type, :sub, :amt, :opdate, :note, :uid
+             )'
+        )->execute([
+            ':biz'    => $businessId,
+            ':aid'    => $accountId,
+            ':txid'   => ($transactionId !== null && $transactionId > 0) ? $transactionId : null,
+            ':pid'    => ($paymentId !== null && $paymentId > 0) ? $paymentId : null,
+            ':type'   => $type,
+            ':sub'    => $subType,
+            ':amt'    => round($amount, 2),
+            ':opdate' => $operationDate,
+            ':note'   => $note !== '' ? mb_substr($note, 0, 255) : null,
+            ':uid'    => $createdBy > 0 ? $createdBy : null,
+        ]);
+    }
+
+    /**
+     * Record opening balance ledger entry when creating an account with non-zero opening_balance.
+     * Positive opening balance => credit; negative => debit.
+     */
+    public static function recordOpeningBalance(
+        PDO $db,
+        int $businessId,
+        int $accountId,
+        float $openingBalance,
+        int $createdBy,
+        ?string $operationDate = null
+    ): void {
+        if (abs($openingBalance) < 0.005) {
+            return;
+        }
+        $type = $openingBalance >= 0 ? 'credit' : 'debit';
+        $db->prepare(
+            'INSERT INTO account_transactions (
+                business_id, account_id, transaction_id, transaction_payment_id,
+                type, sub_type, amount, operation_date, note, created_by
+             ) VALUES (
+                :biz, :aid, NULL, NULL,
+                :type, "opening_balance", :amt, :opdate, "Opening Balance", :uid
+             )'
+        )->execute([
+            ':biz'    => $businessId,
+            ':aid'    => $accountId,
+            ':type'   => $type,
+            ':amt'    => round(abs($openingBalance), 2),
+            ':opdate' => $operationDate ?: date('Y-m-d H:i:s'),
+            ':uid'    => $createdBy > 0 ? $createdBy : null,
+        ]);
+    }
+
+    /**
+     * Delete ledger entries linked to a specific transaction BEFORE deleting transaction_payments.
+     */
+    public static function deleteEntriesForTransaction(PDO $db, int $businessId, int $transactionId): void
+    {
+        if ($transactionId <= 0) {
+            return;
+        }
+        $db->prepare(
+            'DELETE at FROM account_transactions at
+             LEFT JOIN transaction_payments tp ON tp.id = at.transaction_payment_id
+             WHERE at.business_id = :biz AND (at.transaction_id = :tx1 OR tp.transaction_id = :tx2)'
+        )->execute([':biz' => $businessId, ':tx1' => $transactionId, ':tx2' => $transactionId]);
+    }
+
+    public static function deleteEntriesForPayment(PDO $db, int $businessId, int $paymentId): void
+    {
+        if ($paymentId <= 0) {
+            return;
+        }
+        $db->prepare('DELETE FROM account_transactions WHERE business_id = :biz AND transaction_payment_id = :pid')
+           ->execute([':biz' => $businessId, ':pid' => $paymentId]);
+    }
+
+    /**
+     * Return current exact net balance for an account: SUM(credit) - SUM(debit).
+     */
+    public static function getAccountBalance(PDO $db, int $businessId, int $accountId): float
+    {
+        $stmt = $db->prepare(
+            "SELECT COALESCE(SUM(CASE WHEN type = 'credit' THEN amount ELSE -amount END), 0)
+             FROM account_transactions
+             WHERE business_id = :biz AND account_id = :aid"
+        );
+        $stmt->execute([':biz' => $businessId, ':aid' => $accountId]);
+        return round((float) $stmt->fetchColumn(), 2);
+    }
+
+    /**
+     * Direction helper for transaction types:
+     *   sell / purchase_return / customer payment => 'credit' (money IN)
+     *   purchase / expense / sell_return / supplier payment => 'debit' (money OUT)
+     */
+    public static function directionForTransactionType(string $txType): string
+    {
+        return match ($txType) {
+            'sell', 'purchase_return' => 'credit',
+            default => 'debit',
+        };
+    }
+
+    /**
+     * Update transaction_payments.account_id for an existing payment row and re-sync its ledger entry.
+     */
+    public static function linkExistingPaymentToAccount(
+        PDO $db,
+        int $businessId,
+        int $paymentId,
+        ?int $newAccountId,
+        int $actorUserId
+    ): void {
+        $stmt = $db->prepare(
+            'SELECT tp.*, t.type AS tx_type, t.invoice_no, t.ref_no, c.type AS contact_type
+             FROM transaction_payments tp
+             LEFT JOIN transactions t ON t.id = tp.transaction_id
+             LEFT JOIN contacts c ON c.id = tp.contact_id
+             WHERE tp.id = :pid AND tp.business_id = :biz
+             LIMIT 1 FOR UPDATE'
+        );
+        $stmt->execute([':pid' => $paymentId, ':biz' => $businessId]);
+        $pay = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$pay) {
+            Response::error('Payment record not found.', 404);
+        }
+        if (self::isIgnoredMethod((string) ($pay['method'] ?? ''))) {
+            Response::error('Internal advance or return-credit payments cannot be linked to a cash/bank account.', 422);
+        }
+
+        $validAid = $newAccountId !== null && $newAccountId > 0
+            ? self::validateAccountId($db, $businessId, $newAccountId, false)
+            : null;
+
+        $db->prepare('UPDATE transaction_payments SET account_id = :aid WHERE id = :pid AND business_id = :biz')
+           ->execute([':aid' => $validAid, ':pid' => $paymentId, ':biz' => $businessId]);
+
+        self::deleteEntriesForPayment($db, $businessId, $paymentId);
+        if ($validAid !== null) {
+            $txType = (string) ($pay['tx_type'] ?? '');
+            if ($txType !== '') {
+                $dir = self::directionForTransactionType($txType);
+            } else {
+                $ref = (string) ($pay['payment_ref_no'] ?? '');
+                $dir = str_starts_with($ref, 'PP-') || ($pay['contact_type'] ?? '') === 'supplier' ? 'debit' : 'credit';
+            }
+            $label = trim((string) ($pay['invoice_no'] ?? $pay['ref_no'] ?? $pay['payment_ref_no'] ?? 'Payment'));
+            $note = trim((string) ($pay['note'] ?? ''));
+            self::recordPaymentEntry(
+                $db,
+                $businessId,
+                $validAid,
+                !empty($pay['transaction_id']) ? (int) $pay['transaction_id'] : null,
+                $paymentId,
+                (float) $pay['amount'],
+                (string) ($pay['method'] ?? 'cash'),
+                $dir,
+                (string) ($pay['paid_on'] ?? date('Y-m-d H:i:s')),
+                $note !== '' ? "{$label} — {$note}" : $label,
+                $actorUserId
+            );
+        }
+    }
+}

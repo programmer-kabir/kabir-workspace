@@ -11,7 +11,7 @@ PermissionMiddleware::requirePermission($authUser, 'settings.manage');
 
 function decodeLocation(array $row): array
 {
-    foreach (['default_payment_accounts', 'receipt_settings_json', 'custom_fields_json'] as $col) {
+    foreach (['default_payment_accounts', 'default_account_map', 'receipt_settings_json', 'custom_fields_json'] as $col) {
         if (isset($row[$col]) && is_string($row[$col])) {
             $row[$col] = json_decode($row[$col], true) ?? [];
         }
@@ -90,12 +90,12 @@ if ($method === 'POST') {
             business_id, location_id, name, landmark, city, zip_code, state, country,
             mobile, alternate_number, email, website,
             invoice_scheme_id, invoice_layout_id, sale_invoice_layout_id, selling_price_group_id,
-            default_payment_accounts, receipt_settings_json, custom_fields_json, is_active
+            default_payment_accounts, default_account_map, receipt_settings_json, custom_fields_json, is_active
          ) VALUES (
             :biz, :loc_id, :name, :landmark, :city, :zip, :state, :country,
             :mobile, :alt, :email, :website,
             :scheme, :layout_pos, :layout_sale, :spg,
-            :payments, :receipt, :custom, :active
+            :payments, :acc_map, :receipt, :custom, :active
          )'
     );
     $schemeId     = !empty($input['invoice_scheme_id']) ? (int) $input['invoice_scheme_id'] : 1;
@@ -120,6 +120,7 @@ if ($method === 'POST') {
         ':layout_sale' => $layoutSaleId,
         ':spg'         => !empty($input['selling_price_group_id']) ? (int) $input['selling_price_group_id'] : null,
         ':payments'    => json_encode((array) ($input['default_payment_accounts'] ?? []), JSON_UNESCAPED_UNICODE),
+        ':acc_map'     => json_encode((array) ($input['default_account_map'] ?? []), JSON_UNESCAPED_UNICODE),
         ':receipt'     => json_encode(['auto_print' => 1, 'printer_type' => 'browser', 'invoice_layout_id' => $layoutPosId, 'invoice_scheme_id' => $schemeId]),
         ':custom'      => json_encode((array) ($input['custom_fields'] ?? []), JSON_UNESCAPED_UNICODE),
         ':active'      => isset($input['is_active']) ? ((int) $input['is_active'] ? 1 : 0) : 1,
@@ -149,6 +150,10 @@ if ($method === 'PUT') {
         Response::error('Name, City, Zip Code, State, and Country are required.', 422);
     }
 
+    $nextAccMap = array_key_exists('default_account_map', $input)
+        ? json_encode((array) ($input['default_account_map'] ?? []), JSON_UNESCAPED_UNICODE)
+        : (is_string($existing['default_account_map'] ?? null) ? $existing['default_account_map'] : json_encode((array) ($existing['default_account_map'] ?? []), JSON_UNESCAPED_UNICODE));
+
     $pdo->prepare(
         'UPDATE business_locations SET
             location_id = :loc_id, name = :name, landmark = :landmark, city = :city,
@@ -156,8 +161,8 @@ if ($method === 'PUT') {
             alternate_number = :alt, email = :email, website = :website,
             invoice_scheme_id = :scheme, invoice_layout_id = :layout_pos,
             sale_invoice_layout_id = :layout_sale, selling_price_group_id = :spg,
-            default_payment_accounts = :payments, custom_fields_json = :custom, is_active = :active
-         WHERE id = :id'
+            default_payment_accounts = :payments, default_account_map = :acc_map, custom_fields_json = :custom, is_active = :active
+         WHERE id = :id AND business_id = :biz'
     )->execute([
         ':loc_id'      => trim((string) ($input['location_id'] ?? $existing['location_id'])),
         ':name'        => $name,
@@ -175,9 +180,11 @@ if ($method === 'PUT') {
         ':layout_sale' => !empty($input['sale_invoice_layout_id']) ? (int) $input['sale_invoice_layout_id'] : $existing['sale_invoice_layout_id'],
         ':spg'         => !empty($input['selling_price_group_id']) ? (int) $input['selling_price_group_id'] : null,
         ':payments'    => json_encode((array) ($input['default_payment_accounts'] ?? []), JSON_UNESCAPED_UNICODE),
+        ':acc_map'     => $nextAccMap,
         ':custom'      => json_encode((array) ($input['custom_fields'] ?? []), JSON_UNESCAPED_UNICODE),
         ':active'      => isset($input['is_active']) ? ((int) $input['is_active'] ? 1 : 0) : (int) $existing['is_active'],
         ':id'          => $id,
+        ':biz'         => $businessId,
     ]);
 
     Response::json(['message' => 'Business location updated successfully.']);

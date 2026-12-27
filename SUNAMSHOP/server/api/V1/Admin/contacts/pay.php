@@ -19,6 +19,7 @@ $method        = strtolower(trim((string) ($input['method'] ?? 'cash'))) ?: 'cas
 $paidOn        = trim((string) ($input['paid_on'] ?? date('Y-m-d H:i:s')));
 $note          = trim((string) ($input['note'] ?? ''));
 $requestedSide = strtolower(trim((string) ($input['side'] ?? '')));
+$explicitAccountId = !empty($input['account_id']) ? (int) $input['account_id'] : null;
 
 $allowedMethods = [
     'cash', 'card', 'bank_transfer', 'bkash', 'nagad', 'rocket', 'cheque', 'advance', 'other',
@@ -74,7 +75,7 @@ PermissionMiddleware::requireAnyPermission(
 );
 
 try {
-$result = Database::transaction(function (PDO $db) use ($businessId, $contactId, $contact, $side, $amount, $method, $paidOn, $note, $authUser): array {
+$result = Database::transaction(function (PDO $db) use ($businessId, $contactId, $contact, $side, $amount, $method, $paidOn, $note, $explicitAccountId, $authUser): array {
     $lockContact = $db->prepare('SELECT opening_balance, advance_balance FROM contacts WHERE id = :cid AND business_id = :biz FOR UPDATE');
     $lockContact->execute([':cid' => $contactId, ':biz' => $businessId]);
     $locked = $lockContact->fetch(PDO::FETCH_ASSOC) ?: ['opening_balance' => 0, 'advance_balance' => 0];
@@ -144,9 +145,13 @@ $result = Database::transaction(function (PDO $db) use ($businessId, $contactId,
     $settledIds = [];
 
     $insPayStmt = $db->prepare(
-        'INSERT INTO transaction_payments (business_id, transaction_id, contact_id, amount, method, payment_ref_no, paid_on, note, created_by)
-         VALUES (:biz, :tx, :cid, :amt, :method, :ref, :paid_on, :note, :uid)'
+        'INSERT INTO transaction_payments (business_id, transaction_id, contact_id, amount, method, account_id, payment_ref_no, paid_on, note, created_by)
+         VALUES (:biz, :tx, :cid, :amt, :method, :aid, :ref, :paid_on, :note, :uid)'
     );
+    $payDirection = $side === 'supplier' ? 'debit' : 'credit';
+    $resolvedPayAccountId = $isAdvanceMethod
+        ? null
+        : AccountService::resolveAccountId($db, $businessId, $explicitAccountId, null, $method);
     $updTxStmt = $db->prepare('UPDATE transactions SET payment_status = :ps WHERE id = :id AND business_id = :biz');
 
     $refChkStmt = $db->prepare('SELECT id FROM transaction_payments WHERE business_id = :biz AND payment_ref_no = :ref LIMIT 1');
@@ -181,11 +186,20 @@ $result = Database::transaction(function (PDO $db) use ($businessId, $contactId,
             ':cid'     => $contactId,
             ':amt'     => $payHere,
             ':method'  => $method,
+            ':aid'     => $resolvedPayAccountId,
             ':ref'     => $nextPayRef($refPrefix),
             ':paid_on' => $paidOn,
             ':note'    => $note !== '' ? $note : 'Quick payment from Contacts list',
             ':uid'     => (int) $authUser['id'],
         ]);
+        if (!$isAdvanceMethod && $resolvedPayAccountId !== null) {
+            AccountService::recordPaymentEntry(
+                $db, $businessId, $resolvedPayAccountId, $txId, (int) $db->lastInsertId(), $payHere,
+                $method, $payDirection, $paidOn,
+                $note !== '' ? $note : 'Quick payment from Contacts list',
+                (int) $authUser['id']
+            );
+        }
 
         if (!$isAdvanceMethod && $side === 'customer' && class_exists('SalesService')) {
             SalesService::recordRegisterMovement($db, $businessId, (int) $authUser['id'], $txId, $payHere, $method, 'sell');
@@ -213,11 +227,20 @@ $result = Database::transaction(function (PDO $db) use ($businessId, $contactId,
             ':cid'     => $contactId,
             ':amt'     => $payOpening,
             ':method'  => $method,
+            ':aid'     => $resolvedPayAccountId,
             ':ref'     => $nextPayRef($refPrefix),
             ':paid_on' => $paidOn,
             ':note'    => $note !== '' ? $note : 'Opening balance settlement',
             ':uid'     => (int) $authUser['id'],
         ]);
+        if (!$isAdvanceMethod && $resolvedPayAccountId !== null) {
+            AccountService::recordPaymentEntry(
+                $db, $businessId, $resolvedPayAccountId, null, (int) $db->lastInsertId(), $payOpening,
+                $method, $payDirection, $paidOn,
+                $note !== '' ? $note : 'Opening balance settlement',
+                (int) $authUser['id']
+            );
+        }
         if (!$isAdvanceMethod && $side === 'customer' && class_exists('SalesService')) {
             SalesService::recordRegisterMovement($db, $businessId, (int) $authUser['id'], null, $payOpening, $method, 'sell');
         }
@@ -236,11 +259,20 @@ $result = Database::transaction(function (PDO $db) use ($businessId, $contactId,
             ':cid'     => $contactId,
             ':amt'     => $remaining,
             ':method'  => $method,
+            ':aid'     => $resolvedPayAccountId,
             ':ref'     => $nextPayRef('ADV'),
             ':paid_on' => $paidOn,
             ':note'    => $note !== '' ? $note : 'Advance balance deposit',
             ':uid'     => (int) $authUser['id'],
         ]);
+        if ($resolvedPayAccountId !== null) {
+            AccountService::recordPaymentEntry(
+                $db, $businessId, $resolvedPayAccountId, null, (int) $db->lastInsertId(), $remaining,
+                $method, $payDirection, $paidOn,
+                $note !== '' ? $note : 'Advance balance deposit',
+                (int) $authUser['id']
+            );
+        }
         if ($side === 'customer' && class_exists('SalesService')) {
             SalesService::recordRegisterMovement($db, $businessId, (int) $authUser['id'], null, $remaining, $method, 'sell');
         }

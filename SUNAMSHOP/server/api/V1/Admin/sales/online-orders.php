@@ -251,19 +251,33 @@ if ($method === 'POST') {
                 if ($payRef === '') {
                     $payRef = StockService::nextReference($db, $businessId, 'sell_payment', 'SP');
                 }
+                $onlineAccId = AccountService::resolveAccountId(
+                    $db,
+                    $businessId,
+                    !empty($input['account_id']) ? (int) $input['account_id'] : null,
+                    !empty($order['location_id']) ? (int) $order['location_id'] : null,
+                    $payMethod
+                );
                 $db->prepare(
-                    "INSERT INTO transaction_payments (business_id, transaction_id, contact_id, amount, method, payment_ref_no, paid_on, note, created_by)
-                     VALUES (:biz, :tid, :cid, :amt, :method, :ref, NOW(), :note, :uid)"
+                    "INSERT INTO transaction_payments (business_id, transaction_id, contact_id, amount, method, account_id, payment_ref_no, paid_on, note, created_by)
+                     VALUES (:biz, :tid, :cid, :amt, :method, :aid, :ref, NOW(), :note, :uid)"
                 )->execute([
                     ':biz'    => $businessId,
                     ':tid'    => $id,
                     ':cid'    => (int) ($order['contact_id'] ?? 0),
                     ':amt'    => $applied,
                     ':method' => $payMethod,
+                    ':aid'    => $onlineAccId,
                     ':ref'    => $payRef,
                     ':note'   => $payNote !== '' ? $payNote : 'Online order checkout',
                     ':uid'    => (int) $authUser['id'],
                 ]);
+                AccountService::recordPaymentEntry(
+                    $db, $businessId, $onlineAccId, $id, (int) $db->lastInsertId(), $applied,
+                    $payMethod, 'credit', date('Y-m-d H:i:s'),
+                    $payNote !== '' ? $payNote : 'Online order checkout',
+                    (int) $authUser['id']
+                );
                 SalesService::recordRegisterMovement($db, $businessId, (int) $authUser['id'], $id, $applied, $payMethod, 'sell');
             }
 
@@ -357,19 +371,33 @@ if ($method === 'POST') {
                 $payRef = StockService::nextReference($db, $businessId, 'sell_payment', 'SP');
             }
 
+            $onlineAccId = AccountService::resolveAccountId(
+                $db,
+                $businessId,
+                !empty($input['account_id']) ? (int) $input['account_id'] : null,
+                !empty($order['location_id']) ? (int) $order['location_id'] : null,
+                $payMethod
+            );
             $db->prepare(
-                "INSERT INTO transaction_payments (business_id, transaction_id, contact_id, amount, method, payment_ref_no, paid_on, note, created_by)
-                 VALUES (:biz, :tid, :cid, :amt, :method, :ref, NOW(), :note, :uid)"
+                "INSERT INTO transaction_payments (business_id, transaction_id, contact_id, amount, method, account_id, payment_ref_no, paid_on, note, created_by)
+                 VALUES (:biz, :tid, :cid, :amt, :method, :aid, :ref, NOW(), :note, :uid)"
             )->execute([
                 ':biz'    => $businessId,
                 ':tid'    => $id,
                 ':cid'    => (int) ($order['contact_id'] ?? 0),
                 ':amt'    => $applied,
                 ':method' => $payMethod,
+                ':aid'    => $onlineAccId,
                 ':ref'    => $payRef,
                 ':note'   => $payNote !== '' ? $payNote : 'Online order payment collected',
                 ':uid'    => (int) $authUser['id'],
             ]);
+            AccountService::recordPaymentEntry(
+                $db, $businessId, $onlineAccId, $id, (int) $db->lastInsertId(), $applied,
+                $payMethod, 'credit', date('Y-m-d H:i:s'),
+                $payNote !== '' ? $payNote : 'Online order payment collected',
+                (int) $authUser['id']
+            );
             SalesService::recordRegisterMovement($db, $businessId, (int) $authUser['id'], $id, $applied, $payMethod, 'sell');
 
             $totalPaid     = $alreadyPaid + $applied;

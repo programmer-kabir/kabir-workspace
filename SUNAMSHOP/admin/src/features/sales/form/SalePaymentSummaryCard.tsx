@@ -2,6 +2,7 @@ import { CreditCard, Printer, Save } from 'lucide-react';
 import { formatBDT } from '../../../lib/formatters';
 import { PAYMENT_METHODS } from '../../../lib/sales-constants';
 import { SelectField } from '../../../components/ui/SelectField';
+import { PaymentAccountSelect, usePaymentAccounts } from '../../accounts/usePaymentAccounts';
 
 interface SalePaymentSummaryCardProps {
   isBn: boolean;
@@ -23,6 +24,8 @@ interface SalePaymentSummaryCardProps {
   setPaidOn: (v: string) => void;
   payMethod: string;
   setPayMethod: (v: string) => void;
+  accountId: string;
+  setAccountId: (v: string) => void;
   payNote: string;
   setPayNote: (v: string) => void;
   onSave: (mode: 'paid' | 'due' | 'print' | 'default') => Promise<void>;
@@ -48,10 +51,13 @@ export function SalePaymentSummaryCard({
   setPaidOn,
   payMethod,
   setPayMethod,
+  accountId,
+  setAccountId,
   payNote,
   setPayNote,
   onSave,
 }: SalePaymentSummaryCardProps) {
+  const { data: paymentAccounts = [] } = usePaymentAccounts();
   return (
     <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-500/15 shadow-2xs p-5 space-y-4">
       <h2 className="text-sm font-bold flex items-center gap-2">
@@ -145,6 +151,16 @@ export function SalePaymentSummaryCard({
               className="w-full px-3 py-2 border border-slate-500/20 bg-slate-500/5 rounded-xl"
             />
           </div>
+          {payMethod !== 'advance' && paymentAccounts.length > 0 && (
+            <div className="sm:col-span-2">
+              <PaymentAccountSelect
+                isBn={isBn}
+                value={accountId}
+                onChange={setAccountId}
+                accounts={paymentAccounts}
+              />
+            </div>
+          )}
           {advanceBalance > 0 && (
             <div className="sm:col-span-2 flex items-center justify-between px-3 py-1.5 rounded-xl bg-emerald-500/8 border border-emerald-500/20 text-emerald-700">
               <span className="font-semibold">{isBn ? 'কাস্টমার অ্যাডভান্স ব্যালেন্স:' : 'Customer Advance Balance:'}</span>

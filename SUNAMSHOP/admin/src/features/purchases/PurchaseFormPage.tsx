@@ -96,6 +96,8 @@ export function PurchaseFormPage() {
         setPaidOn={f.setPaidOn}
         payMethod={f.payMethod}
         setPayMethod={f.setPayMethod}
+        accountId={f.accountId}
+        setAccountId={f.setAccountId}
         payNote={f.payNote}
         setPayNote={f.setPayNote}
         dueAmount={f.dueAmount}

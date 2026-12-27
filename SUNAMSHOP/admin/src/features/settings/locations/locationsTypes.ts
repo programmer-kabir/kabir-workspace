@@ -20,6 +20,7 @@ export interface LocationRow {
   invoice_layout_sale_name: string | null;
   selling_price_group_name: string | null;
   default_payment_accounts: Record<string, number>;
+  default_account_map?: Record<string, number>;
   custom_fields_json: Record<string, string>;
   is_active: number;
 }

@@ -36,6 +36,7 @@ export interface DiscountRule {
 export interface PaymentLineDraft {
   amount: string;
   method: string;
+  account_id?: string;
   note: string;
 }
 

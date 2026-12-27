@@ -177,11 +177,16 @@ export function usePosActions(params: UsePosActionsParams) {
     setError(null);
     try {
       const activePayments = opts.overridePayments ?? payments;
-      const paymentPayload =
+      const paymentPayload: Array<{ amount: number; method: string; account_id?: number; note: string }> =
         opts.status === 'final' && opts.saveMode !== 'due' && !opts.isSuspended
           ? activePayments
               .filter((p) => Number(p.amount) > 0)
-              .map((p) => ({ amount: Number(p.amount), method: p.method, note: p.note }))
+              .map((p) => ({
+                amount: Number(p.amount),
+                method: p.method,
+                ...(p.method !== 'advance' && p.account_id ? { account_id: Number(p.account_id) } : {}),
+                note: p.note,
+              }))
           : [];
 
       if (opts.status === 'final' && opts.saveMode === 'paid' && paymentPayload.length === 0) {

@@ -520,6 +520,7 @@ final class SalesService
                             'payment_ref_no' => trim((string) ($p['payment_ref_no'] ?? '')),
                             'paid_on'        => trim((string) ($p['paid_on'] ?? $txDate)),
                             'note'           => trim((string) ($p['note'] ?? '')),
+                            'account_id'     => !empty($p['account_id']) ? (int) $p['account_id'] : (!empty($input['account_id']) ? (int) $input['account_id'] : null),
                         ];
                     }
                 }
@@ -530,6 +531,7 @@ final class SalesService
                     'payment_ref_no' => trim((string) ($input['payment_ref_no'] ?? '')),
                     'paid_on'        => trim((string) ($input['paid_on'] ?? $txDate)),
                     'note'           => trim((string) ($input['payment_note'] ?? '')),
+                    'account_id'     => !empty($input['account_id']) ? (int) $input['account_id'] : null,
                 ];
             }
         }
@@ -721,8 +723,8 @@ final class SalesService
 
         if (!empty($recordedPayments)) {
             $payStmt = $db->prepare(
-                'INSERT INTO transaction_payments (business_id, transaction_id, contact_id, amount, method, payment_ref_no, paid_on, note, created_by)
-                 VALUES (:biz, :tx, :cid, :amt, :method, :ref, :paid_on, :note, :uid)'
+                'INSERT INTO transaction_payments (business_id, transaction_id, contact_id, amount, method, account_id, payment_ref_no, paid_on, note, created_by)
+                 VALUES (:biz, :tx, :cid, :amt, :method, :aid, :ref, :paid_on, :note, :uid)'
             );
             foreach ($recordedPayments as $rp) {
                 if (strtolower((string) $rp['method']) === 'advance') {
@@ -730,17 +732,32 @@ final class SalesService
                 }
                 $paidOn = BusinessRules::normalizeDateTime((string) $rp['paid_on']);
                 $payRef = $rp['payment_ref_no'] !== '' ? $rp['payment_ref_no'] : StockService::nextReference($db, $businessId, 'sell_payment', 'SP');
+                $accountId = AccountService::resolveAccountId(
+                    $db,
+                    $businessId,
+                    isset($rp['account_id']) ? (int) $rp['account_id'] : null,
+                    $locationId,
+                    (string) $rp['method']
+                );
                 $payStmt->execute([
                     ':biz'     => $businessId,
                     ':tx'      => $txId,
                     ':cid'     => $contactId,
                     ':amt'     => $rp['applied_amount'],
                     ':method'  => $rp['method'],
+                    ':aid'     => $accountId,
                     ':ref'     => $payRef,
                     ':paid_on' => $paidOn,
                     ':note'    => $rp['note'],
                     ':uid'     => $authUser['id'],
                 ]);
+                $payId = (int) $db->lastInsertId();
+                AccountService::recordPaymentEntry(
+                    $db, $businessId, $accountId, $txId, $payId, (float) $rp['applied_amount'],
+                    (string) $rp['method'], 'credit', $paidOn,
+                    $rp['note'] !== '' ? $rp['note'] : "Sale {$invoiceNo}",
+                    (int) $authUser['id']
+                );
                 self::recordRegisterMovement($db, $businessId, (int) $authUser['id'], $txId, $rp['applied_amount'], $rp['method'], 'sell');
             }
         }

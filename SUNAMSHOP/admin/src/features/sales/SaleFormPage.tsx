@@ -101,6 +101,8 @@ export function SaleFormPage() {
           setPaidOn={f.setPaidOn}
           payMethod={f.payMethod}
           setPayMethod={f.setPayMethod}
+          accountId={f.accountId}
+          setAccountId={f.setAccountId}
           payNote={f.payNote}
           setPayNote={f.setPayNote}
           onSave={f.saveSale}

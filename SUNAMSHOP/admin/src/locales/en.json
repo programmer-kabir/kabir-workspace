@@ -78,6 +78,7 @@
     "rep_customer_group": "Customer Group Report",
     "rep_stock": "Stock Report",
     "rep_stock_adj": "Stock Adjustment Report",
+    "rep_lot": "Lot Report",
     "rep_trending": "Trending Products",
     "rep_entry_stock": "Product Entry Stock Report",
     "rep_items": "Items Report",
@@ -108,6 +109,11 @@
     "investors": "Investors (100 Shares)",
     "profit_distribution": "Profit Distribution",
     "company_agreement": "Company Agreement",
+    "payment_accounts": "Payment Accounts",
+    "acc_list": "List Accounts",
+    "acc_balance_sheet": "Balance Sheet",
+    "acc_cash_flow": "Cash Flow",
+    "acc_payment_report": "Payment Account Report",
     "user_guides": "User Guides"
   },
   "auth": {

@@ -22,6 +22,7 @@ Database::transaction(function (PDO $db) use ($id, $businessId, $authUser): void
     BusinessRules::enforceLocationAccess($authUser, (int) $exp['location_id']);
     BusinessRules::enforceTransactionEditDays($db, $businessId, (string) $exp['transaction_date']);
 
+    AccountService::deleteEntriesForTransaction($db, $businessId, $id);
     $db->prepare('DELETE FROM cash_register_transactions WHERE transaction_id = :tx AND transaction_type = "expense"')
        ->execute([':tx' => $id]);
     $db->prepare('DELETE FROM transaction_payments WHERE transaction_id = :tx AND business_id = :biz')

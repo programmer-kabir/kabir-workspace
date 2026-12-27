@@ -2,6 +2,7 @@ import type { Dispatch, FormEvent, SetStateAction } from 'react';
 import { AlertCircle, Building2, CreditCard, FileText, Loader2, Sparkles } from 'lucide-react';
 import { Modal } from '../../../components/ui/Modal';
 import { SelectField } from '../../../components/ui/SelectField';
+import { usePaymentAccounts } from '../../accounts/usePaymentAccounts';
 import { PAYMENT_OPTIONS, type LocationFormState, type LocationRow } from './locationsTypes';
 
 interface InputProps {
@@ -36,6 +37,8 @@ interface LocationFormModalProps {
   setCustomFields: Dispatch<SetStateAction<Record<string, string>>>;
   payments: Record<string, number>;
   setPayments: Dispatch<SetStateAction<Record<string, number>>>;
+  accountMap: Record<string, number>;
+  setAccountMap: Dispatch<SetStateAction<Record<string, number>>>;
   onToggleAllPayments: (enable: boolean) => void;
   schemeOptions: SelectOpt[];
   layoutOptions: SelectOpt[];
@@ -46,9 +49,10 @@ interface LocationFormModalProps {
 
 export function LocationFormModal({
   isBn, open, onClose, editing, formError, form, setForm,
-  customFields, setCustomFields, payments, setPayments, onToggleAllPayments,
+  customFields, setCustomFields, payments, setPayments, accountMap, setAccountMap, onToggleAllPayments,
   schemeOptions, layoutOptions, priceGroupOptions, saving, onSave,
 }: LocationFormModalProps) {
+  const { data: paymentAccounts = [] } = usePaymentAccounts();
   const enabledPaymentsCount = PAYMENT_OPTIONS.filter(([k]) => Boolean(payments[k])).length;
 
   return (
@@ -162,22 +166,47 @@ export function LocationFormModal({
             {PAYMENT_OPTIONS.map(([key, bnLabel, enLabel]) => {
               const checked = Boolean(payments[key]);
               return (
-                <label
+                <div
                   key={key}
-                  className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs cursor-pointer transition ${
+                  className={`rounded-xl border px-3 py-2 text-xs transition space-y-1.5 ${
                     checked
-                      ? 'border-sky-500/40 bg-sky-500/8 text-slate-900 font-semibold'
-                      : 'border-slate-500/15 bg-slate-500/4 text-slate-600 hover:bg-slate-500/8'
+                      ? 'border-sky-500/40 bg-sky-500/8 text-slate-900'
+                      : 'border-slate-500/15 bg-slate-500/4 text-slate-600'
                   }`}
                 >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={(e) => setPayments((p) => ({ ...p, [key]: e.target.checked ? 1 : 0 }))}
-                    className="rounded border-slate-300 accent-sky-600"
-                  />
-                  <span className="truncate">{isBn ? bnLabel : enLabel}</span>
-                </label>
+                  <label className="flex items-center gap-2 cursor-pointer font-semibold">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) => setPayments((p) => ({ ...p, [key]: e.target.checked ? 1 : 0 }))}
+                      className="rounded border-slate-300 accent-sky-600"
+                    />
+                    <span className="truncate">{isBn ? bnLabel : enLabel}</span>
+                  </label>
+                  {checked && paymentAccounts.length > 0 && (
+                    <select
+                      aria-label={`Default account for ${enLabel}`}
+                      value={accountMap[key] ? String(accountMap[key]) : ''}
+                      onChange={(e) => {
+                        const val = Number(e.target.value || 0);
+                        setAccountMap((prev) => {
+                          const next = { ...prev };
+                          if (val > 0) next[key] = val;
+                          else delete next[key];
+                          return next;
+                        });
+                      }}
+                      className="w-full px-2 py-1 text-[10.5px] rounded-lg border border-slate-300 bg-white text-slate-800"
+                    >
+                      <option value="">{isBn ? '— ডিফল্ট অ্যাকাউন্ট —' : '— Default Account —'}</option>
+                      {paymentAccounts.map((acc) => (
+                        <option key={acc.id} value={String(acc.id)}>
+                          {acc.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
               );
             })}
           </div>

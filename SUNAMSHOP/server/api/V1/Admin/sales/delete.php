@@ -50,6 +50,7 @@ Database::transaction(function (PDO $db) use ($id, $businessId, $authUser): void
         }
     }
 
+    AccountService::deleteEntriesForTransaction($db, $businessId, $id);
     $db->prepare('DELETE FROM cash_register_transactions WHERE transaction_id = :tx AND transaction_type = "sell"')
        ->execute([':tx' => $id]);
     $db->prepare('DELETE FROM transaction_payments WHERE transaction_id = :tx AND business_id = :biz')

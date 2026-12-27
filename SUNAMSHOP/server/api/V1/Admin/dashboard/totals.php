@@ -134,6 +134,41 @@ $calcPrevDuePaid = function (string $txType, string $txStatus) use ($pdo, $busin
 $purchasePrevDuePaid = $calcPrevDuePaid('purchase', 'received');
 $sellPrevDuePaid     = $calcPrevDuePaid('sell', 'final');
 
+// 5. Account Report (Cash/Bank ledger IN / OUT / Net for selected range + optional location)
+$accParams = [':biz' => $businessId];
+$accLocSql = '';
+if ($locationId > 0) {
+    $accLocSql = ' AND (t.location_id = :lid OR atx.transaction_id IS NULL)';
+    $accParams[':lid'] = $locationId;
+}
+$accDateSql = ReportService::appendDateFilter('atx.operation_date', $sd, $ed, $accParams, 'ad');
+$accIn = 0.0;
+$accOut = 0.0;
+$accTotalBal = 0.0;
+try {
+    $accStmt = $pdo->prepare(
+        "SELECT COALESCE(SUM(CASE WHEN atx.type = 'credit' AND atx.sub_type <> 'fund_transfer' THEN atx.amount ELSE 0 END), 0) AS total_in,
+                COALESCE(SUM(CASE WHEN atx.type = 'debit' AND atx.sub_type <> 'fund_transfer' THEN atx.amount ELSE 0 END), 0) AS total_out
+         FROM account_transactions atx
+         LEFT JOIN transactions t ON t.id = atx.transaction_id
+         WHERE atx.business_id = :biz {$accLocSql} {$accDateSql}"
+    );
+    $accStmt->execute($accParams);
+    $accRow = $accStmt->fetch(PDO::FETCH_ASSOC) ?: ['total_in' => 0, 'total_out' => 0];
+    $accIn  = (float) $accRow['total_in'];
+    $accOut = (float) $accRow['total_out'];
+
+    $balStmt = $pdo->prepare(
+        "SELECT COALESCE(SUM(CASE WHEN type = 'credit' THEN amount ELSE -amount END), 0)
+         FROM account_transactions
+         WHERE business_id = :biz"
+    );
+    $balStmt->execute([':biz' => $businessId]);
+    $accTotalBal = (float) $balStmt->fetchColumn();
+} catch (Throwable) {
+    // Gracefully stay zero if phase5_accounts.sql has not been run yet on target DB
+}
+
 Response::json([
     'range' => $range,
     'purchase' => [
@@ -161,5 +196,11 @@ Response::json([
         'balance'         => $balance,
         'yesterday_sales' => $yesterdaySales,
         'total_products'  => $totalProducts,
+    ],
+    'account_report' => [
+        'total_in'      => round($accIn, 2),
+        'total_out'     => round($accOut, 2),
+        'net_flow'      => round($accIn - $accOut, 2),
+        'total_balance' => round($accTotalBal, 2),
     ],
 ]);

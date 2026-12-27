@@ -11,6 +11,7 @@
 
 - [ ] `server/database/migrations/phase2_products.sql` — `products` টেবিলে ৯টি নতুন কলাম (`sub_unit_ids`, `enable_imei`, `weight`, `rack`, `row_pos`, `position`, `expiry_period`, `expiry_period_type`, `brochure_path`) এবং `combo_product_items` টেবিল যোগ করে।
 - [ ] `server/database/migrations/phase3_contacts.sql` — `contacts` টেবিলে ৯টি নতুন কলাম (`contact_kind`, `alternate_number`, `landline`, `dob`, `crm_source`, `life_stage`, `shipping_address`, `assigned_to_json`, `is_active`) এবং `contact_documents` টেবিল যোগ করে।
+- [ ] `server/database/migrations/phase5_accounts.sql` — `account_types`, `payment_accounts`, `account_transactions` টেবিল এবং `transaction_payments.account_id` + `business_locations.default_account_map` কলাম যোগ করে।
 
 *(Phase 1 ও Phase 4-এর জন্য কোনো নতুন SQL Migration লাগবে না।)*
 
@@ -100,5 +101,23 @@
 
 ---
 
-**মোট:** **২টি SQL Migration** + **৫৪টি PHP ফাইল** (৪টি নতুন ফাইল সহ)।  
-**সর্বশেষ যাচাই:** সব ৫৪টি PHP ফাইলে `php -l` পাস (`0` syntax error), `admin/` ও `user/`-এ `tsc --noEmit` এবং `npm run build` পাস।
+### ধাপ ৯: Phase 5 — Payment Accounts & Lot Report (`server/core/Services/` + `account/` + `reports/` + `dashboard/` + `settings/`)
+- [ ] `server/core/Services/AccountService.php` *(NEW)* — `resolveAccountId()`, `recordPaymentEntry()` (`advance`/`return_credit` স্কিপ), `deleteEntriesForTransaction()`, `linkExistingPaymentToAccount()`।
+- [ ] `server/api/V1/Admin/account/types.php` *(NEW)* — Account Types CRUD (parent/sub hierarchy)।
+- [ ] `server/api/V1/Admin/account/accounts.php` *(NEW)* — Accounts CRUD, Close/Reopen, Deposit, Atomic Fund Transfer (`FOR UPDATE`)।
+- [ ] `server/api/V1/Admin/account/balance-sheet.php` *(NEW)* — Liabilities vs Assets (Customer/Supplier Due, Advance, Closing Stock, Account Balances)।
+- [ ] `server/api/V1/Admin/account/cash-flow.php` *(NEW)* — True Opening Balance ও Running Balance রিপোর্ট।
+- [ ] `server/api/V1/Admin/account/payment-account-report.php` *(NEW)* — পেমেন্ট রিপোর্ট ও আনলিংকড পেমেন্ট লিংকিং।
+- [ ] `server/api/V1/Admin/reports/lot-report.php` *(NEW)* — `purchase_lines` থেকে লট স্টক/মেয়াদ/বিক্রি/অ্যাডজাস্ট রিপোর্ট।
+- [ ] `server/api/V1/Admin/settings/locations.php` — `default_account_map` decode ও partial-safe save।
+- [ ] `server/api/V1/Admin/settings/demo-reset.php` — `account_transactions` ক্লিনআপ।
+- [ ] `server/api/V1/Admin/dashboard/totals.php` — `account_report` (`total_in`, `total_out`, `net_flow`, `total_balance`)।
+- [ ] `server/api/V1/Admin/purchases/delete.php` — `AccountService::deleteEntriesForTransaction()` ও `AND business_id = :biz`।
+- [ ] `server/api/V1/Admin/products/delete-all.php` — `account_transactions` ক্লিনআপ।
+- [ ] `server/api/V1/Admin/sales/online-orders.php` — `AccountService` পেমেন্ট লিংক।
+- [ ] *(আগের তালিকাভুক্ত `SalesService.php`, `roles.php`, `sales/{update,returns,delete,import}.php`, `purchases/{create,add-payment}.php`, `expenses/{create,update,delete}.php`, `contacts/pay.php` ফাইলগুলোও Phase 5-এ আপডেট করা হয়েছে।)*
+
+---
+
+**মোট:** **৩টি SQL Migration** + **৬৬টি PHP ফাইল** (১১টি নতুন ফাইল সহ)।  
+**সর্বশেষ যাচাই:** Phase 5-এর সব ২৫টি PHP ফাইলে `php -l` পাস, `admin/`-এ `tsc --noEmit` এবং `npm run build` পাস।

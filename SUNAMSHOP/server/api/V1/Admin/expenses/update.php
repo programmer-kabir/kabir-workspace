@@ -31,20 +31,34 @@ Database::transaction(function (PDO $db) use ($id, $businessId, $authUser, $inpu
         }
         $methodName = trim((string) ($input['method'] ?? 'cash'));
         $paidOn     = BusinessRules::normalizeDateTime((string) ($input['paid_on'] ?? ''));
+        $accountId  = AccountService::resolveAccountId(
+            $db,
+            $businessId,
+            !empty($input['account_id']) ? (int) $input['account_id'] : null,
+            (int) $exp['location_id'],
+            $methodName
+        );
         $db->prepare(
-            'INSERT INTO transaction_payments (business_id, transaction_id, contact_id, amount, method, payment_ref_no, paid_on, note, created_by)
-             VALUES (:biz, :tx, :cid, :amt, :method, :ref, :paid_on, :note, :uid)'
+            'INSERT INTO transaction_payments (business_id, transaction_id, contact_id, amount, method, account_id, payment_ref_no, paid_on, note, created_by)
+             VALUES (:biz, :tx, :cid, :amt, :method, :aid, :ref, :paid_on, :note, :uid)'
         )->execute([
             ':biz'     => $businessId,
             ':tx'      => $id,
             ':cid'     => $exp['contact_id'],
             ':amt'     => $amt,
             ':method'  => $methodName,
+            ':aid'     => $accountId,
             ':ref'     => StockService::nextReference($db, $businessId, 'expenses', 'EP'),
             ':paid_on' => $paidOn,
             ':note'    => trim((string) ($input['note'] ?? '')),
             ':uid'     => $authUser['id'],
         ]);
+        AccountService::recordPaymentEntry(
+            $db, $businessId, $accountId, $id, (int) $db->lastInsertId(), $amt,
+            $methodName, 'debit', $paidOn,
+            trim((string) ($input['note'] ?? '')) !== '' ? trim((string) ($input['note'] ?? '')) : ('Expense payment ' . ($exp['ref_no'] ?? $id)),
+            (int) $authUser['id']
+        );
 
         SalesService::recordRegisterMovement($db, $businessId, (int) $authUser['id'], $id, $amt, $methodName, 'expense');
     } else {

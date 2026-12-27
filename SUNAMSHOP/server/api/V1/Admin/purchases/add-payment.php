@@ -16,15 +16,16 @@ $input      = Response::requestJson();
 $txId   = (int) ($input['transaction_id'] ?? $input['id'] ?? 0);
 $amount = (float) ($input['amount'] ?? 0);
 $method = trim((string) ($input['method'] ?? 'cash'));
-$paidOn = trim((string) ($input['paid_on'] ?? date('Y-m-d H:i:s')));
-$note   = trim((string) ($input['note'] ?? ''));
+$paidOn    = trim((string) ($input['paid_on'] ?? date('Y-m-d H:i:s')));
+$note      = trim((string) ($input['note'] ?? ''));
+$explicitAccountId = !empty($input['account_id']) ? (int) $input['account_id'] : null;
 
 if ($txId <= 0 || $amount <= 0) {
     Response::error('Valid transaction_id and positive amount are required.', 422);
 }
 $paidOn = BusinessRules::normalizeDateTime($paidOn);
 
-$result = Database::transaction(function (PDO $db) use ($businessId, $txId, $amount, $method, $paidOn, $note, $authUser): array {
+$result = Database::transaction(function (PDO $db) use ($businessId, $txId, $amount, $method, $paidOn, $note, $explicitAccountId, $authUser): array {
     $txStmt = $db->prepare(
         'SELECT id, location_id, contact_id, type, ref_no, transaction_date, final_total
          FROM transactions
@@ -68,21 +69,30 @@ $result = Database::transaction(function (PDO $db) use ($businessId, $txId, $amo
 
     $prefix = $tx['type'] === 'purchase_return' ? 'PR-PAY' : 'PP';
     $payRef = StockService::nextReference($db, $businessId, 'purchase_payment', $prefix);
+    $accountId = AccountService::resolveAccountId($db, $businessId, $explicitAccountId, (int) $tx['location_id'], $method);
 
     $db->prepare(
-        'INSERT INTO transaction_payments (business_id, transaction_id, contact_id, amount, method, payment_ref_no, paid_on, note, created_by)
-         VALUES (:biz, :tx, :cid, :amt, :method, :ref, :paid_on, :note, :uid)'
+        'INSERT INTO transaction_payments (business_id, transaction_id, contact_id, amount, method, account_id, payment_ref_no, paid_on, note, created_by)
+         VALUES (:biz, :tx, :cid, :amt, :method, :aid, :ref, :paid_on, :note, :uid)'
     )->execute([
         ':biz'     => $businessId,
         ':tx'      => $txId,
         ':cid'     => (int) $tx['contact_id'],
         ':amt'     => $amount,
         ':method'  => $method !== '' ? $method : 'cash',
+        ':aid'     => $accountId,
         ':ref'     => $payRef,
         ':paid_on' => $paidOn,
         ':note'    => $note,
         ':uid'     => $authUser['id'],
     ]);
+    $payDir = AccountService::directionForTransactionType((string) $tx['type']);
+    AccountService::recordPaymentEntry(
+        $db, $businessId, $accountId, $txId, (int) $db->lastInsertId(), $amount,
+        $method, $payDir, $paidOn,
+        $note !== '' ? $note : (($tx['type'] === 'purchase_return' ? 'Purchase return refund ' : 'Purchase payment ') . ($tx['ref_no'] ?? $txId)),
+        (int) $authUser['id']
+    );
 
     $newPaid = $alreadyPaid + $amount;
     $newStatus = $newPaid >= $finalTotal - 0.01 ? 'paid' : ($newPaid > 0 ? 'partial' : 'due');

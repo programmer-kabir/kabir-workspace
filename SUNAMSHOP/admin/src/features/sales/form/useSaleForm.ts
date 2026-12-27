@@ -49,6 +49,7 @@ export function useSaleForm(isBn: boolean, id?: string) {
   const [paidAmount, setPaidAmount] = useState('0');
   const [paidOn, setPaidOn] = useState(() => toLocalDateTimeInput());
   const [payMethod, setPayMethod] = useState('cash');
+  const [accountId, setAccountId] = useState('');
   const [payNote, setPayNote] = useState('');
 
   const [custModal, setCustModal] = useState(false);
@@ -244,7 +245,7 @@ export function useSaleForm(isBn: boolean, id?: string) {
             delivered_to: deliveredTo || null, additional_notes: saleNote, staff_note: staffNote,
             ...(isEdit ? {} : {
               save_mode: mode === 'due' ? 'due' : undefined, paid_amount: paidVal,
-              payment_method: payMethod, paid_on: paidOn, payment_note: payNote,
+              payment_method: payMethod, account_id: accountId ? Number(accountId) : null, paid_on: paidOn, payment_note: payNote,
             }),
             items: lines.map((l) => ({
               product_id: l.product_id, variation_id: l.variation_id, quantity: l.quantity,
@@ -302,7 +303,7 @@ export function useSaleForm(isBn: boolean, id?: string) {
     discType, setDiscType, discAmount, setDiscAmount, orderTaxId, setOrderTaxId, shippingCharges, setShippingCharges,
     shippingStatus, setShippingStatus, shippingDetails, setShippingDetails, deliveredTo, setDeliveredTo,
     saleNote, setSaleNote, staffNote, setStaffNote, paidAmount, setPaidAmount, paidOn, setPaidOn,
-    payMethod, setPayMethod, payNote, setPayNote, custModal, setCustModal, newCustName, setNewCustName,
+    payMethod, setPayMethod, accountId, setAccountId, payNote, setPayNote, custModal, setCustModal, newCustName, setNewCustName,
     newCustMobile, setNewCustMobile, newCustEmail, setNewCustEmail,
     newCustAddress, setNewCustAddress, newCustMore, setNewCustMore,
     printDocs, setPrintDocs, error, saving,

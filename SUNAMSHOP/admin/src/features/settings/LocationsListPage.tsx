@@ -28,6 +28,7 @@ export function LocationsListPage() {
 
   const [form, setForm] = useState<LocationFormState>(() => createEmptyLocationForm());
   const [payments, setPayments] = useState<Record<string, number>>({});
+  const [accountMap, setAccountMap] = useState<Record<string, number>>({});
   const [customFields, setCustomFields] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -69,6 +70,7 @@ export function LocationsListPage() {
       defaultPay[k] = 1;
     });
     setPayments(defaultPay);
+    setAccountMap({});
     setCustomFields({});
     setModalOpen(true);
   };
@@ -78,6 +80,7 @@ export function LocationsListPage() {
     setFormError(null);
     setForm(locationToForm(loc));
     setPayments(loc.default_payment_accounts ?? {});
+    setAccountMap(loc.default_account_map ?? {});
     setCustomFields(loc.custom_fields_json ?? {});
     setModalOpen(true);
   };
@@ -96,6 +99,7 @@ export function LocationsListPage() {
           sale_invoice_layout_id: Number(form.sale_invoice_layout_id),
           selling_price_group_id: form.selling_price_group_id ? Number(form.selling_price_group_id) : null,
           default_payment_accounts: payments,
+          default_account_map: accountMap,
           custom_fields: customFields,
         }),
       });
@@ -206,6 +210,8 @@ export function LocationsListPage() {
         setCustomFields={setCustomFields}
         payments={payments}
         setPayments={setPayments}
+        accountMap={accountMap}
+        setAccountMap={setAccountMap}
         onToggleAllPayments={toggleAllPayments}
         schemeOptions={schemeOptions}
         layoutOptions={layoutOptions}

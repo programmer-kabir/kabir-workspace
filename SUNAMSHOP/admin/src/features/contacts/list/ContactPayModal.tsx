@@ -4,6 +4,7 @@ import { apiRequest } from '../../../lib/api';
 import { formatBDT } from '../../../lib/formatters';
 import { PAYMENT_METHODS } from '../../../lib/sales-constants';
 import { Modal } from '../../../components/ui/Modal';
+import { PaymentAccountSelect, usePaymentAccounts } from '../../accounts/usePaymentAccounts';
 import type { ContactRow } from './contactsListTypes';
 
 interface ContactPayModalProps {
@@ -29,6 +30,8 @@ export function ContactPayModal({
 
   const [amount, setAmount] = useState(openDue > 0 ? openDue.toFixed(2) : '');
   const [method, setMethod] = useState('cash');
+  const [accountId, setAccountId] = useState('');
+  const { data: paymentAccounts = [] } = usePaymentAccounts();
   const [paidOn, setPaidOn] = useState(() => {
     const now = new Date();
     const y = now.getFullYear();
@@ -75,6 +78,7 @@ export function ContactPayModal({
           side: isSupplier ? 'supplier' : 'customer',
           amount: numAmt,
           method,
+          account_id: method !== 'advance' && accountId ? Number(accountId) : null,
           paid_on: paidOn,
           note: note.trim(),
         }),
@@ -190,6 +194,15 @@ export function ContactPayModal({
             </select>
           </div>
         </div>
+
+        {method !== 'advance' && (
+          <PaymentAccountSelect
+            isBn={isBn}
+            value={accountId}
+            onChange={setAccountId}
+            accounts={paymentAccounts}
+          />
+        )}
 
         <div>
           <label className="block font-semibold opacity-75 mb-1">

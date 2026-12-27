@@ -142,6 +142,19 @@ export const SIDEBAR_MENU: NavGroup[] = [
     ],
   },
   {
+    id: 'payment_accounts',
+    section: 'analytics',
+    labelKey: 'menu.payment_accounts',
+    icon: 'Wallet',
+    permission: 'account.view',
+    items: [
+      { labelKey: 'menu.acc_list', to: '/account/account', permission: 'account.view' },
+      { labelKey: 'menu.acc_balance_sheet', to: '/account/balance-sheet', permission: 'account.view' },
+      { labelKey: 'menu.acc_cash_flow', to: '/account/cash-flow', permission: 'account.view' },
+      { labelKey: 'menu.acc_payment_report', to: '/account/payment-account-report', permission: 'account.view' },
+    ],
+  },
+  {
     id: 'reports',
     section: 'analytics',
     labelKey: 'menu.reports',
@@ -156,6 +169,7 @@ export const SIDEBAR_MENU: NavGroup[] = [
       { labelKey: 'menu.rep_stock', to: '/reports/stock-report', permission: 'report.view', subGroup: 'স্টক ও পণ্য', subGroupEn: 'Stock & Products' },
       { labelKey: 'menu.rep_stock_alert', to: '/reports/product-stock-alert', permission: 'report.view', subGroup: 'স্টক ও পণ্য', subGroupEn: 'Stock & Products' },
       { labelKey: 'menu.rep_stock_adj', to: '/reports/stock-adjustment-report', permission: 'report.view', subGroup: 'স্টক ও পণ্য', subGroupEn: 'Stock & Products' },
+      { labelKey: 'menu.rep_lot', to: '/reports/lot-report', permission: 'report.view', subGroup: 'স্টক ও পণ্য', subGroupEn: 'Stock & Products' },
       { labelKey: 'menu.rep_trending', to: '/reports/trending-products', permission: 'report.view', subGroup: 'স্টক ও পণ্য', subGroupEn: 'Stock & Products' },
       { labelKey: 'menu.rep_entry_stock', to: '/reports/product-entry-stock-report', permission: 'report.view', subGroup: 'স্টক ও পণ্য', subGroupEn: 'Stock & Products' },
       { labelKey: 'menu.rep_items', to: '/reports/items-report', permission: 'report.view', subGroup: 'স্টক ও পণ্য', subGroupEn: 'Stock & Products' },

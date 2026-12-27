@@ -3,6 +3,7 @@ import { Plus, Printer, Trash2 } from 'lucide-react';
 import { formatBDT } from '../../../lib/formatters';
 import { PAYMENT_METHODS } from '../../../lib/sales-constants';
 import { Modal } from '../../../components/ui/Modal';
+import { usePaymentAccounts } from '../../accounts/usePaymentAccounts';
 import type { PaymentLineDraft } from './usePosTerminalData';
 
 interface PosCheckoutModalProps {
@@ -46,6 +47,7 @@ export function PosCheckoutModal({
   onSaveOnly,
   onFinalizeAndPrint,
 }: PosCheckoutModalProps) {
+  const { data: paymentAccounts = [] } = usePaymentAccounts();
   return (
     <Modal open={open} onClose={onClose} title="পেমেন্ট ও প্রিন্ট (POS Checkout)" maxWidth="max-w-xl">
       <div className="space-y-3.5 text-xs">
@@ -157,6 +159,28 @@ export function PosCheckoutModal({
                   </button>
                 )}
               </div>
+              {p.method !== 'advance' && paymentAccounts.length > 0 && (
+                <div className="col-span-12">
+                  <select
+                    aria-label="Payment account"
+                    value={p.account_id ?? ''}
+                    onChange={(e) =>
+                      setPayments((prev) =>
+                        prev.map((x, i) => (i === idx ? { ...x, account_id: e.target.value } : x))
+                      )
+                    }
+                    className="w-full px-2 py-1.5 border border-slate-300 rounded bg-slate-50 text-[11px]"
+                  >
+                    <option value="">— শাখার ডিফল্ট অ্যাকাউন্ট (Default Account) —</option>
+                    {paymentAccounts.map((acc) => (
+                      <option key={acc.id} value={String(acc.id)}>
+                        {acc.name}
+                        {acc.account_number ? ` (${acc.account_number})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
           ))}
         </div>

@@ -1,6 +1,7 @@
 import { CheckCircle2, Clock, CreditCard, Loader2 } from 'lucide-react';
 import { formatBDT } from '../../../lib/formatters';
 import { SelectField } from '../../../components/ui/SelectField';
+import { PaymentAccountSelect, usePaymentAccounts } from '../../accounts/usePaymentAccounts';
 import { PAYMENT_METHODS } from './purchaseFormTypes';
 
 interface PurchasePaymentAndFooterProps {
@@ -18,6 +19,8 @@ interface PurchasePaymentAndFooterProps {
   setPaidOn: (v: string) => void;
   payMethod: string;
   setPayMethod: (v: string) => void;
+  accountId: string;
+  setAccountId: (v: string) => void;
   payNote: string;
   setPayNote: (v: string) => void;
   dueAmount: number;
@@ -40,12 +43,15 @@ export function PurchasePaymentAndFooter({
   setPaidOn,
   payMethod,
   setPayMethod,
+  accountId,
+  setAccountId,
   payNote,
   setPayNote,
   dueAmount,
   totalBill,
   onSubmit,
 }: PurchasePaymentAndFooterProps) {
+  const { data: paymentAccounts = [] } = usePaymentAccounts();
   return (
     <>
       {!isEdit && (
@@ -136,6 +142,15 @@ export function PurchasePaymentAndFooter({
               </div>
             </div>
           </div>
+
+          {payMethod !== 'advance' && (
+            <PaymentAccountSelect
+              isBn={isBn}
+              value={accountId}
+              onChange={setAccountId}
+              accounts={paymentAccounts}
+            />
+          )}
 
           <input
             type="text"

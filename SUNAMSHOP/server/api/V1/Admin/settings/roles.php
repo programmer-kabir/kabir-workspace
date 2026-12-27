@@ -10,10 +10,12 @@ $businessId = (int) $authUser['business_id'];
 if ($method === 'GET') {
     PermissionMiddleware::requirePermission($authUser, 'role.view');
 
-    // Ensure dedicated Company Agreement permissions exist in the matrix (idempotent)
+    // Ensure dedicated Company Agreement & Payment Accounts permissions exist in the matrix (idempotent)
     $ensurePerms = [
         ['agreement.view', 'Investors', 'View & Download Company Agreement'],
         ['agreement.manage', 'Investors', 'Upload / Replace Company Agreement'],
+        ['account.view', 'Payment Accounts', 'View Payment Accounts, Balance Sheet & Cash Flow'],
+        ['account.manage', 'Payment Accounts', 'Manage Payment Accounts, Deposits & Transfers'],
     ];
     $chkPerm = $pdo->prepare('SELECT id FROM permissions WHERE name = :n LIMIT 1');
     $insPerm = $pdo->prepare('INSERT INTO permissions (name, group_name, label) VALUES (:n, :g, :l)');
