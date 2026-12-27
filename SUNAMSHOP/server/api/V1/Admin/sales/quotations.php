@@ -13,6 +13,7 @@ $pdo        = Database::connection();
 $businessId = (int) $authUser['business_id'];
 
 $quotations = SalesService::fetchSalesList($pdo, $businessId, [
+    'auth_user'   => $authUser,
     'status'      => 'quotation',
     'location_id' => (int) ($_GET['location_id'] ?? 0),
     'contact_id'  => (int) ($_GET['contact_id'] ?? 0),

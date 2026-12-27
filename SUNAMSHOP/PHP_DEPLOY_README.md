@@ -148,5 +148,14 @@
 
 ---
 
-**মোট:** **৩টি SQL Migration** + **৭৮টি PHP ফাইল** (১১টি নতুন ফাইল সহ)।  
-**সর্বশেষ যাচাই:** CRITICAL ও HIGH ফিক্সের **৯ / ৯টি** PHP ফাইলে `php -l` পাস (`FAIL=0`)।
+### ধাপ ১৩: Final Audit — MEDIUM Fixes (নতুন যুক্ত ফাইল)
+- [ ] `server/api/V1/Admin/settings/tax-rates.php` *(MEDIUM #11)* — `PUT` partial preserve, self/nested sub-tax গার্ড, `404` চেক।
+- [ ] `server/core/Services/StockService.php` *(MEDIUM #21)* — `recalculateStockForBusiness()`-এ combo কম্পোনেন্ট স্টক গণনা।
+- [ ] `server/api/V1/Admin/sales/drafts.php` *(MEDIUM #19)* — branch `location_id` RBAC ফিল্টার।
+- [ ] `server/api/V1/Admin/pos/list.php` *(MEDIUM #19)* — branch `location_id` RBAC ফিল্টার।
+- [ ] *(আগের তালিকাভুক্ত `public/index.php`, `BusinessRules.php`, `CatalogCrud.php`, `ImageService.php`, `MailService.php`, `SalesService.php`, `locations.php`, `demo-reset.php`, `balance-sheet.php`, `profit-distribution.php`, `purchases/{list,show,returns}.php`, `sales/{list,show,returns,shipments,quotations,import,online-orders}.php`, `stock/adjustments.php` ফাইলগুলোও এই ধাপে আপডেট করা হয়েছে।)*
+
+---
+
+**মোট:** **৩টি SQL Migration** + **৮২টি PHP ফাইল** (১১টি নতুন ফাইল সহ)।  
+**সর্বশেষ যাচাই:** MEDIUM ফিক্স শেষে সব **১৮৯ / ১৮৯টি** `server/` PHP ফাইলে `php -l` পাস (`FAIL=0`)।

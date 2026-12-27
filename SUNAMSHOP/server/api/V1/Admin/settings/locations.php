@@ -69,6 +69,50 @@ if ($method === 'GET') {
     ]);
 }
 
+function assertLocationFk(PDO $db, string $table, int $id, int $businessId, string $label): void
+{
+    if ($id <= 0) {
+        return;
+    }
+    $allowed = ['invoice_schemes', 'invoice_layouts', 'selling_price_groups'];
+    if (!in_array($table, $allowed, true)) {
+        return;
+    }
+    $chk = $db->prepare("SELECT id FROM {$table} WHERE id = :id AND business_id = :biz LIMIT 1");
+    $chk->execute([':id' => $id, ':biz' => $businessId]);
+    if (!$chk->fetchColumn()) {
+        Response::error("Invalid {$label}.", 422);
+    }
+}
+
+function validateDefaultAccountMap(PDO $db, array $map, int $businessId): array
+{
+    $accIds = [];
+    $clean  = [];
+    foreach ($map as $method => $accVal) {
+        $key = trim((string) $method);
+        if ($key === '') {
+            continue;
+        }
+        $aid = (int) $accVal;
+        if ($aid > 0) {
+            $clean[$key] = $aid;
+            $accIds[]    = $aid;
+        }
+    }
+    $accIds = array_values(array_unique($accIds));
+    if (!empty($accIds)) {
+        $ph = implode(',', array_fill(0, count($accIds), '?'));
+        $chk = $db->prepare("SELECT id FROM payment_accounts WHERE business_id = ? AND id IN ({$ph})");
+        $chk->execute(array_merge([$businessId], $accIds));
+        $valid = array_map('intval', $chk->fetchAll(PDO::FETCH_COLUMN) ?: []);
+        if (count($valid) !== count($accIds)) {
+            Response::error('Invalid payment account in default account map.', 422);
+        }
+    }
+    return $clean;
+}
+
 if ($method === 'POST') {
     $input   = Response::requestJson();
     $name    = trim((string) ($input['name'] ?? ''));
@@ -89,6 +133,27 @@ if ($method === 'POST') {
         $locCode = 'BL' . str_pad((string) $nextNum, 4, '0', STR_PAD_LEFT);
     }
 
+    $defSchemeStmt = $pdo->prepare('SELECT id FROM invoice_schemes WHERE business_id = :biz ORDER BY is_default DESC, id ASC LIMIT 1');
+    $defSchemeStmt->execute([':biz' => $businessId]);
+    $fallbackSchemeId = (int) ($defSchemeStmt->fetchColumn() ?: 1);
+
+    $defLayoutStmt = $pdo->prepare('SELECT id FROM invoice_layouts WHERE business_id = :biz ORDER BY is_default DESC, id ASC LIMIT 1');
+    $defLayoutStmt->execute([':biz' => $businessId]);
+    $fallbackLayoutId = (int) ($defLayoutStmt->fetchColumn() ?: 1);
+
+    $schemeId     = !empty($input['invoice_scheme_id']) ? (int) $input['invoice_scheme_id'] : $fallbackSchemeId;
+    $layoutPosId  = !empty($input['invoice_layout_id']) ? (int) $input['invoice_layout_id'] : $fallbackLayoutId;
+    $layoutSaleId = !empty($input['sale_invoice_layout_id']) ? (int) $input['sale_invoice_layout_id'] : $layoutPosId;
+    $spgId        = !empty($input['selling_price_group_id']) ? (int) $input['selling_price_group_id'] : null;
+
+    assertLocationFk($pdo, 'invoice_schemes', $schemeId, $businessId, 'invoice scheme');
+    assertLocationFk($pdo, 'invoice_layouts', $layoutPosId, $businessId, 'POS invoice layout');
+    assertLocationFk($pdo, 'invoice_layouts', $layoutSaleId, $businessId, 'sale invoice layout');
+    if ($spgId !== null) {
+        assertLocationFk($pdo, 'selling_price_groups', $spgId, $businessId, 'selling price group');
+    }
+    $cleanAccMap = validateDefaultAccountMap($pdo, (array) ($input['default_account_map'] ?? []), $businessId);
+
     $stmt = $pdo->prepare(
         'INSERT INTO business_locations (
             business_id, location_id, name, landmark, city, zip_code, state, country,
@@ -102,16 +167,6 @@ if ($method === 'POST') {
             :payments, :acc_map, :receipt, :custom, :active
          )'
     );
-    $schemeId     = !empty($input['invoice_scheme_id']) ? (int) $input['invoice_scheme_id'] : 1;
-    $layoutPosId  = !empty($input['invoice_layout_id']) ? (int) $input['invoice_layout_id'] : 1;
-    $layoutSaleId = !empty($input['sale_invoice_layout_id']) ? (int) $input['sale_invoice_layout_id'] : $layoutPosId;
-    $spgId        = !empty($input['selling_price_group_id']) ? (int) $input['selling_price_group_id'] : null;
-
-    if ($spgId !== null) {
-        $spgChk = $pdo->prepare('SELECT id FROM selling_price_groups WHERE id = :id AND business_id = :biz LIMIT 1');
-        $spgChk->execute([':id' => $spgId, ':biz' => $businessId]);
-        if (!$spgChk->fetchColumn()) Response::error('Invalid selling price group.', 422);
-    }
     $featuredIds = [];
     if (!empty($input['featured_products']) && is_array($input['featured_products'])) {
         $rawFp = array_values(array_unique(array_filter(array_map('intval', $input['featured_products']))));
@@ -141,7 +196,7 @@ if ($method === 'POST') {
         ':layout_sale' => $layoutSaleId,
         ':spg'         => $spgId,
         ':payments'    => json_encode((array) ($input['default_payment_accounts'] ?? []), JSON_UNESCAPED_UNICODE),
-        ':acc_map'     => json_encode((array) ($input['default_account_map'] ?? []), JSON_UNESCAPED_UNICODE),
+        ':acc_map'     => json_encode($cleanAccMap, JSON_UNESCAPED_UNICODE),
         ':receipt'     => json_encode([
             'auto_print'        => 1,
             'printer_type'      => 'browser',
@@ -177,6 +232,26 @@ if ($method === 'PUT') {
         Response::error('Name, City, Zip Code, State, and Country are required.', 422);
     }
 
+    $nextSchemeId     = !empty($input['invoice_scheme_id']) ? (int) $input['invoice_scheme_id'] : (int) $existing['invoice_scheme_id'];
+    $nextLayoutPosId  = !empty($input['invoice_layout_id']) ? (int) $input['invoice_layout_id'] : (int) $existing['invoice_layout_id'];
+    $nextLayoutSaleId = !empty($input['sale_invoice_layout_id']) ? (int) $input['sale_invoice_layout_id'] : (int) $existing['sale_invoice_layout_id'];
+    $nextSpgId        = array_key_exists('selling_price_group_id', $input)
+        ? (!empty($input['selling_price_group_id']) ? (int) $input['selling_price_group_id'] : null)
+        : (!empty($existing['selling_price_group_id']) ? (int) $existing['selling_price_group_id'] : null);
+
+    if (!empty($input['invoice_scheme_id'])) {
+        assertLocationFk($pdo, 'invoice_schemes', $nextSchemeId, $businessId, 'invoice scheme');
+    }
+    if (!empty($input['invoice_layout_id'])) {
+        assertLocationFk($pdo, 'invoice_layouts', $nextLayoutPosId, $businessId, 'POS invoice layout');
+    }
+    if (!empty($input['sale_invoice_layout_id'])) {
+        assertLocationFk($pdo, 'invoice_layouts', $nextLayoutSaleId, $businessId, 'sale invoice layout');
+    }
+    if (!empty($input['selling_price_group_id']) && $nextSpgId !== null) {
+        assertLocationFk($pdo, 'selling_price_groups', $nextSpgId, $businessId, 'selling price group');
+    }
+
     $nextPayments = array_key_exists('default_payment_accounts', $input)
         ? json_encode((array) ($input['default_payment_accounts'] ?? []), JSON_UNESCAPED_UNICODE)
         : (is_string($existing['default_payment_accounts'] ?? null) ? $existing['default_payment_accounts'] : json_encode((array) ($existing['default_payment_accounts'] ?? []), JSON_UNESCAPED_UNICODE));
@@ -184,7 +259,7 @@ if ($method === 'PUT') {
         ? json_encode((array) ($input['custom_fields'] ?? []), JSON_UNESCAPED_UNICODE)
         : (is_string($existing['custom_fields_json'] ?? null) ? $existing['custom_fields_json'] : json_encode((array) ($existing['custom_fields_json'] ?? []), JSON_UNESCAPED_UNICODE));
     $nextAccMap = array_key_exists('default_account_map', $input)
-        ? json_encode((array) ($input['default_account_map'] ?? []), JSON_UNESCAPED_UNICODE)
+        ? json_encode(validateDefaultAccountMap($pdo, (array) ($input['default_account_map'] ?? []), $businessId), JSON_UNESCAPED_UNICODE)
         : (is_string($existing['default_account_map'] ?? null) ? $existing['default_account_map'] : json_encode((array) ($existing['default_account_map'] ?? []), JSON_UNESCAPED_UNICODE));
 
     $nextReceiptArr = is_string($existing['receipt_settings_json'] ?? null)
@@ -225,10 +300,10 @@ if ($method === 'PUT') {
         ':alt'         => trim((string) ($input['alternate_number'] ?? $existing['alternate_number'] ?? '')),
         ':email'       => trim((string) ($input['email'] ?? $existing['email'] ?? '')),
         ':website'     => trim((string) ($input['website'] ?? $existing['website'] ?? '')),
-        ':scheme'      => !empty($input['invoice_scheme_id']) ? (int) $input['invoice_scheme_id'] : $existing['invoice_scheme_id'],
-        ':layout_pos'  => !empty($input['invoice_layout_id']) ? (int) $input['invoice_layout_id'] : $existing['invoice_layout_id'],
-        ':layout_sale' => !empty($input['sale_invoice_layout_id']) ? (int) $input['sale_invoice_layout_id'] : $existing['sale_invoice_layout_id'],
-        ':spg'         => !empty($input['selling_price_group_id']) ? (int) $input['selling_price_group_id'] : null,
+        ':scheme'      => $nextSchemeId,
+        ':layout_pos'  => $nextLayoutPosId,
+        ':layout_sale' => $nextLayoutSaleId,
+        ':spg'         => $nextSpgId,
         ':payments'    => $nextPayments,
         ':acc_map'     => $nextAccMap,
         ':receipt'     => $nextReceipt,
@@ -257,8 +332,8 @@ if ($method === 'DELETE') {
     }
 
     $nextActive = (int) $loc['is_active'] === 1 ? 0 : 1;
-    $pdo->prepare('UPDATE business_locations SET is_active = :act WHERE id = :id')
-        ->execute([':act' => $nextActive, ':id' => $id]);
+    $pdo->prepare('UPDATE business_locations SET is_active = :act WHERE id = :id AND business_id = :biz')
+        ->execute([':act' => $nextActive, ':id' => $id, ':biz' => $businessId]);
 
     Response::json(['is_active' => $nextActive, 'message' => $nextActive ? 'Location activated.' : 'Location deactivated.']);
 }

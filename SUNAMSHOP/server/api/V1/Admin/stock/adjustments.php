@@ -32,6 +32,7 @@ if ($method === 'GET') {
         $sql .= ' AND t.location_id = :lid';
         $params[':lid'] = $locationId;
     }
+    $sql .= BusinessRules::locationFilterSql($authUser, 't.location_id', $params, 'saloc');
     if ($startDate !== '') {
         $sql .= ' AND DATE(t.transaction_date) >= :sd';
         $params[':sd'] = $startDate;
@@ -45,8 +46,10 @@ if ($method === 'GET') {
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
 
-    $locStmt = $pdo->prepare('SELECT id, location_id, name FROM business_locations WHERE business_id = :biz AND is_active = 1 ORDER BY id ASC');
-    $locStmt->execute([':biz' => $businessId]);
+    $locParams = [':biz' => $businessId];
+    $locMetaSql = BusinessRules::locationFilterSql($authUser, 'id', $locParams, 'mloc');
+    $locStmt = $pdo->prepare("SELECT id, location_id, name FROM business_locations WHERE business_id = :biz AND is_active = 1{$locMetaSql} ORDER BY id ASC");
+    $locStmt->execute($locParams);
 
     Response::json([
         'adjustments' => $stmt->fetchAll(),

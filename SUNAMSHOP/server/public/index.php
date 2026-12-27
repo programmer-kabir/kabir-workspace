@@ -25,10 +25,17 @@ require_once $baseDir . '/core/Middleware/PermissionMiddleware.php';
 
 Config::load();
 
-// Local XAMPP & Vite dev CORS handling
-$origin = $_SERVER['HTTP_ORIGIN'] ?? '*';
-header("Access-Control-Allow-Origin: {$origin}");
-header('Access-Control-Allow-Credentials: true');
+// CORS handling (strict origin allowlist — never reflect arbitrary origins with credentials)
+$configuredOrigins = array_values(array_filter(array_map(
+    'trim',
+    explode(',', (string) Config::get('CORS_ALLOWED_ORIGINS', 'https://sunamshop.com,https://www.sunamshop.com,https://admin.sunamshop.com,http://localhost:5173,http://localhost:5174,http://127.0.0.1:5173,http://127.0.0.1:5174'))
+)));
+$reqOrigin = isset($_SERVER['HTTP_ORIGIN']) ? rtrim((string) $_SERVER['HTTP_ORIGIN'], '/') : '';
+header('Vary: Origin');
+if ($reqOrigin !== '' && in_array($reqOrigin, array_map(static fn(string $o): string => rtrim($o, '/'), $configuredOrigins), true)) {
+    header("Access-Control-Allow-Origin: {$reqOrigin}");
+    header('Access-Control-Allow-Credentials: true');
+}
 header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-CSRF-Token');
 header('Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS');
 

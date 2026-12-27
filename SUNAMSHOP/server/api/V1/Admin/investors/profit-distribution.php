@@ -49,11 +49,27 @@ function pdComputePhaseConfig(float $cumulativeDistributed, float $recoveryTarge
 
 function pdCalculateNetProfitBreakdown(PDO $pdo, int $businessId, string $startDate, string $endDate): array
 {
-    // Net line revenue (after line discounts, excluding tax, net of linked returns) & COGS
+    // Net line revenue (after line discounts, excluding tax, net of linked returns) & weighted-average COGS (up to period end_date)
     $lineStmt = $pdo->prepare(
         "SELECT
             COALESCE(SUM(GREATEST(0, tsl.quantity - COALESCE(tsl.quantity_returned, 0)) * COALESCE(tsl.unit_price, 0)), 0) AS sales_net_lines,
-            COALESCE(SUM(GREATEST(0, tsl.quantity - COALESCE(tsl.quantity_returned, 0)) * COALESCE(v.default_purchase_price, 0)), 0) AS cogs_total
+            COALESCE(SUM(
+                GREATEST(0, tsl.quantity - COALESCE(tsl.quantity_returned, 0)) * COALESCE(
+                    (
+                        SELECT SUM(pl.quantity * COALESCE(pl.purchase_price_inc_tax, pl.purchase_price, 0)) / NULLIF(SUM(pl.quantity), 0)
+                        FROM purchase_lines pl
+                        INNER JOIN transactions pt ON pt.id = pl.transaction_id
+                        WHERE pt.business_id = :biz2
+                          AND pt.type IN ('purchase', 'opening_stock')
+                          AND pt.status = 'received'
+                          AND DATE(pt.transaction_date) <= :ed2
+                          AND pl.variation_id = tsl.variation_id
+                          AND pl.quantity > 0
+                    ),
+                    v.default_purchase_price,
+                    0
+                )
+            ), 0) AS cogs_total
          FROM transactions t
          INNER JOIN transaction_sell_lines tsl ON tsl.transaction_id = t.id
          LEFT JOIN variations v ON v.id = tsl.variation_id
@@ -62,43 +78,53 @@ function pdCalculateNetProfitBreakdown(PDO $pdo, int $businessId, string $startD
            AND t.status = 'final'
            AND DATE(t.transaction_date) BETWEEN :sd AND :ed"
     );
-    $lineStmt->execute([':biz' => $businessId, ':sd' => $startDate, ':ed' => $endDate]);
+    $lineStmt->execute([
+        ':biz'  => $businessId,
+        ':biz2' => $businessId,
+        ':sd'   => $startDate,
+        ':ed'   => $endDate,
+        ':ed2'  => $endDate,
+    ]);
     $lineRow = $lineStmt->fetch(PDO::FETCH_ASSOC) ?: ['sales_net_lines' => 0, 'cogs_total' => 0];
 
-    // Order-level discounts, standalone sell returns (not already deducted via quantity_returned), stock adjustments & expenses
+    // Order-level discounts (prorated by unreturned quantity ratio), standalone sell returns, stock adjustments & expenses
     $txStmt = $pdo->prepare(
         "SELECT
             COALESCE(SUM(CASE
-                WHEN type = 'sell' AND status = 'final' THEN
-                    (CASE WHEN discount_type = 'percentage'
-                        THEN total_before_tax * LEAST(100, GREATEST(0, COALESCE(discount_amount, 0))) / 100
-                        ELSE GREATEST(0, COALESCE(discount_amount, 0))
-                    END)
+                WHEN t.type = 'sell' AND t.status = 'final' THEN
+                    (CASE WHEN t.discount_type = 'percentage'
+                        THEN t.total_before_tax * LEAST(100, GREATEST(0, COALESCE(t.discount_amount, 0))) / 100
+                        ELSE GREATEST(0, COALESCE(t.discount_amount, 0))
+                    END) * COALESCE((
+                        SELECT SUM(GREATEST(0, l.quantity - COALESCE(l.quantity_returned, 0))) / NULLIF(SUM(l.quantity), 0)
+                        FROM transaction_sell_lines l
+                        WHERE l.transaction_id = t.id
+                    ), 1)
                 ELSE 0
             END), 0) AS sell_discount,
             COALESCE(SUM(CASE
-                WHEN type = 'sell_return' AND return_parent_id IS NULL THEN
-                    GREATEST(0, total_before_tax - (CASE WHEN discount_type = 'percentage'
-                        THEN total_before_tax * LEAST(100, GREATEST(0, COALESCE(discount_amount, 0))) / 100
-                        ELSE GREATEST(0, COALESCE(discount_amount, 0))
+                WHEN t.type = 'sell_return' AND t.return_parent_id IS NULL THEN
+                    GREATEST(0, t.total_before_tax - (CASE WHEN t.discount_type = 'percentage'
+                        THEN t.total_before_tax * LEAST(100, GREATEST(0, COALESCE(t.discount_amount, 0))) / 100
+                        ELSE GREATEST(0, COALESCE(t.discount_amount, 0))
                     END))
                 ELSE 0
             END), 0) AS standalone_returns,
             COALESCE(SUM(CASE
-                WHEN type = 'stock_adjustment' AND COALESCE(sub_type, 'decrease') = 'decrease' THEN final_total
+                WHEN t.type = 'stock_adjustment' AND COALESCE(t.sub_type, 'decrease') = 'decrease' THEN t.final_total
                 ELSE 0
             END), 0) AS stock_adjustment_loss,
             COALESCE(SUM(CASE
-                WHEN type = 'stock_adjustment' THEN COALESCE(total_amount_recovered, 0)
+                WHEN t.type = 'stock_adjustment' THEN COALESCE(t.total_amount_recovered, 0)
                 ELSE 0
             END), 0) AS stock_adjustment_recovered,
             COALESCE(SUM(CASE
-                WHEN type = 'expense' THEN final_total
+                WHEN t.type = 'expense' THEN t.final_total
                 ELSE 0
             END), 0) AS expenses_total
-         FROM transactions
-         WHERE business_id = :biz
-           AND DATE(transaction_date) BETWEEN :sd AND :ed"
+         FROM transactions t
+         WHERE t.business_id = :biz
+           AND DATE(t.transaction_date) BETWEEN :sd AND :ed"
     );
     $txStmt->execute([':biz' => $businessId, ':sd' => $startDate, ':ed' => $endDate]);
     $txRow = $txStmt->fetch(PDO::FETCH_ASSOC) ?: [];

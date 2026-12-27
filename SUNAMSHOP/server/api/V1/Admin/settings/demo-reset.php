@@ -66,6 +66,7 @@ $summary = Database::transaction(function (PDO $db) use ($businessId, $currentUs
 
         // 3. Products, variations & catalog metadata
         $db->prepare('DELETE FROM discounts WHERE business_id = :biz')->execute([':biz' => $businessId]);
+        $db->prepare('DELETE FROM combo_product_items WHERE business_id = :biz')->execute([':biz' => $businessId]);
         $db->prepare(
             'DELETE vgp FROM variation_group_prices vgp
              INNER JOIN variations v ON v.id = vgp.variation_id
@@ -99,11 +100,18 @@ $summary = Database::transaction(function (PDO $db) use ($businessId, $currentUs
         $db->prepare('DELETE FROM selling_price_groups WHERE business_id = :biz')->execute([':biz' => $businessId]);
         $db->prepare('DELETE FROM customer_groups WHERE business_id = :biz')->execute([':biz' => $businessId]);
         $db->prepare('DELETE FROM expense_categories WHERE business_id = :biz')->execute([':biz' => $businessId]);
-        $db->prepare('DELETE FROM units WHERE business_id = :biz AND id > 1')->execute([':biz' => $businessId]);
+        $defaultUnitStmt = $db->prepare('SELECT MIN(id) FROM units WHERE business_id = :biz');
+        $defaultUnitStmt->execute([':biz' => $businessId]);
+        $keepUnitId = (int) ($defaultUnitStmt->fetchColumn() ?: 0);
+        if ($keepUnitId > 0) {
+            $db->prepare('DELETE FROM units WHERE business_id = :biz AND id <> :keep_id')
+                ->execute([':biz' => $businessId, ':keep_id' => $keepUnitId]);
+        }
 
-        // 4. Activity & email logs
+        // 4. Activity, email & notification logs
         $db->prepare('DELETE FROM activity_logs WHERE business_id = :biz')->execute([':biz' => $businessId]);
         $db->prepare('DELETE FROM email_logs WHERE business_id = :biz')->execute([':biz' => $businessId]);
+        $db->prepare('DELETE FROM notifications WHERE business_id = :biz')->execute([':biz' => $businessId]);
 
         // 5. Build list of protected user IDs (current admin, staff/admin roles, default walk-in contact)
         $protectedUserIds = [$currentUserId];
@@ -196,8 +204,13 @@ $summary = Database::transaction(function (PDO $db) use ($businessId, $currentUs
         $db->prepare('UPDATE contacts SET opening_balance = 0.0000, advance_balance = 0.0000 WHERE business_id = :biz')
             ->execute([':biz' => $businessId]);
 
-        // 7. Delete non-protected users and their roles/tokens
+        // 7. Delete non-protected users and their roles/tokens/profiles
         $uDelParams = array_merge([$businessId], $protectedUserIds);
+        $db->prepare(
+            "DELETE sp FROM staff_profiles sp
+             INNER JOIN users u ON u.id = sp.user_id
+             WHERE u.business_id = ? AND u.id NOT IN ({$protPlaceholders})"
+        )->execute($uDelParams);
         $db->prepare(
             "DELETE ur FROM user_roles ur
              INNER JOIN users u ON u.id = ur.user_id

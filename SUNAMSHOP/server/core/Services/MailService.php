@@ -387,7 +387,7 @@ HTML;
         $due = max(0.0, $finalTotal - $paidAmount);
 
         $invRow = $invDiscount > 0
-            ? "<tr><td style='color:#15803d;padding:4px 0;'>ইনভেস্টর এক্সট্রা ছাড় (২%)</td><td align='right' style='font-weight:700;color:#15803d;'>-৳ " . number_format($invDiscount, 2) . '</td></tr>'
+            ? "<tr><td style='color:#15803d;padding:4px 0;'>ইনভেস্টর এক্সট্রা ছাড়</td><td align='right' style='font-weight:700;color:#15803d;'>-৳ " . number_format($invDiscount, 2) . '</td></tr>'
             : '';
         $methodRow = $paymentMethod !== ''
             ? "<tr><td style='color:#64748b;padding:4px 0;'>পেমেন্ট মাধ্যম</td><td align='right' style='font-weight:700;'>" . htmlspecialchars(strtoupper($paymentMethod), ENT_QUOTES, 'UTF-8') . '</td></tr>'

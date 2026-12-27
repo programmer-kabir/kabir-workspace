@@ -28,6 +28,7 @@ if ($method === 'GET') {
         $sql .= ' AND sr.location_id = :lid';
         $params[':lid'] = (int) $_GET['location_id'];
     }
+    $sql .= BusinessRules::locationFilterSql($authUser, 'sr.location_id', $params, 'srloc');
     if (!empty($_GET['contact_id'])) {
         $sql .= ' AND sr.contact_id = :cid';
         $params[':cid'] = (int) $_GET['contact_id'];

@@ -178,8 +178,14 @@ foreach ($accStmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $a) {
 $totalLiabilities = round($supplierDue + $customerAdvance, 2);
 $totalAssets      = round($customerDue + $supplierAdvance + $closingStock + $totalAccounts, 2);
 
+$isHistorical = $hasEnd && $endDate < date('Y-m-d');
+
 Response::json([
-    'end_date' => $hasEnd ? $endDate : date('Y-m-d'),
+    'end_date'               => $hasEnd ? $endDate : date('Y-m-d'),
+    'is_historical_estimate' => $isHistorical,
+    'notes'                  => $isHistorical
+        ? ['Historical end_date uses current contact opening/advance balances and current closing stock because those fields are not stored as time-series snapshots.']
+        : [],
     'liabilities' => [
         'supplier_due'     => round($supplierDue, 2),
         'customer_advance' => round($customerAdvance, 2),

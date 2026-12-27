@@ -39,6 +39,7 @@ if ($locationId > 0) {
     $sql .= ' AND t.location_id = :lid';
     $params[':lid'] = $locationId;
 }
+$sql .= BusinessRules::locationFilterSql($authUser, 't.location_id', $params, 'ploc');
 if ($supplierId > 0) {
     $sql .= ' AND t.contact_id = :sid';
     $params[':sid'] = $supplierId;
@@ -78,8 +79,10 @@ $purchases = array_map(function (array $row): array {
     return $row;
 }, $stmt->fetchAll());
 
-$locStmt = $pdo->prepare('SELECT id, location_id, name FROM business_locations WHERE business_id = :biz AND is_active = 1 ORDER BY id ASC');
-$locStmt->execute([':biz' => $businessId]);
+$locParams = [':biz' => $businessId];
+$locFilterSql = BusinessRules::locationFilterSql($authUser, 'id', $locParams, 'mloc');
+$locStmt = $pdo->prepare("SELECT id, location_id, name FROM business_locations WHERE business_id = :biz AND is_active = 1{$locFilterSql} ORDER BY id ASC");
+$locStmt->execute($locParams);
 
 $supStmt = $pdo->prepare(
     "SELECT c.id, c.contact_id, {$cNameExpr} AS name, c.supplier_business_name, cu.phone AS mobile,

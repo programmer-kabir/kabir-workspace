@@ -15,6 +15,10 @@ if ($method === 'GET') {
 
     $where  = ["t.business_id = :biz", "t.type = 'sell'", "t.sub_type = 'online_order'"];
     $params = [':biz' => $businessId];
+    $ooLocSql = BusinessRules::locationFilterSql($authUser, 't.location_id', $params, 'ooloc');
+    if ($ooLocSql !== '') {
+        $where[] = preg_replace('/^\s*AND\s+/', '', $ooLocSql) ?? $ooLocSql;
+    }
 
     if ($statusFilter === 'pending') {
         $where[] = "t.status = 'draft'";

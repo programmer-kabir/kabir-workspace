@@ -11,6 +11,7 @@ if ($method === 'GET') {
     PermissionMiddleware::requireAnyPermission($authUser, ['shipment.view', 'sell.view']);
 
     $shipments = SalesService::fetchSalesList($pdo, $businessId, [
+        'auth_user'       => $authUser,
         'only_shipments'  => true,
         'status'          => 'final',
         'location_id'     => (int) ($_GET['location_id'] ?? 0),

@@ -10,6 +10,9 @@ class ImageService
         if (is_dir($base . '/public_html')) {
             return $base . '/public_html';
         }
+        if (is_dir($base . '/public')) {
+            return $base . '/public';
+        }
         if (!empty($_SERVER['DOCUMENT_ROOT']) && is_dir((string) $_SERVER['DOCUMENT_ROOT'])) {
             return rtrim((string) $_SERVER['DOCUMENT_ROOT'], '/\\');
         }

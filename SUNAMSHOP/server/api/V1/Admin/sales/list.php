@@ -13,6 +13,7 @@ $pdo        = Database::connection();
 $businessId = (int) $authUser['business_id'];
 
 $sales = SalesService::fetchSalesList($pdo, $businessId, [
+    'auth_user'       => $authUser,
     'final_only'      => empty($_GET['status']) && empty($_GET['include_drafts']),
     'status'          => trim((string) ($_GET['status'] ?? '')),
     'is_direct_sale'  => isset($_GET['is_direct_sale']) && $_GET['is_direct_sale'] !== '' ? (int) $_GET['is_direct_sale'] : null,

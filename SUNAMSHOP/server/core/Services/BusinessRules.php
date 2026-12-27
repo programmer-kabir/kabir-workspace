@@ -29,19 +29,40 @@ final class BusinessRules
         ];
     }
 
-    public static function enforceLocationAccess(array $authUser, int $locationId): void
+    public static function allowedLocationIds(array $authUser): ?array
     {
         $perms = $authUser['permissions'] ?? [];
         if (($authUser['role_name'] ?? '') === 'admin' || in_array('*', $perms, true)) {
-            return;
+            return null;
         }
 
         $rawLocs = $authUser['location_ids_json'] ?? [];
         if (is_string($rawLocs)) {
             $rawLocs = json_decode($rawLocs, true) ?? [];
         }
-        $allowed = array_values(array_filter(array_map('intval', (array) $rawLocs)));
-        if (!empty($allowed) && !in_array($locationId, $allowed, true)) {
+        $allowed = array_values(array_unique(array_filter(array_map('intval', (array) $rawLocs))));
+        return empty($allowed) ? null : $allowed;
+    }
+
+    public static function locationFilterSql(array $authUser, string $column, array &$params, string $prefix = 'aloc'): string
+    {
+        $allowed = self::allowedLocationIds($authUser);
+        if ($allowed === null) {
+            return '';
+        }
+        $phs = [];
+        foreach ($allowed as $idx => $lid) {
+            $key = ":{$prefix}_{$idx}";
+            $phs[] = $key;
+            $params[$key] = $lid;
+        }
+        return " AND {$column} IN (" . implode(',', $phs) . ')';
+    }
+
+    public static function enforceLocationAccess(array $authUser, int $locationId): void
+    {
+        $allowed = self::allowedLocationIds($authUser);
+        if ($allowed !== null && !in_array($locationId, $allowed, true)) {
             Response::error('Forbidden: you do not have access to this business location.', 403);
         }
     }

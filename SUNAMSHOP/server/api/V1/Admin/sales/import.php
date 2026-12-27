@@ -18,20 +18,22 @@ $businessId = (int) $authUser['business_id'];
 
 if ($method === 'GET') {
     PermissionMiddleware::requireAnyPermission($authUser, ['sell.create', 'sell.view']);
+    $impParams = [':biz' => $businessId];
+    $impLocSql = BusinessRules::locationFilterSql($authUser, 't.location_id', $impParams, 'imloc');
     $stmt = $pdo->prepare(
-        'SELECT t.import_batch,
+        "SELECT t.import_batch,
                 MIN(t.created_at) AS import_time,
                 u.first_name AS created_by_name,
                 COUNT(t.id) AS invoice_count,
-                GROUP_CONCAT(t.invoice_no ORDER BY t.id ASC SEPARATOR ", ") AS invoices
+                GROUP_CONCAT(t.invoice_no ORDER BY t.id ASC SEPARATOR \", \") AS invoices
          FROM transactions t
          LEFT JOIN users u ON u.id = t.created_by
-         WHERE t.business_id = :biz AND t.type = "sell" AND t.import_batch IS NOT NULL AND t.import_batch <> ""
+         WHERE t.business_id = :biz AND t.type = \"sell\" AND t.import_batch IS NOT NULL AND t.import_batch <> \"\"{$impLocSql}
          GROUP BY t.import_batch, u.first_name
          ORDER BY import_time DESC
-         LIMIT 50'
+         LIMIT 50"
     );
-    $stmt->execute([':biz' => $businessId]);
+    $stmt->execute($impParams);
     Response::json(['imports' => $stmt->fetchAll()]);
 }
 

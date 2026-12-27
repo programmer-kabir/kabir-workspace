@@ -202,8 +202,22 @@ final class StockService
                 SELECT SUM(tsl.quantity - tsl.quantity_returned)
                 FROM transaction_sell_lines tsl
                 INNER JOIN transactions t3 ON t3.id = tsl.transaction_id
+                INNER JOIN products p3 ON p3.id = tsl.product_id
                 WHERE t3.business_id = :b3 AND t3.location_id = bl.id AND tsl.variation_id = v.id
                   AND t3.type = "sell" AND t3.status = "final"
+                  AND NOT (p3.type = "combo" AND EXISTS (
+                      SELECT 1 FROM combo_product_items ci0
+                      WHERE ci0.business_id = :b3x AND ci0.product_id = p3.id
+                  ))
+              ), 0)
+              - COALESCE((
+                SELECT SUM((tslc.quantity - tslc.quantity_returned) * GREATEST(0.0001, ci.quantity))
+                FROM combo_product_items ci
+                INNER JOIN transaction_sell_lines tslc ON tslc.product_id = ci.product_id
+                INNER JOIN transactions tc ON tc.id = tslc.transaction_id
+                WHERE ci.business_id = :b3c AND tc.business_id = :b3c2 AND tc.location_id = bl.id
+                  AND ci.component_variation_id = v.id
+                  AND tc.type = "sell" AND tc.status = "final"
               ), 0)
               + COALESCE((
                 SELECT SUM(CASE WHEN t4.sub_type = "increase" THEN sal.quantity ELSE -sal.quantity END)
@@ -228,6 +242,7 @@ final class StockService
         $stmt = $db->prepare($sql);
         $stmt->execute([
             ':b1' => $businessId, ':b2' => $businessId, ':b3' => $businessId,
+            ':b3x' => $businessId, ':b3c' => $businessId, ':b3c2' => $businessId,
             ':b4' => $businessId, ':b5' => $businessId, ':b6' => $businessId, ':b7' => $businessId,
         ]);
 

@@ -369,6 +369,14 @@ final class SalesService
                 Response::error('Cannot edit a sale that already has sell returns.', 422);
             }
 
+            if ($existingTx['status'] === 'final' && $status !== 'final') {
+                $payExistStmt = $db->prepare('SELECT COALESCE(SUM(amount), 0) FROM transaction_payments WHERE transaction_id = :tx');
+                $payExistStmt->execute([':tx' => $existingId]);
+                if ((float) $payExistStmt->fetchColumn() > 0.0001) {
+                    Response::error("Cannot change a paid or partially-paid final sale back to {$status}. Please delete its payments first.", 422);
+                }
+            }
+
             // If previous state was final, restore its deducted stock before applying new lines
             if ($existingTx['status'] === 'final') {
                 $oldLinesStmt = $db->prepare(
@@ -688,36 +696,15 @@ final class SalesService
             ]);
 
             if ($status === 'final' && $l['enable_stock'] === 1) {
-                $ptStmt = $db->prepare('SELECT type FROM products WHERE id = :pid AND business_id = :biz LIMIT 1');
-                $ptStmt->execute([':pid' => $l['product_id'], ':biz' => $businessId]);
-                $pType = (string) ($ptStmt->fetchColumn() ?: 'single');
-
-                if ($pType === 'combo') {
-                    $cStmt = $db->prepare(
-                        'SELECT ci.component_product_id, ci.component_variation_id, ci.quantity AS combo_qty, p.enable_stock
-                         FROM combo_product_items ci
-                         INNER JOIN products p ON p.id = ci.component_product_id AND p.business_id = :biz
-                         WHERE ci.business_id = :biz2 AND ci.product_id = :pid'
-                    );
-                    $cStmt->execute([':biz' => $businessId, ':biz2' => $businessId, ':pid' => $l['product_id']]);
-                    $comps = $cStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
-                    if (!empty($comps)) {
-                        foreach ($comps as $comp) {
-                            if ((int) ($comp['enable_stock'] ?? 1) !== 1) {
-                                continue;
-                            }
-                            $deductQty = (float) $l['quantity'] * max(0.0001, (float) ($comp['combo_qty'] ?? 1));
-                            StockService::consumeFifoLines($db, $businessId, $locationId, (int) $comp['component_variation_id'], $deductQty, 'quantity_sold');
-                            StockService::adjustLocationStock($db, (int) $comp['component_product_id'], (int) $comp['component_variation_id'], $locationId, -$deductQty, !$rules['allow_overselling']);
-                        }
-                    } else {
-                        StockService::consumeFifoLines($db, $businessId, $locationId, $l['variation_id'], $l['quantity'], 'quantity_sold');
-                        StockService::adjustLocationStock($db, $l['product_id'], $l['variation_id'], $locationId, -$l['quantity'], !$rules['allow_overselling']);
-                    }
-                } else {
-                    StockService::consumeFifoLines($db, $businessId, $locationId, $l['variation_id'], $l['quantity'], 'quantity_sold');
-                    StockService::adjustLocationStock($db, $l['product_id'], $l['variation_id'], $locationId, -$l['quantity'], !$rules['allow_overselling']);
-                }
+                self::consumeLineStock(
+                    $db,
+                    $businessId,
+                    $locationId,
+                    (int) $l['product_id'],
+                    (int) $l['variation_id'],
+                    (float) $l['quantity'],
+                    !$rules['allow_overselling']
+                );
             }
         }
 
@@ -855,6 +842,9 @@ final class SalesService
         if (!empty($filters['location_id'])) {
             $sql .= ' AND t.location_id = :lid';
             $params[':lid'] = (int) $filters['location_id'];
+        }
+        if (!empty($filters['auth_user']) && is_array($filters['auth_user'])) {
+            $sql .= BusinessRules::locationFilterSql($filters['auth_user'], 't.location_id', $params, 'sloc');
         }
         if (!empty($filters['contact_id'])) {
             $sql .= ' AND t.contact_id = :cid';

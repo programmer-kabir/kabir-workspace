@@ -29,6 +29,7 @@ $purchase = $stmt->fetch();
 if (!$purchase) {
     Response::error('Purchase not found.', 404);
 }
+BusinessRules::enforceLocationAccess($authUser, (int) $purchase['location_id']);
 
 $linesStmt = $pdo->prepare(
     'SELECT pl.*, p.name AS product_name, p.sku, v.sub_sku, v.default_sell_price, v.sell_price_inc_tax, u.short_name AS unit_short_name

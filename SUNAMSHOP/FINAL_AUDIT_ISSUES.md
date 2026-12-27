@@ -72,54 +72,54 @@
 
 ## MEDIUM (ডেটা কনসিস্টেন্সি, এজ-কেস ও পলিশ — ১২টি)
 
-- [ ] **10. `locations.php` অসম্পূর্ণ টেন্যান্ট FK চেক ও `DELETE` স্কোপিং**
-  - **ফাইল:** `server/api/V1/Admin/settings/locations.php:105-115, 224-228, 257-258`
-  - **সমস্যা:** `POST`/`PUT`-এ `invoice_scheme_id`, `invoice_layout_id`, `sale_invoice_layout_id`, `default_account_map` এবং (`PUT`-এ) `selling_price_group_id`-এর `business_id` চেক নেই; `DELETE` `UPDATE`-এ `AND business_id = :biz` নেই।
+- [x] **10. `locations.php` অসম্পূর্ণ টেন্যান্ট FK চেক ও `DELETE` স্কোপিং** *(Fixed)*
+  - **ফাইল:** `server/api/V1/Admin/settings/locations.php:72-320`
+  - **ফিক্স:** `POST`/`PUT`-এ `invoice_scheme_id`, `invoice_layout_id`, `sale_invoice_layout_id`, `selling_price_group_id` ও `default_account_map`-এর `business_id` যাচাই, ডাইনামিক ডিফল্ট স্কিম/লেআউট ফলব্যাক, এবং `DELETE` `UPDATE`-এ `AND business_id = :biz` যোগ করা হয়েছে।
 
-- [ ] **11. `tax-rates.php` group `PUT` ও silent no-op**
-  - **ফাইল:** `server/api/V1/Admin/settings/tax-rates.php:86-124`
-  - **সমস্যা:** `PUT`-এ `is_tax_group` আপডেট না করেই `sub_tax_ids_json` `null` করে দিতে পারে; self/nested group বাদ দেওয়া হয়নি; অস্তিত্বহীন ID-তেও `200 OK` দেয়।
+- [x] **11. `tax-rates.php` group `PUT` ও silent no-op** *(Fixed)*
+  - **ফাইল:** `server/api/V1/Admin/settings/tax-rates.php:59-155`
+  - **ফিক্স:** `PUT`-এ `404` চেক, `is_tax_group`/`for_tax_group`/`amount` preserve-on-omit, self-reference ও nested/cross-tenant sub-tax ব্লক (`is_tax_group = 0` ও exact count চেক), এবং `DELETE`-এ `404` চেক যোগ করা হয়েছে।
 
-- [ ] **12. `demo-reset.php` অর্ফান রো ও হার্ডকোডেড `units.id > 1`**
-  - **ফাইল:** `server/api/V1/Admin/settings/demo-reset.php:29-185`
-  - **সমস্যা:** `combo_product_items`, `staff_profiles`, `notifications` ক্লিন করা হয় না এবং `units.id > 1` অনুমান করে টেন্যান্ট ১-এর ডিফল্ট ইউনিট ID `1`।
+- [x] **12. `demo-reset.php` অর্ফান রো ও হার্ডকোডেড `units.id > 1`** *(Fixed)*
+  - **ফাইল:** `server/api/V1/Admin/settings/demo-reset.php:67-215`
+  - **ফিক্স:** `combo_product_items`, `notifications`, ও `staff_profiles` ক্লিনআপ যোগ করা হয়েছে; এবং `units.id > 1` বদলে বিজনেস-ভিত্তিক `MIN(id)` ইউনিট সংরক্ষণ করা হয়েছে।
 
-- [ ] **13. Reflected CORS Origin with Credentials**
-  - **ফাইল:** `server/public/index.php:29-31`
-  - **সমস্যা:** যেকোনো `HTTP_ORIGIN` সরাসরি রিফ্লেক্ট করে `Access-Control-Allow-Credentials: true` পাঠায়।
-  - **ফিক্স:** `.env`-এ নির্ধারিত allowed origin allowlist ব্যবহার করুন।
+- [x] **13. Reflected CORS Origin with Credentials** *(Fixed)*
+  - **ফাইল:** `server/public/index.php:28-40`
+  - **ফিক্স:** `CORS_ALLOWED_ORIGINS` (`.env`) allowlist ছাড়া কোনো `Origin` রিফ্লেক্ট বা `Access-Control-Allow-Credentials: true` পাঠানো হবে না; `Vary: Origin` যোগ করা হয়েছে। (`server/.env.example`-এ ডকুমেন্টেড।)
 
-- [ ] **14. Paid `final` sale-কে `draft`/`quotation`-এ বদলালে পেমেন্ট অর্ফান থাকে**
-  - **ফাইল:** `server/core/Services/SalesService.php:341-360, 503-548`
-  - **সমস্যা:** স্টক রিস্টোর ও `payment_status = 'due'` হলেও পুরোনো `transaction_payments` ও `account_transactions` থেকে যায়। (এছাড়া লাইন `698-729`-এ `consumeLineStock()` ডুপ্লিকেট আছে।)
+- [x] **14. Paid `final` sale-কে `draft`/`quotation`-এ বদলালে পেমেন্ট অর্ফান থাকে** *(Fixed)*
+  - **ফাইল:** `server/core/Services/SalesService.php:369-375, 695-705`
+  - **ফিক্স:** পেমেন্ট থাকা `final` সেলকে `draft`/`quotation`/`proforma`-এ ডাউনগ্রেড করা `422` দিয়ে ব্লক করা হয়েছে এবং ডুপ্লিকেট ইনলাইন combo স্টক ডিডাকশন সরিয়ে `self::consumeLineStock()` ব্যবহার করা হয়েছে।
 
-- [ ] **15. `CatalogCrud.php` oversized ফাইল সাইলেন্টলি ইগনোর করে**
-  - **ফাইল:** `server/core/Services/CatalogCrud.php:155-161`
-  - **সমস্যা:** `$_FILES[$fileField]['error']` চেক করার আগেই `!empty($_FILES[$fileField]['tmp_name'])` চেক করায় `UPLOAD_ERR_INI_SIZE` হলে কোনো এরর ছাড়াই `imagePath = null` সেভ হয়।
+- [x] **15. `CatalogCrud.php` oversized ফাইল সাইলেন্টলি ইগনোর করে** *(Fixed)*
+  - **ফাইল:** `server/core/Services/CatalogCrud.php:157-190`
+  - **ফিক্স:** `tmp_name`-এর আগে `$_FILES[$fileField]['error']` ও `$size <= 0 || $size > $maxBytes` যাচাই যোগ করা হয়েছে।
 
-- [ ] **16. `ImageService::publicRoot()` `DOCUMENT_ROOT` ফলব্যাক এজ-কেস**
-  - **ফাইল:** `server/core/Services/ImageService.php:7-17`
-  - **সমস্যা:** সাব-ফোল্ডার XAMPP সেটআপে `public_html` না থাকলে `DOCUMENT_ROOT` প্যারেন্ট `htdocs` দেখাতে পারে।
+- [x] **16. `ImageService::publicRoot()` `DOCUMENT_ROOT` ফলব্যাক এজ-কেস** *(Fixed)*
+  - **ফাইল:** `server/core/Services/ImageService.php:7-19`
+  - **ফিক্স:** `public_html` → `public` → `DOCUMENT_ROOT` ক্রমে অগ্রাধিকার দেওয়া হয়েছে।
 
-- [ ] **17. `MailService.php:390` ঐতিহাসিক রসিদে হার্ডকোডেড `(২%)` লেখা**
+- [x] **17. `MailService.php:390` ঐতিহাসিক রসিদে হার্ডকোডেড `(২%)` লেখা** *(Fixed)*
   - **ফাইল:** `server/core/Services/MailService.php:390`
-  - **সমস্যা:** শুধু `$invDiscount > 0` (পুরোনো ইনভয়েস) হলে দেখায়, তবে হার্ডকোড `(২%)` সরানো ভালো।
+  - **ফিক্স:** `ইনভেস্টর এক্সট্রা ছাড় (২%)` → `ইনভেস্টর এক্সট্রা ছাড়` করা হয়েছে।
 
-- [ ] **18. Baseline SQL Schema ডাম্প অনুপস্থিত**
+- [ ] **18. Baseline SQL Schema ডাম্প অনুপস্থিত** *(Manual action — live DB dump needed)*
   - **ফোল্ডার:** `server/database/`
-  - **সমস্যা:** `product_reviews`, `investor_profit_distributions`, `notifications` ইত্যাদি বেসলাইন টেবিলের DDL রিপোতে নেই — তাই পূর্ণ ফ্রেশ-ইনস্টল স্কিমা রিপো থেকে তৈরি করা কঠিন।
+  - **সমস্যা:** `product_reviews`, `investor_profit_distributions`, `notifications` ইত্যাদি বেসলাইন টেবিলের DDL রিপোতে নেই।
+  - **করণীয়:** Hostinger **phpMyAdmin → Export (Structure only, `.sql`)** থেকে আসল স্কিমা এক্সপোর্ট করে `server/database/baseline_schema.sql` হিসেবে সেভ করুন (অনুমানভিত্তিক DDL লেখা নিরাপদ নয়)।
 
-- [ ] **19. `GET` লিস্ট এন্ডপয়েন্টগুলোতে Branch (`location_id`) RBAC স্কোপিং**
-  - **ফাইল:** `purchases/{list,show,returns}.php`, `sales/{list,show,returns,shipments,quotations,import,online-orders}.php`, `stock/adjustments.php`
-  - **সমস্যা:** স্টাফ ইউজারের অনুমোদিত `location_ids_json` অনুযায়ী `GET` লিস্ট ফিল্টার হয় না।
+- [x] **19. `GET` লিস্ট এন্ডপয়েন্টগুলোতে Branch (`location_id`) RBAC স্কোপিং** *(Fixed)*
+  - **ফাইল:** `BusinessRules.php` (`allowedLocationIds`, `locationFilterSql`), `SalesService.php`, `purchases/{list,show,returns}.php`, `sales/{list,show,returns,shipments,quotations,drafts,import,online-orders}.php`, `pos/list.php`, `stock/adjustments.php`
+  - **ফিক্স:** স্টাফ ইউজারের `location_ids_json` অনুযায়ী সব লিস্ট ও সিঙ্গেল-রেকর্ড `GET` এন্ডপয়েন্ট এবং মেটা ব্রাঞ্চ ড্রপডাউন স্কোপ করা হয়েছে।
 
-- [ ] **20. `balance-sheet.php` ঐতিহাসিক `end_date` স্ন্যাপশট সীমাবদ্ধতা**
-  - **ফাইল:** `server/api/V1/Admin/account/balance-sheet.php:25-27, 98-99, 128-140`
-  - **সমস্যা:** `contacts.opening_balance`, `contacts.advance_balance`, ও `closing_stock` তারিখ অনুযায়ী ফিল্টার হয় না; `both` কন্টাক্টে `opening`/`advance` সবসময় customer দিকে ধরে।
+- [x] **20. `balance-sheet.php` ঐতিহাসিক `end_date` স্ন্যাপশট সীমাবদ্ধতা** *(Fixed — metadata & note added)*
+  - **ফাইল:** `server/api/V1/Admin/account/balance-sheet.php:181-190`
+  - **ফিক্স:** অতীত `end_date` দিলে `is_historical_estimate: true` এবং সীমাবদ্ধতার স্পষ্ট `notes` রিটার্ন করে।
 
-- [ ] **21. `StockService::recalculateStockForBusiness()` ও `profit-distribution.php` COGS**
-  - **ফাইল:** `server/core/Services/StockService.php:184-232`, `server/api/V1/Admin/investors/profit-distribution.php:57, 71-78`
-  - **সমস্যা:** স্টক রিপেয়ার combo এক্সপ্যান্ড করে না; প্রফিট ডিস্ট্রিবিউশন ঐতিহাসিক COGS বর্তমান `default_purchase_price` দিয়ে হিসাব করে এবং রিটার্ন হওয়া সেলের পূর্ণ অর্ডার ডিসকাউন্ট কাটে।
+- [x] **21. `StockService::recalculateStockForBusiness()` ও `profit-distribution.php` COGS** *(Fixed)*
+  - **ফাইল:** `server/core/Services/StockService.php:201-244`, `server/api/V1/Admin/investors/profit-distribution.php:50-128`
+  - **ফিক্স:** স্টক রিপেয়ারে combo কম্পোনেন্ট বিক্রি বিয়োগ ও combo প্যারেন্ট ডাবল-কাউন্ট রোধ করা হয়েছে; প্রফিট ডিস্ট্রিবিউশনে `purchase_lines` থেকে পিরিয়ড-এন্ড weighted average COGS (ফলব্যাক `default_purchase_price`) এবং unreturned রেশিও অনুযায়ী অর্ডার ডিসকাউন্ট প্রো-রেট করা হয়েছে।
 
 ---
 

@@ -17,5 +17,6 @@ $detail = SalesService::fetchSaleDetail($pdo, $businessId, $id);
 if (!$detail) {
     Response::error('Sale not found.', 404);
 }
+BusinessRules::enforceLocationAccess($authUser, (int) ($detail['sale']['location_id'] ?? 0));
 
 Response::json($detail);

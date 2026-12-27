@@ -13,6 +13,7 @@ $pdo        = Database::connection();
 $businessId = (int) $authUser['business_id'];
 
 $sales = SalesService::fetchSalesList($pdo, $businessId, [
+    'auth_user'       => $authUser,
     'is_direct_sale'  => 0,
     'final_only'      => empty($_GET['status']),
     'status'          => trim((string) ($_GET['status'] ?? '')),

@@ -11,6 +11,8 @@ if ($method === 'GET') {
     PermissionMiddleware::requirePermission($authUser, 'purchase.view');
 
     $cNameExpr = UserModel::nameExpr('cu');
+    $retParams = [':biz' => $businessId];
+    $retLocSql = BusinessRules::locationFilterSql($authUser, 't.location_id', $retParams, 'prloc');
     $stmt = $pdo->prepare(
         "SELECT t.*,
                 bl.name AS location_name,
@@ -22,18 +24,20 @@ if ($method === 'GET') {
          LEFT JOIN contacts c ON c.id = t.contact_id
          LEFT JOIN users cu ON cu.id = c.user_id
          LEFT JOIN transactions pt ON pt.id = t.return_parent_id
-         WHERE t.business_id = :biz AND t.type = \"purchase_return\"
+         WHERE t.business_id = :biz AND t.type = \"purchase_return\"{$retLocSql}
          ORDER BY t.transaction_date DESC, t.id DESC"
     );
-    $stmt->execute([':biz' => $businessId]);
+    $stmt->execute($retParams);
 
     $returns = array_map(function (array $row): array {
         $row['due_amount'] = max(0, (float) $row['final_total'] - (float) $row['paid_amount']);
         return $row;
     }, $stmt->fetchAll());
 
-    $locStmt = $pdo->prepare('SELECT id, location_id, name FROM business_locations WHERE business_id = :biz AND is_active = 1 ORDER BY id ASC');
-    $locStmt->execute([':biz' => $businessId]);
+    $locParams = [':biz' => $businessId];
+    $locMetaSql = BusinessRules::locationFilterSql($authUser, 'id', $locParams, 'mloc');
+    $locStmt = $pdo->prepare("SELECT id, location_id, name FROM business_locations WHERE business_id = :biz AND is_active = 1{$locMetaSql} ORDER BY id ASC");
+    $locStmt->execute($locParams);
     $supStmt = $pdo->prepare(
         "SELECT c.id, {$cNameExpr} AS name, c.supplier_business_name
          FROM contacts c
