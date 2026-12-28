@@ -11,12 +11,22 @@ export function getDevApiTarget(): 'local' | 'live' {
 
 export function setDevApiTarget(target: 'local' | 'live'): void {
   if (!isDevMode) return;
+  const prevOrigin =
+    isDevMode && getDevApiTarget() === 'live'
+      ? LIVE_ORIGIN
+      : String(import.meta.env.VITE_API_ORIGIN ?? '').replace(/\/+$/, '');
+  const nextOrigin =
+    isDevMode && target === 'live'
+      ? LIVE_ORIGIN
+      : String(import.meta.env.VITE_API_ORIGIN ?? '').replace(/\/+$/, '');
   if (target === 'live') {
     localStorage.setItem(DEV_TARGET_KEY, 'live');
   } else {
     localStorage.removeItem(DEV_TARGET_KEY);
   }
-  localStorage.removeItem(TOKEN_KEY);
+  if (prevOrigin !== nextOrigin) {
+    localStorage.removeItem(TOKEN_KEY);
+  }
   window.location.reload();
 }
 
@@ -38,9 +48,15 @@ export function setUserToken(token: string | null): void {
   }
 }
 
-export async function userApi<T>(path: string, options: RequestInit = {}): Promise<T> {
+export async function userApi<T>(
+  path: string,
+  options: RequestInit = {},
+  _retried = false
+): Promise<T> {
+  const normalizedPath = path.endsWith('?') ? path.slice(0, -1) : path;
   const token = getUserToken();
   const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
+  const method = (options.method ?? 'GET').toUpperCase();
   const headers: Record<string, string> = {
     ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
     ...(options.headers as Record<string, string> | undefined),
@@ -50,14 +66,22 @@ export async function userApi<T>(path: string, options: RequestInit = {}): Promi
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
+  const res = await fetch(`${API_BASE}${normalizedPath}`, {
     ...options,
     headers,
   });
 
   const payload = await res.json().catch(() => null);
   if (!res.ok || !payload?.success) {
-    if (res.status === 401) {
+    const msg = String(payload?.message ?? '');
+    const isProxyDroppedHeader =
+      res.status === 401 && Boolean(token) && /missing bearer token/i.test(msg);
+
+    if (isProxyDroppedHeader && !_retried && method === 'GET') {
+      return userApi<T>(normalizedPath, options, true);
+    }
+
+    if (res.status === 401 && !normalizedPath.startsWith('/auth/login') && !isProxyDroppedHeader) {
       setUserToken(null);
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('sunamshop:unauthorized'));

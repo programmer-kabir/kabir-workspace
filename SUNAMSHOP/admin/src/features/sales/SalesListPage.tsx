@@ -18,6 +18,7 @@ import {
   type PrintLayoutMode,
 } from '../../components/print/ReceiptPrintModal';
 import { getSalesColumns, getSalesExportConfig, type SaleRow } from './list/salesListTypes';
+import { matchPaymentAccountId, usePaymentAccounts } from '../accounts/usePaymentAccounts';
 import { SalesListFilterBar } from './list/SalesListFilterBar';
 import { SalesBulkPrintBar } from './list/SalesBulkPrintBar';
 import { SalesListTable } from './list/SalesListTable';
@@ -46,7 +47,9 @@ export function SalesListPage() {
   const [payTarget, setPayTarget] = useState<SaleRow | null>(null);
   const [payAmount, setPayAmount] = useState('0');
   const [payMethod, setPayMethod] = useState('cash');
+  const [payAccountId, setPayAccountId] = useState('');
   const [payNote, setPayNote] = useState('');
+  const { data: paymentAccounts = [] } = usePaymentAccounts();
   const [saving, setSaving] = useState(false);
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const { toast, clear, success: showToastSuccess, error: showToastError } = useLuxuryToast();
@@ -97,11 +100,16 @@ export function SalesListPage() {
           add_payment: true,
           amount: Number(payAmount || 0),
           method: payMethod,
+          ...(payMethod !== 'advance' && payAccountId ? { account_id: Number(payAccountId) } : {}),
           note: payNote,
         }),
       });
       setPayTarget(null);
       await qc.invalidateQueries({ queryKey: ['admin-sales-list'] });
+      void qc.invalidateQueries({ queryKey: ['admin-payment-accounts'] });
+      void qc.invalidateQueries({ queryKey: ['admin-payment-accounts-active'] });
+      void qc.invalidateQueries({ queryKey: ['admin-cash-flow'] });
+      void qc.invalidateQueries({ queryKey: ['admin-dashboard-totals'] });
       showToastSuccess(isBn ? 'পেমেন্ট সফলভাবে যুক্ত হয়েছে!' : 'Payment recorded!');
     } catch (err) {
       showToastError(err instanceof Error ? err.message : 'পেমেন্ট সেভ করা যায়নি।');
@@ -231,6 +239,8 @@ export function SalesListPage() {
           onOpenPayment={(r) => {
             setPayTarget(r);
             setPayAmount(r.sell_due.toFixed(2));
+            setPayMethod('cash');
+            setPayAccountId(matchPaymentAccountId(paymentAccounts, 'cash'));
             setPayNote('');
           }}
           onDeleteRequest={setDeleteId}
@@ -251,7 +261,13 @@ export function SalesListPage() {
           payAmount={payAmount}
           setPayAmount={setPayAmount}
           payMethod={payMethod}
-          setPayMethod={setPayMethod}
+          setPayMethod={(m) => {
+            setPayMethod(m);
+            setPayAccountId(matchPaymentAccountId(paymentAccounts, m));
+          }}
+          payAccountId={payAccountId}
+          setPayAccountId={setPayAccountId}
+          paymentAccounts={paymentAccounts}
           payNote={payNote}
           setPayNote={setPayNote}
           saving={saving}

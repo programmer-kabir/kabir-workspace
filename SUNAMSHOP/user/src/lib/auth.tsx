@@ -92,8 +92,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setIsApprovedInvestor(false);
       setInvestorDiscountPercent(0);
     };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'sunamshop_user_token' && !e.newValue) {
+        onUnauthorized();
+      }
+    };
     window.addEventListener('sunamshop:unauthorized', onUnauthorized);
-    return () => window.removeEventListener('sunamshop:unauthorized', onUnauthorized);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('sunamshop:unauthorized', onUnauthorized);
+      window.removeEventListener('storage', onStorage);
+    };
   }, []);
 
   const login = async (loginId: string, password: string) => {

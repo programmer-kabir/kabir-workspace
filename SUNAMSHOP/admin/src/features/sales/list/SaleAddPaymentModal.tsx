@@ -3,6 +3,7 @@ import { formatBDT } from '../../../lib/formatters';
 import { PAYMENT_METHODS } from '../../../lib/sales-constants';
 import { Modal } from '../../../components/ui/Modal';
 import { SelectField } from '../../../components/ui/SelectField';
+import { PaymentAccountSelect, type ActivePaymentAccount } from '../../accounts/usePaymentAccounts';
 import type { SaleRow } from './salesListTypes';
 
 interface SaleAddPaymentModalProps {
@@ -12,6 +13,9 @@ interface SaleAddPaymentModalProps {
   setPayAmount: (val: string) => void;
   payMethod: string;
   setPayMethod: (val: string) => void;
+  payAccountId: string;
+  setPayAccountId: (val: string) => void;
+  paymentAccounts: ActivePaymentAccount[];
   payNote: string;
   setPayNote: (val: string) => void;
   saving: boolean;
@@ -26,6 +30,9 @@ export function SaleAddPaymentModal({
   setPayAmount,
   payMethod,
   setPayMethod,
+  payAccountId,
+  setPayAccountId,
+  paymentAccounts,
   payNote,
   setPayNote,
   saving,
@@ -68,6 +75,14 @@ export function SaleAddPaymentModal({
             options={PAYMENT_METHODS.map(([k, label]) => ({ value: k, label }))}
           />
         </div>
+        {payMethod !== 'advance' && (
+          <PaymentAccountSelect
+            isBn={isBn}
+            value={payAccountId}
+            onChange={setPayAccountId}
+            accounts={paymentAccounts}
+          />
+        )}
         <div>
           <label className="block font-semibold opacity-75 mb-1">{isBn ? 'নোট' : 'Note'}</label>
           <input

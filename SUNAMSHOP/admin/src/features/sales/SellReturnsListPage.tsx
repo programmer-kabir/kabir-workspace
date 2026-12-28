@@ -12,6 +12,7 @@ import { SellReturnsFilterAndKpis } from './returns/SellReturnsFilterAndKpis';
 import { SellReturnsTableSection } from './returns/SellReturnsTableSection';
 import { CreateSellReturnModal } from './returns/CreateSellReturnModal';
 import { SellReturnDetailModal } from './returns/SellReturnDetailModal';
+import { matchPaymentAccountId, usePaymentAccounts } from '../accounts/usePaymentAccounts';
 
 export function SellReturnsListPage() {
   const { i18n } = useTranslation();
@@ -38,10 +39,25 @@ export function SellReturnsListPage() {
   const [parentSaleId, setParentSaleId] = useState<number | null>(null);
   const [parentRcRedeemed, setParentRcRedeemed] = useState(0);
   const [parentRcDiscount, setParentRcDiscount] = useState(0);
+  const [applyRcOffset, setApplyRcOffset] = useState(false);
   const [retItems, setRetItems] = useState<ReturnLineDraft[]>([]);
   const [paidAmount, setPaidAmount] = useState('0');
   const [payMethod, setPayMethod] = useState('cash');
+  const [payAccountId, setPayAccountId] = useState('');
   const [notes, setNotes] = useState('');
+  const { data: paymentAccounts = [] } = usePaymentAccounts();
+  const didAutoMatchRef = React.useRef(false);
+  useEffect(() => {
+    if (!modalOpen) {
+      didAutoMatchRef.current = false;
+      return;
+    }
+    if (!didAutoMatchRef.current && paymentAccounts.length > 0 && !payAccountId && payMethod !== 'advance') {
+      didAutoMatchRef.current = true;
+      const matched = matchPaymentAccountId(paymentAccounts, payMethod);
+      if (matched) setPayAccountId(matched);
+    }
+  }, [modalOpen, paymentAccounts, payAccountId, payMethod]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -71,30 +87,35 @@ export function SellReturnsListPage() {
             sell_line_note?: string | null;
           }[];
         }>(`/sales/show?id=${sid}`).then((res) => {
+          const rcDisc = Number(res.sale.reward_credit_discount ?? 0);
+          const initItems = res.lines
+            .map((l) => {
+              const avail = Math.max(0, Number(l.quantity) - Number(l.quantity_returned || 0));
+              const isGift =
+                Number(l.unit_price_inc_tax) <= 0.0001 ||
+                String(l.sell_line_note ?? '').trim().startsWith('[FREE:BXGY#');
+              return {
+                product_id: l.product_id,
+                variation_id: l.variation_id,
+                sell_line_id: l.id,
+                name: l.product_name,
+                quantity: avail,
+                unit_price: isGift ? 0 : Number(l.unit_price_inc_tax),
+                is_free_gift: isGift,
+              };
+            })
+            .filter((x) => x.quantity > 0);
+          const initSub = initItems.reduce((s, x) => s + x.quantity * x.unit_price, 0);
           setParentSaleId(res.sale.id);
           setParentRcRedeemed(Number(res.sale.reward_credits_redeemed ?? 0));
-          setParentRcDiscount(Number(res.sale.reward_credit_discount ?? 0));
+          setParentRcDiscount(rcDisc);
+          setApplyRcOffset(rcDisc > 0);
           setRetLocId(res.sale.location_id);
           setRetCustId(res.sale.contact_id);
-          setRetItems(
-            res.lines
-              .map((l) => {
-                const avail = Math.max(0, Number(l.quantity) - Number(l.quantity_returned || 0));
-                const isGift =
-                  Number(l.unit_price_inc_tax) <= 0.0001 ||
-                  String(l.sell_line_note ?? '').trim().startsWith('[FREE:BXGY#');
-                return {
-                  product_id: l.product_id,
-                  variation_id: l.variation_id,
-                  sell_line_id: l.id,
-                  name: l.product_name,
-                  quantity: avail,
-                  unit_price: isGift ? 0 : Number(l.unit_price_inc_tax),
-                  is_free_gift: isGift,
-                };
-              })
-              .filter((x) => x.quantity > 0)
-          );
+          setPayMethod('cash');
+          setPayAccountId(matchPaymentAccountId(paymentAccounts, 'cash'));
+          setRetItems(initItems);
+          setPaidAmount(Math.max(0, initSub - (rcDisc > 0 ? Math.min(initSub, rcDisc) : 0)).toFixed(2));
           setModalOpen(true);
           setSearchParams({}, { replace: true });
         });
@@ -151,6 +172,8 @@ export function SellReturnsListPage() {
 
   const activeFilterCount = [locationId, contactId, createdBy, startDate, endDate].filter(Boolean).length;
   const totalReturnVal = retItems.reduce((s, x) => s + x.quantity * x.unit_price, 0);
+  const rcOffsetAmount = applyRcOffset && parentRcDiscount > 0 ? Math.min(totalReturnVal, parentRcDiscount) : 0;
+  const effectiveReturnTotal = Math.max(0, totalReturnVal - rcOffsetAmount);
 
   const handleAddSearchProduct = (item: SearchProductItem) => {
     setRetItems((prev) => [
@@ -190,16 +213,35 @@ export function SellReturnsListPage() {
           contact_id: retCustId,
           paid_amount: Number(paidAmount || 0),
           payment_method: payMethod,
-          additional_notes: notes,
+          ...(payMethod !== 'advance' && payAccountId ? { account_id: Number(payAccountId) } : {}),
+          ...(rcOffsetAmount > 0
+            ? {
+                discount_type: 'fixed',
+                discount_amount: rcOffsetAmount,
+                refund_reward_credits: true,
+                reward_credit_offset_taka: rcOffsetAmount,
+              }
+            : {}),
+          additional_notes:
+            rcOffsetAmount > 0
+              ? `${notes ? `${notes} | ` : ''}Credit restored ${rcOffsetAmount.toFixed(2)}`
+              : notes,
           items: retItems,
         }),
       });
       setModalOpen(false);
       setRetItems([]);
       setParentSaleId(null);
+      setParentRcRedeemed(0);
+      setParentRcDiscount(0);
+      setApplyRcOffset(false);
       setNotes('');
       await qc.invalidateQueries({ queryKey: ['admin-sell-returns'] });
       await qc.invalidateQueries({ queryKey: ['admin-dashboard-metrics'] });
+      void qc.invalidateQueries({ queryKey: ['admin-payment-accounts'] });
+      void qc.invalidateQueries({ queryKey: ['admin-payment-accounts-active'] });
+      void qc.invalidateQueries({ queryKey: ['admin-cash-flow'] });
+      void qc.invalidateQueries({ queryKey: ['admin-dashboard-totals'] });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sell Return failed');
     } finally {
@@ -218,7 +260,12 @@ export function SellReturnsListPage() {
         onToggleFilter={() => setShowFilter((p) => !p)}
         onAddReturn={() => {
           setParentSaleId(null);
+          setParentRcRedeemed(0);
+          setParentRcDiscount(0);
+          setApplyRcOffset(false);
           setRetItems([]);
+          setPayMethod('cash');
+          setPayAccountId(matchPaymentAccountId(paymentAccounts, 'cash'));
           setError(null);
           setModalOpen(true);
         }}
@@ -295,9 +342,13 @@ export function SellReturnsListPage() {
           setModalOpen(false);
           setParentRcRedeemed(0);
           setParentRcDiscount(0);
+          setApplyRcOffset(false);
         }}
         parentRcRedeemed={parentRcRedeemed}
         parentRcDiscount={parentRcDiscount}
+        applyRcOffset={applyRcOffset}
+        setApplyRcOffset={setApplyRcOffset}
+        effectiveReturnTotal={effectiveReturnTotal}
         error={error}
         saving={saving}
         locations={locations}
@@ -312,7 +363,13 @@ export function SellReturnsListPage() {
         paidAmount={paidAmount}
         setPaidAmount={setPaidAmount}
         payMethod={payMethod}
-        setPayMethod={setPayMethod}
+        setPayMethod={(m) => {
+          setPayMethod(m);
+          setPayAccountId(matchPaymentAccountId(paymentAccounts, m));
+        }}
+        payAccountId={payAccountId}
+        setPayAccountId={setPayAccountId}
+        paymentAccounts={paymentAccounts}
         notes={notes}
         setNotes={setNotes}
         totalReturnVal={totalReturnVal}

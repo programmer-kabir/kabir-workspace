@@ -131,7 +131,17 @@ $result = Database::transaction(function (PDO $db) use ($authUser, $input, $id):
         $db->prepare('UPDATE transactions SET payment_status = :ps WHERE id = :id')
            ->execute([':ps' => $pStatus, ':id' => $id]);
 
-        return ['id' => $id, 'payment_status' => $pStatus, 'paid_amount' => $paidTotal];
+        $creditsEarned = 0.0;
+        if ($pStatus === 'paid') {
+            $creditsEarned = RewardCreditService::maybeAwardOrderCredits($db, $businessId, $id, (int) $authUser['id']);
+        }
+
+        return [
+            'id'                    => $id,
+            'payment_status'        => $pStatus,
+            'paid_amount'           => $paidTotal,
+            'reward_credits_earned' => $creditsEarned,
+        ];
     }
 
     return SalesService::createOrUpdateSale($db, $authUser, $input, !empty($input['is_pos']), $id);

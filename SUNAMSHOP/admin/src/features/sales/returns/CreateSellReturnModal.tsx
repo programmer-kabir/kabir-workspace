@@ -5,6 +5,7 @@ import { PAYMENT_METHODS } from '../../../lib/sales-constants';
 import { Modal } from '../../../components/ui/Modal';
 import { ProductSearchBox, type SearchProductItem } from '../../../components/ui/ProductSearchBox';
 import { SelectField } from '../../../components/ui/SelectField';
+import { PaymentAccountSelect, type ActivePaymentAccount } from '../../accounts/usePaymentAccounts';
 import { type ReturnLineDraft } from './returnShipmentTypes';
 
 interface CreateSellReturnModalProps {
@@ -13,6 +14,9 @@ interface CreateSellReturnModalProps {
   onClose: () => void;
   parentRcRedeemed?: number;
   parentRcDiscount?: number;
+  applyRcOffset?: boolean;
+  setApplyRcOffset?: (v: boolean) => void;
+  effectiveReturnTotal?: number;
   error: string | null;
   saving: boolean;
   locations: { id: number; name: string }[];
@@ -28,6 +32,9 @@ interface CreateSellReturnModalProps {
   setPaidAmount: (v: string) => void;
   payMethod: string;
   setPayMethod: (v: string) => void;
+  payAccountId: string;
+  setPayAccountId: (v: string) => void;
+  paymentAccounts: ActivePaymentAccount[];
   notes: string;
   setNotes: (v: string) => void;
   totalReturnVal: number;
@@ -40,6 +47,9 @@ export function CreateSellReturnModal({
   onClose,
   parentRcRedeemed = 0,
   parentRcDiscount = 0,
+  applyRcOffset = false,
+  setApplyRcOffset,
+  effectiveReturnTotal,
   error,
   saving,
   locations,
@@ -55,6 +65,9 @@ export function CreateSellReturnModal({
   setPaidAmount,
   payMethod,
   setPayMethod,
+  payAccountId,
+  setPayAccountId,
+  paymentAccounts,
   notes,
   setNotes,
   totalReturnVal,
@@ -74,10 +87,33 @@ export function CreateSellReturnModal({
           </div>
         )}
         {parentRcDiscount > 0 && (
-          <div className="bg-amber-50 border border-amber-300 text-amber-900 rounded-xl p-2.5 font-semibold">
-            {isBn
-              ? `সতর্কতা: এই ইনভয়েসে ${parentRcRedeemed} Reward Credit (${formatBDT(parentRcDiscount)}) ব্যবহৃত হয়েছিল — নগদ রিফান্ড করার সময় ${formatBDT(parentRcDiscount)} কম দিন!`
-              : `Warning: Customer used ${parentRcRedeemed} Reward Credit (${formatBDT(parentRcDiscount)}) on this invoice — reduce cash refund by ${formatBDT(parentRcDiscount)}!`}
+          <div className="bg-amber-50 border border-amber-300 text-amber-900 rounded-xl p-2.5 font-semibold space-y-1.5">
+            <div>
+              {isBn
+                ? `এই ইনভয়েসে কাস্টমার ${parentRcRedeemed} রিওয়ার্ড ক্রেডিট (${formatBDT(parentRcDiscount)}) ব্যবহার করেছিলেন।`
+                : `Customer used ${parentRcRedeemed} Reward Credit (${formatBDT(parentRcDiscount)}) on this invoice.`}
+            </div>
+            {setApplyRcOffset && (
+              <label className="inline-flex items-center gap-2 text-[11px] font-bold text-amber-950 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={applyRcOffset}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setApplyRcOffset(checked);
+                    const nextTotal = checked
+                      ? Math.max(0, totalReturnVal - parentRcDiscount)
+                      : totalReturnVal;
+                    setPaidAmount(nextTotal.toFixed(2));
+                  }}
+                />
+                <span>
+                  {isBn
+                    ? `${parentRcRedeemed} ক্রেডিট (${formatBDT(parentRcDiscount)}) কাস্টমারের ওয়ালেটে অটো ফেরত দিন ও নগদ ${formatBDT(parentRcDiscount)} কম রিফান্ড দিন (PAID হবে)`
+                    : `Restore ${parentRcRedeemed} credit (${formatBDT(parentRcDiscount)}) to customer wallet & reduce cash refund by ${formatBDT(parentRcDiscount)} (marks PAID)`}
+                </span>
+              </label>
+            )}
           </div>
         )}
         {retItems.some((x) => x.is_free_gift) && (
@@ -233,12 +269,29 @@ export function CreateSellReturnModal({
               className="w-full px-3 py-2 border border-slate-500/20 bg-slate-500/5 rounded-xl"
             />
           </div>
+          {payMethod !== 'advance' && (
+            <PaymentAccountSelect
+              isBn={isBn}
+              className="sm:col-span-3"
+              label={isBn ? 'রিফান্ড অ্যাকাউন্ট (Payment Account)' : 'Refund Account (Payment Account)'}
+              value={payAccountId}
+              onChange={setPayAccountId}
+              accounts={paymentAccounts}
+            />
+          )}
         </div>
 
         <div className="flex items-center justify-between pt-3 border-t border-slate-500/15">
           <div className="text-sm font-bold ss-num">
             {isBn ? 'মোট রিটার্ন:' : 'Return Total:'}{' '}
-            <span style={{ color: 'var(--ss-accent)' }}>{formatBDT(totalReturnVal)}</span>
+            <span style={{ color: 'var(--ss-accent)' }}>
+              {formatBDT(effectiveReturnTotal ?? totalReturnVal)}
+            </span>
+            {applyRcOffset && parentRcDiscount > 0 && (
+              <span className="ml-1.5 text-[10px] font-semibold text-amber-700">
+                (−{formatBDT(Math.min(totalReturnVal, parentRcDiscount))} credit offset)
+              </span>
+            )}
           </div>
           <div className="flex gap-2">
             <button

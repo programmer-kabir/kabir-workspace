@@ -56,8 +56,12 @@ final class AuthMiddleware
     {
         $header = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
         if ($header === '' && function_exists('getallheaders')) {
-            $headers = getallheaders();
-            $header = $headers['Authorization'] ?? $headers['authorization'] ?? '';
+            $headers = array_change_key_case(getallheaders() ?: [], CASE_LOWER);
+            $header = (string) ($headers['authorization'] ?? '');
+        }
+        if ($header === '' && function_exists('apache_request_headers')) {
+            $headers = array_change_key_case(apache_request_headers() ?: [], CASE_LOWER);
+            $header = (string) ($headers['authorization'] ?? '');
         }
 
         if (preg_match('/Bearer\s+(.+)/i', $header, $matches)) {

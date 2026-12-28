@@ -1,4 +1,5 @@
 import { Modal } from '../../../components/ui/Modal';
+import { PaymentAccountSelect, type ActivePaymentAccount } from '../../accounts/usePaymentAccounts';
 import { CHECKOUT_METHODS, fmtBDT2, type OnlineOrderRow } from './onlineOrdersTypes';
 
 interface OnlineOrderActionModalsProps {
@@ -8,6 +9,9 @@ interface OnlineOrderActionModalsProps {
   onCloseCollect: () => void;
   collectMethod: string;
   setCollectMethod: (v: string) => void;
+  collectAccountId: string;
+  setCollectAccountId: (v: string) => void;
+  paymentAccounts: ActivePaymentAccount[];
   collectAmount: string;
   setCollectAmount: (v: string) => void;
   collectRef: string;
@@ -27,6 +31,9 @@ export function OnlineOrderActionModals({
   onCloseCollect,
   collectMethod,
   setCollectMethod,
+  collectAccountId,
+  setCollectAccountId,
+  paymentAccounts,
   collectAmount,
   setCollectAmount,
   collectRef,
@@ -71,6 +78,14 @@ export function OnlineOrderActionModals({
                 ))}
               </select>
             </div>
+            {collectMethod !== 'advance' && (
+              <PaymentAccountSelect
+                isBn={false}
+                value={collectAccountId}
+                onChange={setCollectAccountId}
+                accounts={paymentAccounts}
+              />
+            )}
             <div>
               <label className="mb-1 block font-semibold text-slate-700">Amount (৳)</label>
               <input
@@ -119,6 +134,7 @@ export function OnlineOrderActionModals({
                     action: 'collect_payment',
                     paid_amount: Number(collectAmount || 0),
                     payment_method: collectMethod,
+                    ...(collectMethod !== 'advance' && collectAccountId ? { account_id: Number(collectAccountId) } : {}),
                     payment_ref_no: collectRef,
                     payment_note: collectNote,
                   })

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Search, ShoppingCart } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
 import { ReceiptPrintModal, type PrintableSaleDetail } from '../../components/print/ReceiptPrintModal';
+import { matchPaymentAccountId, usePaymentAccounts } from '../accounts/usePaymentAccounts';
 import { OnlineOrderActionModals } from './online-orders/OnlineOrderActionModals';
 import { OnlineOrderApproveModal } from './online-orders/OnlineOrderApproveModal';
 import { OnlineOrderCard } from './online-orders/OnlineOrderCard';
@@ -26,14 +27,17 @@ export function OnlineOrdersPage() {
   const [paidMode, setPaidMode] = useState<'full' | 'due' | 'custom'>('full');
   const [paidAmount, setPaidAmount] = useState('0');
   const [payMethod, setPayMethod] = useState('cash');
+  const [payAccountId, setPayAccountId] = useState('');
   const [payRef, setPayRef] = useState('');
   const [payNote, setPayNote] = useState('');
 
   const [collectOrder, setCollectOrder] = useState<OnlineOrderRow | null>(null);
   const [collectAmount, setCollectAmount] = useState('0');
   const [collectMethod, setCollectMethod] = useState('cash');
+  const [collectAccountId, setCollectAccountId] = useState('');
   const [collectRef, setCollectRef] = useState('');
   const [collectNote, setCollectNote] = useState('');
+  const { data: paymentAccounts = [] } = usePaymentAccounts();
 
   const [printDocs, setPrintDocs] = useState<PrintableSaleDetail[]>([]);
   const [printOpen, setPrintOpen] = useState(false);
@@ -71,6 +75,10 @@ export function OnlineOrdersPage() {
       void qc.invalidateQueries({ queryKey: ['admin-online-orders'] });
       void qc.invalidateQueries({ queryKey: ['admin-sales-list'] });
       void qc.invalidateQueries({ queryKey: ['admin-shipments'] });
+      void qc.invalidateQueries({ queryKey: ['admin-payment-accounts'] });
+      void qc.invalidateQueries({ queryKey: ['admin-payment-accounts-active'] });
+      void qc.invalidateQueries({ queryKey: ['admin-cash-flow'] });
+      void qc.invalidateQueries({ queryKey: ['admin-dashboard-totals'] });
     },
     onError: (err) => {
       const errText = err instanceof Error ? err.message : 'Action failed.';
@@ -88,7 +96,9 @@ export function OnlineOrdersPage() {
     setPaidMode('full');
     setPaidAmount(order.final_total.toFixed(2));
     const pref = order.preferred_payment_method;
-    setPayMethod(pref && CHECKOUT_METHODS.some(([k]) => k === pref) ? pref : 'cash');
+    const initMethod = pref && CHECKOUT_METHODS.some(([k]) => k === pref) ? pref : 'cash';
+    setPayMethod(initMethod);
+    setPayAccountId(matchPaymentAccountId(paymentAccounts, initMethod));
     setPayRef(order.preferred_payment_ref ?? '');
     setPayNote('');
     setModalError(null);
@@ -99,7 +109,9 @@ export function OnlineOrdersPage() {
     setCollectOrder(order);
     setCollectAmount(order.due_amount.toFixed(2));
     const pref = order.preferred_payment_method;
-    setCollectMethod(pref && CHECKOUT_METHODS.some(([k]) => k === pref) ? pref : 'cash');
+    const initMethod = pref && CHECKOUT_METHODS.some(([k]) => k === pref) ? pref : 'cash';
+    setCollectMethod(initMethod);
+    setCollectAccountId(matchPaymentAccountId(paymentAccounts, initMethod));
     setCollectRef(order.preferred_payment_ref ?? '');
     setCollectNote('');
     setModalError(null);
@@ -243,7 +255,13 @@ export function OnlineOrdersPage() {
         paidAmount={paidAmount}
         setPaidAmount={setPaidAmount}
         payMethod={payMethod}
-        setPayMethod={setPayMethod}
+        setPayMethod={(m) => {
+          setPayMethod(m);
+          setPayAccountId(matchPaymentAccountId(paymentAccounts, m));
+        }}
+        payAccountId={payAccountId}
+        setPayAccountId={setPayAccountId}
+        paymentAccounts={paymentAccounts}
         payRef={payRef}
         setPayRef={setPayRef}
         payNote={payNote}
@@ -259,7 +277,13 @@ export function OnlineOrdersPage() {
         collectOrder={collectOrder}
         onCloseCollect={() => setCollectOrder(null)}
         collectMethod={collectMethod}
-        setCollectMethod={setCollectMethod}
+        setCollectMethod={(m) => {
+          setCollectMethod(m);
+          setCollectAccountId(matchPaymentAccountId(paymentAccounts, m));
+        }}
+        collectAccountId={collectAccountId}
+        setCollectAccountId={setCollectAccountId}
+        paymentAccounts={paymentAccounts}
         collectAmount={collectAmount}
         setCollectAmount={setCollectAmount}
         collectRef={collectRef}

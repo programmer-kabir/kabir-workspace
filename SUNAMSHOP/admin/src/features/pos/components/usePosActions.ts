@@ -248,6 +248,10 @@ export function usePosActions(params: UsePosActionsParams) {
       setPayments([{ amount: '0', method: 'cash', note: '' }]);
       await qc.invalidateQueries({ queryKey: ['admin-register-status'] });
       await qc.invalidateQueries({ queryKey: ['admin-pos-products'] });
+      void qc.invalidateQueries({ queryKey: ['admin-payment-accounts'] });
+      void qc.invalidateQueries({ queryKey: ['admin-payment-accounts-active'] });
+      void qc.invalidateQueries({ queryKey: ['admin-cash-flow'] });
+      void qc.invalidateQueries({ queryKey: ['admin-dashboard-totals'] });
 
       showToastSuccess(
         opts.isSuspended

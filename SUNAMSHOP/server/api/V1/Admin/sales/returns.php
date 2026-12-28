@@ -155,6 +155,28 @@ if ($method === 'POST') {
         }
 
         $discTotal  = $discType === 'percentage' ? ($subTotal * min(100.0, $discInput) / 100) : $discInput;
+
+        // Server-validated reward credit restoration cap (only if cashier opted to reduce cash refund by credit offset)
+        $refundRcFlag = !empty($input['refund_reward_credits']) && $parentId !== null;
+        $requestedRcOffset = $refundRcFlag ? max(0.0, (float) ($input['reward_credit_offset_taka'] ?? $discTotal)) : 0.0;
+        if ($refundRcFlag && RewardCreditService::tablesReady($db)) {
+            $rcChk = $db->prepare('SELECT reward_credit_discount FROM transactions WHERE id = :pid AND business_id = :biz LIMIT 1');
+            $rcChk->execute([':pid' => $parentId, ':biz' => $businessId]);
+            $maxRcDisc = max(0.0, (float) ($rcChk->fetchColumn() ?: 0));
+            $cappedRcOffset = round(min($subTotal, $requestedRcOffset, $maxRcDisc), 2);
+            if ($discType === 'fixed' && $discInput > $cappedRcOffset && $maxRcDisc > 0) {
+                $requestedRcOffset = $cappedRcOffset;
+            } else {
+                $requestedRcOffset = $cappedRcOffset;
+                $discType = 'fixed';
+                $discInput = $cappedRcOffset;
+                $discTotal = $cappedRcOffset;
+            }
+        } else {
+            $refundRcFlag = false;
+            $requestedRcOffset = 0.0;
+        }
+
         $finalTotal = max(0.0, $subTotal - $discTotal + $taxAmt);
 
         $paidAmount = max(0.0, (float) ($input['paid_amount'] ?? 0));
@@ -270,8 +292,13 @@ if ($method === 'POST') {
             SalesService::recordRegisterMovement($db, $businessId, (int) $authUser['id'], $retId, $appliedPay, $payMethod, 'refund');
         }
 
+        $reversedEarnedCredits = 0.0;
+        $restoredRc = ['credits' => 0.0, 'taka' => 0.0];
         if ($parentId) {
-            RewardCreditService::reverseEarnedForReturn($db, $businessId, $parentId, $retId, $subTotal, (int) $authUser['id']);
+            if ($refundRcFlag && $requestedRcOffset > 0.009) {
+                $restoredRc = RewardCreditService::refundRedeemedForReturn($db, $businessId, $parentId, $retId, $requestedRcOffset, (int) $authUser['id']);
+            }
+            $reversedEarnedCredits = RewardCreditService::reverseEarnedForReturn($db, $businessId, $parentId, $retId, $subTotal, (int) $authUser['id']);
         }
 
         $db->prepare(
@@ -285,7 +312,14 @@ if ($method === 'POST') {
             ':desc' => "Sell Return {$invNo} total {$finalTotal}",
         ]);
 
-        return ['id' => $retId, 'invoice_no' => $invNo, 'final_total' => $finalTotal, 'payment_status' => $payStatus];
+        return [
+            'id'                      => $retId,
+            'invoice_no'              => $invNo,
+            'final_total'             => $finalTotal,
+            'payment_status'          => $payStatus,
+            'restored_reward_credits' => (float) ($restoredRc['credits'] ?? 0),
+            'reversed_earned_credits' => $reversedEarnedCredits,
+        ];
     });
 
     Response::json($res, 201);

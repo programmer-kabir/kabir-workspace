@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import i18n from './i18n';
-import { apiRequest, getStoredToken, setStoredToken } from './api';
+import { ADMIN_TOKEN_KEY, apiRequest, getStoredToken, setStoredToken } from './api';
 import { setMoneyFormatConfig } from './formatters';
 import { useTheme, type ThemeConfig } from './theme-context';
 
@@ -131,8 +131,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setLocations([]);
       setPermissions([]);
     };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === ADMIN_TOKEN_KEY && !e.newValue) {
+        onUnauthorized();
+      }
+    };
     window.addEventListener('sunamshop:unauthorized', onUnauthorized);
-    return () => window.removeEventListener('sunamshop:unauthorized', onUnauthorized);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('sunamshop:unauthorized', onUnauthorized);
+      window.removeEventListener('storage', onStorage);
+    };
   }, [queryClient]);
 
   const login = async (username: string, password: string) => {

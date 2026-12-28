@@ -289,7 +289,7 @@ function CategorySelect({
 
 export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
   const qc = useQueryClient();
-  const { isApprovedInvestor, investorDiscountPercent } = useAuth();
+  const { user, isApprovedInvestor, investorDiscountPercent } = useAuth();
   const { lang } = useLang();
   const { showToast } = useToast();
   const bn = lang === 'bn';
@@ -323,15 +323,27 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
   const [reviewComment, setReviewComment] = useState('');
   const [reviewSubmitting, setReviewSubmitting] = useState(false);
   const [reviewErr, setReviewErr] = useState<string | null>(null);
+  const wishlistKey = user?.id ? `sunamshop_wishlist_${user.id}` : 'sunamshop_wishlist_guest';
   const [wishlist, setWishlist] = useState<number[]>(() => {
     try {
-      const raw = localStorage.getItem('sunamshop_wishlist');
+      const raw = localStorage.getItem(wishlistKey);
       return raw ? JSON.parse(raw) : [];
     } catch {
       return [];
     }
   });
   const [showWishlistOnly, setShowWishlistOnly] = useState(false);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(wishlistKey);
+      setWishlist(raw ? JSON.parse(raw) : []);
+    } catch {
+      setWishlist([]);
+    }
+    setShowWishlistOnly(false);
+  }, [wishlistKey]);
+
   const [inStockOnly, setInStockOnly] = useState(false);
   const [sortBy, setSortBy] = useState<'default' | 'price_asc' | 'price_desc' | 'name_asc' | 'stock_desc'>('default');
 
@@ -341,7 +353,7 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
         ? prev.filter((id) => id !== productId)
         : [...prev, productId];
       try {
-        localStorage.setItem('sunamshop_wishlist', JSON.stringify(next));
+        localStorage.setItem(wishlistKey, JSON.stringify(next));
       } catch {
         // ignore storage quota errors
       }

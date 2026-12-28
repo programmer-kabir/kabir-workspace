@@ -632,4 +632,77 @@ final class RewardCreditService
         );
         return $res ? abs((float) $res['credits']) : 0.0;
     }
+
+    /**
+     * Refunds redeemed reward credits back to the customer wallet on a sell return
+     * (when the cashier reduces the cash refund by the credit offset).
+     * Decrements parent transactions.reward_credits_redeemed / reward_credit_discount
+     * so repeated partial returns or later deletes NEVER double-refund credits.
+     */
+    public static function refundRedeemedForReturn(
+        PDO $db,
+        int $businessId,
+        int $parentSaleId,
+        int $returnTxId,
+        float $offsetTaka,
+        ?int $actorUserId = null
+    ): array {
+        if (!self::tablesReady($db) || $parentSaleId <= 0 || $returnTxId <= 0 || $offsetTaka <= 0.009) {
+            return ['credits' => 0.0, 'taka' => 0.0];
+        }
+        $stmt = $db->prepare(
+            'SELECT id, contact_id, invoice_no, reward_credits_redeemed, reward_credit_discount
+             FROM transactions WHERE id = :pid AND business_id = :biz LIMIT 1 FOR UPDATE'
+        );
+        $stmt->execute([':pid' => $parentSaleId, ':biz' => $businessId]);
+        $parent = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$parent || (int) ($parent['contact_id'] ?? 0) <= 0) {
+            return ['credits' => 0.0, 'taka' => 0.0];
+        }
+
+        $remainingCred = max(0.0, (float) ($parent['reward_credits_redeemed'] ?? 0));
+        $remainingDisc = max(0.0, (float) ($parent['reward_credit_discount'] ?? 0));
+        if ($remainingCred <= 0.009 || $remainingDisc <= 0.009) {
+            return ['credits' => 0.0, 'taka' => 0.0];
+        }
+
+        $settings   = self::getSettings($db, $businessId);
+        $valPerCr   = max(0.01, (float) ($settings['credit_value_taka'] ?? 1));
+        $refundTaka = round(min($offsetTaka, $remainingDisc), 2);
+        $refundCred = round(min($remainingCred, $refundTaka / $valPerCr), 2);
+        if ($refundCred < 0.01) {
+            return ['credits' => 0.0, 'taka' => 0.0];
+        }
+
+        $res = self::applyLedgerEntry(
+            $db,
+            $businessId,
+            (int) $parent['contact_id'],
+            'refund_redeem',
+            $refundCred,
+            $refundTaka,
+            $parentSaleId,
+            "refund_redeem:ret:{$returnTxId}",
+            "Restored on sell return for #{$parent['invoice_no']}",
+            $actorUserId,
+            null
+        );
+        if (!$res) {
+            return ['credits' => 0.0, 'taka' => 0.0];
+        }
+
+        $newRemCred = max(0.0, round($remainingCred - $refundCred, 2));
+        $newRemDisc = max(0.0, round($remainingDisc - $refundTaka, 2));
+        $db->prepare(
+            'UPDATE transactions
+             SET reward_credits_redeemed = :rc, reward_credit_discount = :rd
+             WHERE id = :pid'
+        )->execute([
+            ':rc'  => $newRemCred,
+            ':rd'  => $newRemDisc,
+            ':pid' => $parentSaleId,
+        ]);
+
+        return ['credits' => $refundCred, 'taka' => $refundTaka];
+    }
 }

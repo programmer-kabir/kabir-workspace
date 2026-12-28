@@ -336,7 +336,7 @@ export function OverviewTab({
                   <div key={r.id} className="flex items-center justify-between gap-2 py-1.5 text-[11px]">
                     <span className="truncate text-slate-600">
                       {r.note || r.entry_type}
-                      {r.invoice_no ? ` · #${r.invoice_no}` : ''}
+                      {r.invoice_no && !(r.note ?? '').includes(r.invoice_no) ? ` · #${r.invoice_no}` : ''}
                     </span>
                     <span className={`shrink-0 font-extrabold tabular-nums ${cVal >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
                       {cVal >= 0 ? `+${cVal}` : cVal} cr

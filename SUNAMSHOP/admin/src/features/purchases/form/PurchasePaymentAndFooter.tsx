@@ -1,7 +1,12 @@
+import { useEffect, useRef } from 'react';
 import { CheckCircle2, Clock, CreditCard, Loader2 } from 'lucide-react';
 import { formatBDT } from '../../../lib/formatters';
 import { SelectField } from '../../../components/ui/SelectField';
-import { PaymentAccountSelect, usePaymentAccounts } from '../../accounts/usePaymentAccounts';
+import {
+  matchPaymentAccountId,
+  PaymentAccountSelect,
+  usePaymentAccounts,
+} from '../../accounts/usePaymentAccounts';
 import { PAYMENT_METHODS } from './purchaseFormTypes';
 
 interface PurchasePaymentAndFooterProps {
@@ -52,6 +57,14 @@ export function PurchasePaymentAndFooter({
   onSubmit,
 }: PurchasePaymentAndFooterProps) {
   const { data: paymentAccounts = [] } = usePaymentAccounts();
+  const didAutoMatchRef = useRef(false);
+  useEffect(() => {
+    if (!isEdit && !didAutoMatchRef.current && paymentAccounts.length > 0 && !accountId) {
+      didAutoMatchRef.current = true;
+      const matched = matchPaymentAccountId(paymentAccounts, payMethod);
+      if (matched) setAccountId(matched);
+    }
+  }, [isEdit, paymentAccounts, payMethod, accountId, setAccountId]);
   return (
     <>
       {!isEdit && (
@@ -127,7 +140,10 @@ export function PurchasePaymentAndFooter({
               </label>
               <SelectField
                 value={payMethod}
-                onChange={setPayMethod}
+                onChange={(m) => {
+                  setPayMethod(m);
+                  setAccountId(matchPaymentAccountId(paymentAccounts, m));
+                }}
                 searchable={false}
                 options={PAYMENT_METHODS.map(([k, lbl]) => ({ value: k, label: lbl }))}
               />

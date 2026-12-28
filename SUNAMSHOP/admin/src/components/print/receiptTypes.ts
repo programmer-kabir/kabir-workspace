@@ -54,6 +54,9 @@ export interface PrintableSaleDetail {
     discount_amount: string;
     investor_discount_percent?: string | number | null;
     investor_discount_amount?: string | number | null;
+    reward_credits_redeemed?: string | number | null;
+    reward_credit_discount?: string | number | null;
+    reward_credits_earned?: string | number | null;
     tax_amount: string;
     shipping_charges: string;
     final_total: string;

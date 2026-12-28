@@ -75,6 +75,40 @@ final class AccountService
                 }
             }
         }
+        // Safe fallback: match a single unambiguous active payment account by method keyword
+        $mKey = strtolower(trim($method));
+        $keywordMap = [
+            'cash'          => ['cash', 'drawer', 'ক্যাশ'],
+            'bkash'         => ['bkash', 'b-kash', 'বিকাশ'],
+            'nagad'         => ['nagad', 'নগদ'],
+            'rocket'        => ['rocket', 'রকেট'],
+            'bank_transfer' => ['bank', 'ব্যাংক'],
+            'card'          => ['card', 'bank', 'কার্ড'],
+            'cheque'        => ['bank', 'cheque', 'ব্যাংক'],
+        ];
+        if (isset($keywordMap[$mKey])) {
+            $accStmt = $db->prepare('SELECT id, name FROM payment_accounts WHERE business_id = :biz AND is_closed = 0');
+            $accStmt->execute([':biz' => $businessId]);
+            $activeAccounts = $accStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            foreach ($keywordMap[$mKey] as $kw) {
+                $hits = [];
+                foreach ($activeAccounts as $acc) {
+                    $aname = mb_strtolower((string) ($acc['name'] ?? ''), 'UTF-8');
+                    if ($mKey === 'cash' && (str_contains($aname, 'bkash') || str_contains($aname, 'nagad') || str_contains($aname, 'rocket'))) {
+                        continue;
+                    }
+                    if (str_contains($aname, $kw)) {
+                        $hits[] = (int) $acc['id'];
+                    }
+                }
+                if (count($hits) === 1) {
+                    return $hits[0];
+                }
+                if (count($hits) > 1) {
+                    return null;
+                }
+            }
+        }
         return null;
     }
 

@@ -10,6 +10,39 @@ export interface ActivePaymentAccount {
   balance?: number;
 }
 
+const METHOD_KEYWORDS: Record<string, string[]> = {
+  cash: ['cash', 'ক্যাশ', 'নগদ টাকা', 'drawer'],
+  bkash: ['bkash', 'b-kash', 'বিকাশ'],
+  nagad: ['nagad', 'নগদ'],
+  rocket: ['rocket', 'রকেট'],
+  bank_transfer: ['bank', 'ব্যাংক'],
+  card: ['card', 'pos', 'bank', 'কার্ড'],
+  cheque: ['bank', 'cheque', 'ব্যাংক'],
+};
+
+/**
+ * Safely match a payment method to a single unambiguous active payment account.
+ * Returns '' if 0 or >1 accounts match (so user chooses explicitly when ambiguous).
+ */
+export function matchPaymentAccountId(accounts: ActivePaymentAccount[], method: string): string {
+  const m = method.toLowerCase().trim();
+  if (!m || m === 'advance' || m === 'return_credit' || accounts.length === 0) return '';
+  const keywords = METHOD_KEYWORDS[m] ?? [m];
+  for (const kw of keywords) {
+    const matches = accounts.filter((a) => {
+      const name = String(a.name || '').toLowerCase();
+      // Avoid matching 'nagad' when searching for 'cash' inside 'cash/nagad'
+      if (m === 'cash' && (name.includes('bkash') || name.includes('nagad') || name.includes('rocket'))) {
+        return false;
+      }
+      return name.includes(kw);
+    });
+    if (matches.length === 1) return String(matches[0].id);
+    if (matches.length > 1) return '';
+  }
+  return '';
+}
+
 export function usePaymentAccounts(includeClosed = false) {
   return useQuery({
     queryKey: [includeClosed ? 'admin-payment-accounts-all-lite' : 'admin-payment-accounts-active'],

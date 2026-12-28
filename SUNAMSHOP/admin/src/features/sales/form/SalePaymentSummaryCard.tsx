@@ -1,9 +1,13 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { CreditCard, Printer, Save } from 'lucide-react';
 import { formatBDT } from '../../../lib/formatters';
 import { PAYMENT_METHODS } from '../../../lib/sales-constants';
 import { SelectField } from '../../../components/ui/SelectField';
-import { PaymentAccountSelect, usePaymentAccounts } from '../../accounts/usePaymentAccounts';
+import {
+  matchPaymentAccountId,
+  PaymentAccountSelect,
+  usePaymentAccounts,
+} from '../../accounts/usePaymentAccounts';
 
 interface SalePaymentSummaryCardProps {
   offerSlot?: ReactNode;
@@ -69,6 +73,14 @@ export function SalePaymentSummaryCard({
   onSave,
 }: SalePaymentSummaryCardProps) {
   const { data: paymentAccounts = [] } = usePaymentAccounts();
+  const didAutoMatchRef = useRef(false);
+  useEffect(() => {
+    if (!isEdit && !didAutoMatchRef.current && paymentAccounts.length > 0 && !accountId) {
+      didAutoMatchRef.current = true;
+      const matched = matchPaymentAccountId(paymentAccounts, payMethod);
+      if (matched) setAccountId(matched);
+    }
+  }, [isEdit, paymentAccounts, payMethod, accountId, setAccountId]);
   return (
     <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-500/15 shadow-2xs p-5 space-y-4">
       <h2 className="text-sm font-bold flex items-center gap-2">
@@ -161,7 +173,10 @@ export function SalePaymentSummaryCard({
             </label>
             <SelectField
               value={payMethod}
-              onChange={setPayMethod}
+              onChange={(m) => {
+                setPayMethod(m);
+                setAccountId(matchPaymentAccountId(paymentAccounts, m));
+              }}
               options={PAYMENT_METHODS.map(([k, label]) => ({ value: k, label }))}
             />
           </div>

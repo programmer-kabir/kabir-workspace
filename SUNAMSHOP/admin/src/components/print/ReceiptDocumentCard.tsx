@@ -122,6 +122,9 @@ export function ReceiptDocumentCard({
   const shipping = Number(s.shipping_charges || 0);
   const invDiscPct = Number(s.investor_discount_percent || 0);
   const invDiscAmt = Number(s.investor_discount_amount || 0);
+  const rcCredUsed = Number(s.reward_credits_redeemed || 0);
+  const rcDiscAmt = Number(s.reward_credit_discount || 0);
+  const rcEarned = Number(s.reward_credits_earned || 0);
 
   let itemsGross = 0;
   let productDiscTotal = 0;
@@ -326,9 +329,20 @@ export function ReceiptDocumentCard({
               {formatBDT(invDiscAmt)}
             </div>
           )}
+          {rcDiscAmt > 0 && (
+            <div className="text-amber-700 font-semibold">
+              Reward Credit{rcCredUsed > 0 ? ` (${rcCredUsed} cr)` : ''}: -
+              {formatBDT(rcDiscAmt)}
+            </div>
+          )}
           <div className="font-bold text-sm border-t border-dashed border-slate-300 pt-1">
             Total: {formatBDT(total)}
           </div>
+          {rcEarned > 0 && (
+            <div className="text-[9.5px] text-emerald-700 font-semibold">
+              Earned: +{rcEarned} Reward Credit{rcEarned === 1 ? '' : 's'}
+            </div>
+          )}
           {(wordFormat === 'international' || wordFormat === 'indian') && (
             <div className="text-[9px] text-slate-600 italic">
               In words: {amountToWords(total, wordFormat)}

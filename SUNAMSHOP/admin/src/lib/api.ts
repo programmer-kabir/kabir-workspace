@@ -1,6 +1,7 @@
 const LIVE_ORIGIN = 'https://api.sunamshop.com';
 const DEV_TARGET_KEY = 'sunamshop_dev_api_target';
-const TOKEN_KEY = 'sunamshop_admin_token';
+export const ADMIN_TOKEN_KEY = 'sunamshop_admin_token';
+const TOKEN_KEY = ADMIN_TOKEN_KEY;
 
 export const isDevMode = import.meta.env.DEV;
 
@@ -9,21 +10,28 @@ export function getDevApiTarget(): 'local' | 'live' {
   return localStorage.getItem(DEV_TARGET_KEY) === 'live' ? 'live' : 'local';
 }
 
+function resolveApiOrigin(target: 'local' | 'live'): string {
+  return isDevMode && target === 'live'
+    ? LIVE_ORIGIN
+    : String(import.meta.env.VITE_API_ORIGIN ?? '').replace(/\/+$/, '');
+}
+
 export function setDevApiTarget(target: 'local' | 'live'): void {
   if (!isDevMode) return;
+  const prevOrigin = resolveApiOrigin(getDevApiTarget());
+  const nextOrigin = resolveApiOrigin(target);
   if (target === 'live') {
     localStorage.setItem(DEV_TARGET_KEY, 'live');
   } else {
     localStorage.removeItem(DEV_TARGET_KEY);
   }
-  localStorage.removeItem(TOKEN_KEY);
+  if (prevOrigin !== nextOrigin) {
+    localStorage.removeItem(TOKEN_KEY);
+  }
   window.location.reload();
 }
 
-export const API_ORIGIN =
-  isDevMode && getDevApiTarget() === 'live'
-    ? LIVE_ORIGIN
-    : String(import.meta.env.VITE_API_ORIGIN ?? '').replace(/\/+$/, '');
+export const API_ORIGIN = resolveApiOrigin(getDevApiTarget());
 export const API_BASE = `${API_ORIGIN}/api/V1/Admin`;
 
 export function getStoredToken(): string | null {
@@ -51,10 +59,14 @@ export class ApiError extends Error {
 
 export async function apiRequest<T>(
   endpoint: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  _retried = false
 ): Promise<T> {
+  // Strip trailing empty '?' to prevent nginx/hcdn 307 redirects that can drop Authorization headers
+  const normalizedEndpoint = endpoint.endsWith('?') ? endpoint.slice(0, -1) : endpoint;
   const token = getStoredToken();
   const isFormData = options.body instanceof FormData;
+  const method = (options.method ?? 'GET').toUpperCase();
 
   const headers: Record<string, string> = {
     ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
@@ -65,7 +77,7 @@ export async function apiRequest<T>(
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const res = await fetch(`${API_BASE}${endpoint}`, {
+  const res = await fetch(`${API_BASE}${normalizedEndpoint}`, {
     ...options,
     headers,
   });
@@ -73,7 +85,15 @@ export async function apiRequest<T>(
   const payload = await res.json().catch(() => ({}));
 
   if (!res.ok || payload?.success === false) {
-    if (res.status === 401 && !endpoint.startsWith('/auth/login')) {
+    const msg = String(payload?.message ?? '');
+    const isProxyDroppedHeader =
+      res.status === 401 && Boolean(token) && /missing bearer token/i.test(msg);
+
+    if (isProxyDroppedHeader && !_retried && method === 'GET') {
+      return apiRequest<T>(normalizedEndpoint, options, true);
+    }
+
+    if (res.status === 401 && !normalizedEndpoint.startsWith('/auth/login') && !isProxyDroppedHeader) {
       setStoredToken(null);
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('sunamshop:unauthorized'));

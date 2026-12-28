@@ -20,6 +20,7 @@ import { PosProductGrid } from './components/PosProductGrid';
 import { PosCheckoutModal } from './components/PosCheckoutModal';
 import { PosAuxModals } from './components/PosAuxModals';
 import { AdminCouponBxgyPanel, useAdminOfferPreview } from '../offers/AdminCouponBxgyPanel';
+import { matchPaymentAccountId, usePaymentAccounts } from '../accounts/usePaymentAccounts';
 
 export function PosTerminalPage() {
   const { locations } = useAuth();
@@ -70,6 +71,7 @@ export function PosTerminalPage() {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const { toast, clear, success: showToastSuccess } = useLuxuryToast();
+  const { data: paymentAccounts = [] } = usePaymentAccounts();
 
   const {
     regRes,
@@ -295,12 +297,28 @@ export function PosTerminalPage() {
             onSubmitSuspend={() => void submitSale({ status: 'draft', isSuspended: true })}
             onSubmitDue={() => void submitSale({ status: 'final', saveMode: 'due', printAfter: false })}
             onQuickPay={(method) => {
-              const rows = [{ amount: grandTotal.toFixed(2), method, note: '' }];
+              const matchedAccountId = matchPaymentAccountId(paymentAccounts, method);
+              const rows: PaymentLineDraft[] = [
+                {
+                  amount: grandTotal.toFixed(2),
+                  method,
+                  ...(matchedAccountId ? { account_id: matchedAccountId } : {}),
+                  note: '',
+                },
+              ];
               setPayments(rows);
               void submitSale({ status: 'final', saveMode: 'paid', printAfter: true, overridePayments: rows });
             }}
             onOpenMultiPay={() => {
-              setPayments([{ amount: grandTotal.toFixed(2), method: 'cash', note: '' }]);
+              const matchedCashId = matchPaymentAccountId(paymentAccounts, 'cash');
+              setPayments([
+                {
+                  amount: grandTotal.toFixed(2),
+                  method: 'cash',
+                  ...(matchedCashId ? { account_id: matchedCashId } : {}),
+                  note: '',
+                },
+              ]);
               setPayModal(true);
             }}
           />

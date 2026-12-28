@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Modal } from '../../../components/ui/Modal';
+import { PaymentAccountSelect, type ActivePaymentAccount } from '../../accounts/usePaymentAccounts';
 import {
   CHECKOUT_METHODS,
   fmtBDT2,
@@ -30,6 +31,9 @@ interface OnlineOrderApproveModalProps {
   setPaidAmount: (v: string) => void;
   payMethod: string;
   setPayMethod: (v: string) => void;
+  payAccountId: string;
+  setPayAccountId: (v: string) => void;
+  paymentAccounts: ActivePaymentAccount[];
   payRef: string;
   setPayRef: (v: string) => void;
   payNote: string;
@@ -44,7 +48,8 @@ export function OnlineOrderApproveModal({
   discType, setDiscType, discAmount, setDiscAmount,
   shippingCharges, setShippingCharges, taxId, setTaxId, approveSummary,
   paidMode, setPaidMode, paidAmount, setPaidAmount,
-  payMethod, setPayMethod, payRef, setPayRef, payNote, setPayNote,
+  payMethod, setPayMethod, payAccountId, setPayAccountId, paymentAccounts,
+  payRef, setPayRef, payNote, setPayNote,
   effectivePaidAmount, pending, onConfirm,
 }: OnlineOrderApproveModalProps) {
   return (
@@ -214,6 +219,15 @@ export function OnlineOrderApproveModal({
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 disabled:bg-slate-100"
                   />
                 </div>
+                {payMethod !== 'advance' && (
+                  <PaymentAccountSelect
+                    isBn={false}
+                    className="sm:col-span-2"
+                    value={payAccountId}
+                    onChange={setPayAccountId}
+                    accounts={paymentAccounts}
+                  />
+                )}
                 <div>
                   <label className="mb-1 block font-semibold text-slate-700">TxID / Ref (Optional)</label>
                   <input
@@ -252,7 +266,9 @@ export function OnlineOrderApproveModal({
                     id: approveOrder.id, action: 'approve', discount_type: discType,
                     discount_amount: Number(discAmount || 0), tax_id: taxId ? Number(taxId) : null,
                     shipping_charges: Number(shippingCharges || 0), paid_amount: effectivePaidAmount,
-                    payment_method: payMethod, payment_ref_no: payRef, payment_note: payNote,
+                    payment_method: payMethod,
+                    ...(payMethod !== 'advance' && payAccountId ? { account_id: Number(payAccountId) } : {}),
+                    payment_ref_no: payRef, payment_note: payNote,
                   })
                 }
                 className="rounded-xl bg-emerald-600 px-4 py-2 font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
