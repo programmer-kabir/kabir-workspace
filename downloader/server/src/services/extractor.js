@@ -340,29 +340,36 @@ export async function extractMediaInfo(url) {
 
 /**
  * Streams the video or audio download directly to the response.
+ * Uses an isolated temporary directory when downloading/merging so MP4 and MP3
+ * containers are properly muxed (seekable moov atom, valid video+audio tracks)
+ * before streaming to the client.
  */
 export function streamMedia({ url, formatId, type, res }) {
   const ytDlp = getYtDlpPath();
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'streamvault-dl-'));
+  const outputTemplate = path.join(tempDir, 'media.%(ext)s');
 
   let args = [];
 
   if (type === 'audio') {
-    // Download and convert to MP3 on-the-fly
+    // Download and convert to MP3
     args = [
       '-x',
       '--audio-format', 'mp3',
       '--audio-quality', '0',
-      '-o', '-',
+      '--no-part',
       '--no-playlist',
+      '-o', outputTemplate,
       url
     ];
   } else if (formatId && formatId !== 'best' && formatId !== 'hdplay' && formatId !== 'play') {
-    // If formatId provided, merge with bestaudio if it has no audio
+    // If formatId provided, merge with bestaudio into a valid MP4 container
     args = [
       '-f', `${formatId}+bestaudio/best`,
       '--merge-output-format', 'mp4',
-      '-o', '-',
+      '--no-part',
       '--no-playlist',
+      '-o', outputTemplate,
       url
     ];
   } else {
@@ -370,8 +377,9 @@ export function streamMedia({ url, formatId, type, res }) {
     args = [
       '-f', 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best',
       '--merge-output-format', 'mp4',
-      '-o', '-',
+      '--no-part',
       '--no-playlist',
+      '-o', outputTemplate,
       url
     ];
   }
@@ -380,21 +388,100 @@ export function streamMedia({ url, formatId, type, res }) {
     args.push('--ffmpeg-location', ffmpegPath);
   }
 
-  const child = spawn(ytDlp, args);
+  let cleanedUp = false;
+  let aborted = false;
+  let readStream = null;
+  let stderrTail = '';
 
-  child.stdout.pipe(res);
+  const cleanup = () => {
+    if (cleanedUp) return;
+    cleanedUp = true;
+    try {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    } catch {}
+  };
+
+  const child = spawn(ytDlp, args, { windowsHide: true });
 
   child.stderr.on('data', (data) => {
-    // progress
+    stderrTail = (stderrTail + data.toString()).slice(-4000);
   });
 
-  child.on('error', (err) => {
+  child.on('error', () => {
+    cleanup();
     if (!res.headersSent) {
       res.status(500).json({ error: 'Failed to process media stream.' });
     }
   });
 
+  child.on('close', (code) => {
+    if (aborted) {
+      cleanup();
+      return;
+    }
+
+    if (code !== 0) {
+      console.error(`yt-dlp stream failed (exit ${code}):`, stderrTail.trim());
+      cleanup();
+      if (!res.headersSent) {
+        res.status(500).json({ error: 'Failed to process media download.' });
+      } else if (!res.writableEnded) {
+        res.end();
+      }
+      return;
+    }
+
+    try {
+      const files = fs.readdirSync(tempDir).filter(f => !f.endsWith('.part') && !f.endsWith('.ytdl'));
+      const preferredExt = type === 'audio' ? '.mp3' : '.mp4';
+      const chosen = files.find(f => f.endsWith(preferredExt)) || files[0];
+
+      if (!chosen) {
+        cleanup();
+        if (!res.headersSent) {
+          res.status(500).json({ error: 'Downloaded media file was not produced.' });
+        }
+        return;
+      }
+
+      const filePath = path.join(tempDir, chosen);
+      const stat = fs.statSync(filePath);
+
+      if (!res.headersSent) {
+        res.setHeader('Content-Length', stat.size);
+      }
+
+      readStream = fs.createReadStream(filePath);
+      readStream.on('error', () => {
+        cleanup();
+        if (!res.headersSent) {
+          res.status(500).end();
+        } else {
+          res.destroy();
+        }
+      });
+      readStream.on('close', cleanup);
+      res.on('finish', cleanup);
+      readStream.pipe(res);
+    } catch (err) {
+      console.error('Stream delivery error:', err.message);
+      cleanup();
+      if (!res.headersSent) {
+        res.status(500).json({ error: 'Failed to deliver media file.' });
+      }
+    }
+  });
+
   res.on('close', () => {
-    child.kill();
+    if (!res.writableEnded) {
+      aborted = true;
+      if (!child.killed) {
+        child.kill();
+      }
+      if (readStream) {
+        readStream.destroy();
+      }
+      cleanup();
+    }
   });
 }
