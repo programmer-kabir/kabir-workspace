@@ -66,10 +66,12 @@ if ($method === 'GET') {
     $orders = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
     $lineStmt = $pdo->prepare(
-        "SELECT tsl.id, p.name AS product_name, p.sku, tsl.quantity, tsl.unit_price_inc_tax,
+        "SELECT tsl.id, tsl.variation_id, v.name AS variation_name, p.name AS product_name, p.sku,
+                tsl.quantity, tsl.unit_price_inc_tax,
                 ROUND(tsl.quantity * tsl.unit_price_inc_tax, 2) AS line_total
          FROM transaction_sell_lines tsl
          INNER JOIN products p ON p.id = tsl.product_id
+         LEFT JOIN variations v ON v.id = tsl.variation_id
          WHERE tsl.transaction_id = :tid"
     );
 

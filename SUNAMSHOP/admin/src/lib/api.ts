@@ -75,6 +75,9 @@ export async function apiRequest<T>(
   if (!res.ok || payload?.success === false) {
     if (res.status === 401) {
       setStoredToken(null);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('sunamshop:unauthorized'));
+      }
     }
     throw new ApiError(
       payload?.message ?? `Request failed (${res.status})`,

@@ -167,7 +167,6 @@ export function OnlineOrderCard({
                 <option value="packed">Packed</option>
                 <option value="shipped">Shipped</option>
                 <option value="delivered">Delivered</option>
-                <option value="cancelled">Cancelled</option>
               </select>
             </>
           )}
@@ -185,16 +184,26 @@ export function OnlineOrderCard({
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {order.items.map((it) => (
+            {order.items.map((it) => {
+              const vn = String(it.variation_name ?? '').trim();
+              const showVar = vn && vn.toUpperCase() !== 'DUMMY' && vn.toLowerCase() !== 'single';
+              return (
               <tr key={it.id}>
                 <td className="py-1.5 font-medium text-slate-800">
-                  {it.product_name} <span className="text-slate-400">({it.sku})</span>
+                  {it.product_name}
+                  {showVar && (
+                    <span className="ml-1.5 rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">
+                      {vn}
+                    </span>
+                  )}{' '}
+                  <span className="text-slate-400">({it.sku})</span>
                 </td>
                 <td className="py-1.5 text-right">{Number(it.quantity)}</td>
                 <td className="py-1.5 text-right">৳ {Number(it.unit_price_inc_tax)}</td>
                 <td className="py-1.5 text-right font-semibold">৳ {it.line_total}</td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>

@@ -42,9 +42,10 @@ if ($rawVarIds !== '') {
 }
 
 if ($search !== '') {
-    $where[]        = '(p.name LIKE :s1 OR p.sku LIKE :s2)';
+    $where[]        = '(p.name LIKE :s1 OR p.name_en LIKE :s2 OR p.sku LIKE :s3)';
     $params[':s1']  = '%' . $search . '%';
     $params[':s2']  = '%' . $search . '%';
+    $params[':s3']  = '%' . $search . '%';
 }
 
 if ($categoryId > 0) {

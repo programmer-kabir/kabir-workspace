@@ -8,66 +8,59 @@
 
 ## CRITICAL (১টি — সবার আগে ফিক্স করতে হবে!)
 
-- [ ] **1. `place-order.php:194` — Out-of-scope `$resolvedLines` এর কারণে প্রতিটি অর্ডারে HTTP `500` ক্র্যাশ**
-  - **ফাইল:** `server/api/V1/User/portal/place-order.php:55, 179-187, 194`
-  - **সমস্যা:** `$resolvedLines` শুধু `Database::transaction(...)` ক্লোজারের ভেতরে আছে, রিটার্ন করা হয়নি। ক্লোজারের বাইরে `count($resolvedLines)` কল করায় অর্ডার DB-তে সেভ হওয়ার পর PHP 8.x-এ `Undefined variable` + fatal `TypeError` দেয়।
-  - **প্রভাব:** ইউজার `500` দেখে আবার ক্লিক করে ডুপ্লিকেট অর্ডার তৈরি করবে এবং অ্যাডমিন নোটিফিকেশন যাবে না।
-  - **ফিক্স:** ক্লোজার থেকে `'item_count' => count($resolvedLines)` রিটার্ন করে লাইন ১৯৪-এ `(int) ($result['item_count'] ?? 0)` ব্যবহার করুন।
+- [x] **1. `place-order.php:194` — Out-of-scope `$resolvedLines` এর কারণে প্রতিটি অর্ডারে HTTP `500` ক্র্যাশ** *(Fixed)*
+  - **ফাইল:** `server/api/V1/User/portal/place-order.php`
+  - **ফিক্স:** `Database::transaction(...)` ক্লোজার থেকে `'item_count' => count($resolvedLines)` রিটার্ন করে বাইরে `(int) ($result['item_count'] ?? 0)` ব্যবহার করা হয়েছে।
 
 ---
 
 ## HIGH (৩টি)
 
-- [ ] **2. Pusher `$_ENV` / `getenv()` পড়ছে, `Config::get()` নয় (রিয়েলটাইম সম্পূর্ণ বন্ধ)**
-  - **ফাইল:** `server/core/Services/NotificationService.php:57-60`, `server/api/V1/User/portal/pusher-auth.php:25-26`, `server/api/V1/Admin/pusher-auth.php:25-26`
-  - **সমস্যা:** `Config::load()` `.env` মানগুলো private static `$env`-এ রাখে (`putenv()` বা `$_ENV` সেট করে না)। ফলে `PUSHER_*` সেট করা থাকলেও `pusher-auth.php` `503` দেবে ও `triggerPusher()` নীরবে বাদ পড়বে।
-  - **ফিক্স:** সব জায়গায় `Config::get('PUSHER_*', $_ENV['PUSHER_*'] ?? getenv('PUSHER_*') ?: '')` ব্যবহার করুন।
+- [x] **2. Pusher `$_ENV` / `getenv()` পড়ছে, `Config::get()` নয় (রিয়েলটাইম সম্পূর্ণ বন্ধ)** *(Fixed)*
+  - **ফাইল:** `server/core/Services/NotificationService.php`, `server/api/V1/User/portal/pusher-auth.php`, `server/api/V1/Admin/pusher-auth.php`
+  - **ফিক্স:** সব জায়গায় `Config::get('PUSHER_*', ...)` ব্যবহার করা হয়েছে।
 
-- [ ] **3. `InvestorService::requireInvestorAuth()`-এ `FIELD()` `'lead'`-কে `'approved'`-এর আগে সাজায়**
-  - **ফাইল:** `server/core/Services/InvestorService.php:168`
-  - **সমস্যা:** MySQL-এ `FIELD()` অজানা মানের (`'lead'`) জন্য `0` রিটার্ন করে, যা `'approved'` (`1`)-এর আগে চলে আসে।
+- [x] **3. `InvestorService::requireInvestorAuth()`-এ `FIELD()` `'lead'`-কে `'approved'`-এর আগে সাজায়** *(Fixed)*
+  - **ফাইল:** `server/core/Services/InvestorService.php`
   - **ফিক্স:** `ORDER BY FIELD(status, 'approved', 'pending', 'rejected', 'expired', 'lead'), id DESC`।
 
-- [ ] **4. Admin প্যানেলে HTTP `401` অটো-লগআউট এখনো যোগ হয়নি**
-  - **ফাইল:** `admin/src/lib/api.ts:76-78`, `admin/src/lib/auth-context.tsx`
-  - **সমস্যা:** সেশন এক্সপায়ার হলে `setStoredToken(null)` করলেও React লগইন পেজে রিডাইরেক্ট করে না (ফলে `"Contact not found."`-এর মতো বিভ্রান্তিকর এরর দেখায়)।
-  - **ফিক্স:** `user` পোর্টালের মতো `sunamshop:unauthorized` ইভেন্ট ডিসপ্যাচ করে `AuthProvider`-এ স্টেট রিসেট করুন।
+- [x] **4. Admin প্যানেলে HTTP `401` অটো-লগআউট এখনো যোগ হয়নি** *(Fixed)*
+  - **ফাইল:** `admin/src/lib/api.ts`, `admin/src/lib/auth-context.tsx`
+  - **ফিক্স:** HTTP `401`-এ `sunamshop:unauthorized` ইভেন্ট ডিসপ্যাচ করে `AuthProvider`-এ স্টেট রিসেট করা হয়েছে।
 
 ---
 
 ## MEDIUM (৪টি)
 
-- [ ] **5. `User/auth/login.php`-এর lead-only `403` গার্ড unreachable (dead code)**
-  - **ফাইল:** `server/api/V1/User/auth/login.php:36-43`
-  - **সমস্যা:** `InvestorService::ensureInvestorUser()` সব ইনভেস্টর/লিডকে `customer` রোল দেয়, তাই `!in_array('customer', $roleNames)` কখনো `true` হয় না। (নতুন লিড `allow_login = 0` দিয়ে ব্লক থাকে, তবে পুরোনো/ম্যানুয়াল `allow_login = 1` লিড বাইপাস হতে পারে।)
+- [x] **5. `User/auth/login.php`-এর lead-only `403` গার্ড unreachable (dead code)** *(Fixed)*
+  - **ফাইল:** `server/api/V1/User/auth/login.php`
+  - **ফিক্স:** `status = 'lead'` আছে, কিন্তু কোনো non-lead investor রো বা `transactions` নেই — এমন অ্যাকাউন্ট `403` দিয়ে ব্লক করা হয়েছে।
 
-- [ ] **6. `profile.php`-তে ফোন `+88` / বাংলা সংখ্যা নরম্যালাইজ করা হয়নি**
-  - **ফাইল:** `server/api/V1/User/portal/profile.php:17, 28, 40-45`
-  - **সমস্যা:** `+8801712345678` ও `01712345678` আলাদা স্ট্রিং হিসেবে ইউনিক চেক বাইপাস করতে পারে।
-  - **ফিক্স:** `InvestorService::normalizeBdPhone()` ব্যবহার করুন।
+- [x] **6. `profile.php`-তে ফোন `+88` / বাংলা সংখ্যা নরম্যালাইজ করা হয়নি** *(Fixed)*
+  - **ফাইল:** `server/api/V1/User/portal/profile.php`
+  - **ফিক্স:** `InvestorService::normalizeBdPhone()` ব্যবহার করে validation ও ডুপ্লিকেট চেক করা হচ্ছে।
 
-- [ ] **7. `getallheaders()` ফলব্যাক না থাকায় কিছু Apache/CGI সার্ভারে Bearer হেডার বাদ পড়তে পারে**
-  - **ফাইল:** `server/api/V1/User/portal/change-password.php:34-45`, `server/core/Services/InvestorService.php:161-162`
-  - **সমস্যা:** `change-password.php`-তে হেডার না পেলে `$currentTokenHash` খালি হয় এবং বর্তমান সেশনসহ **সব** টোকেন ডিলিট হয়ে যায়।
-  - **ফিক্স:** `change-password.php`-তে `id <> :tid` (`$authUser['current_token_id']`) এবং `InvestorService`-এ `getallheaders()` ফলব্যাক ব্যবহার করুন।
+- [x] **7. `getallheaders()` ফলব্যাক না থাকায় কিছু Apache/CGI সার্ভারে Bearer হেডার বাদ পড়তে পারে** *(Fixed)*
+  - **ফাইল:** `server/api/V1/User/portal/change-password.php`, `server/core/Services/InvestorService.php`
+  - **ফিক্স:** `change-password.php`-তে `$authUser['current_token_id']` (`id <> :tid`) এবং `InvestorService`-এ `getallheaders()` ফলব্যাক যুক্ত।
 
-- [ ] **8. `OrderTab.tsx` কার্ট সিঙ্ক স্টক `0` হওয়া পণ্য নীরবে সরিয়ে দেয়**
-  - **ফাইল:** `user/src/pages/OrderTab.tsx:392-418`
-  - **সমস্যা:** স্টক শেষ হয়ে গেলে কোনো নোটিশ না দিয়েই কার্ট ও `localStorage` থেকে পণ্যটি রিমুভ হয়ে যায়।
+- [x] **8. `OrderTab.tsx` কার্ট সিঙ্ক স্টক `0` হওয়া পণ্য নীরবে সরিয়ে দেয়** *(Fixed)*
+  - **ফাইল:** `user/src/pages/OrderTab.tsx`
+  - **ফিক্স:** স্টক শেষ বা কমে গিয়ে কার্ট বদলালে স্পষ্ট বাংলা/ইংরেজি নোটিশ (`feedback`) দেখানো হচ্ছে।
 
 ---
 
 ## LOW (৯টি)
 
-- [ ] **9.** `book-slot.php:267-273` ও `lead.php:80-84` — concurrent race-condition ডুপ্লিকেটে `ensureInvestorUser(..., false)` `500` দেয় (`409` হওয়া উচিত)।
-- [ ] **10.** `PurchasesTab.tsx:647-705, 838-880` — `purchase-detail.php` `net_quantity`/`net_line_total` দিলেও প্রিন্ট রসিদে `quantity_returned` দেখায় না।
-- [ ] **11.** `admin/src/layouts/admin/AdminNotificationsMenu.tsx:44` — `isBn` বদলালে Pusher disconnect/reconnect হয় (`useRef` ব্যবহার করুন)।
-- [ ] **12.** `server/api/V1/User/portal/catalog.php:45` — সার্চে `p.name` ও `p.sku`-এর সাথে `p.name_en` যুক্ত নেই।
-- [ ] **13.** `server/api/V1/User/portal/investor-doc.php:24-38` — `uploads/` `realpath` প্রিফিক্স `$realBase . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR` করে আরও টাইট করা যায়।
-- [ ] **14.** `server/api/V1/User/portal/dues.php:89` — `GROUP BY` ছাড়া `HAVING paid_amount < (t.final_total - 0.009)` (MySQL/MariaDB-তে চলে, সাবকুয়েরি `WHERE` আরও পোর্টেবল)।
-- [ ] **15.** `server/api/V1/Admin/contacts/show.php:143-148` — `both` কন্টাক্ট টাইপে `advance_balance` বিয়োগ করা হয় না (ইচ্ছাকৃত কিনা যাচাইযোগ্য)।
-- [ ] **16.** `user/src/pages/ProfileTab.tsx:33-40` — `user` প্রপ বদলালে `removePhoto` রিসেট হয় না।
-- [ ] **17.** `server/api/V1/User/portal/change-password.php:16` — `strlen()`-এর বদলে `mb_strlen()` ব্যবহার করা ভালো।
+- [x] **9.** `book-slot.php` ও `lead.php` — concurrent race-condition ডুপ্লিকেটে `ensureInvestorUser(..., false)` `409` কোড থ্রো করে `409 Conflict` দেয় *(Fixed)*
+- [x] **10.** `PurchasesTab.tsx` — প্রিন্ট রসিদে `quantity_returned > 0` হলে `Returned` ব্যাজ দেখায় *(Fixed)*
+- [x] **11.** `admin/src/layouts/admin/AdminNotificationsMenu.tsx` — `isBnRef` ও `toastTimerRef` দিয়ে রিকানেক্ট ও টাইমার ওভারল্যাপ ফিক্স *(Fixed)*
+- [x] **12.** `server/api/V1/User/portal/catalog.php` — সার্চে `p.name_en` যুক্ত *(Fixed)*
+- [x] **13.** `server/api/V1/User/portal/investor-doc.php` — `uploads/` `realpath` প্রিফিক্স `uploads/` সাব-ডিরেক্টরি পর্যন্ত টাইট করা হয়েছে *(Fixed)*
+- [x] **14.** `server/api/V1/User/portal/dues.php` — `dueStmt` সাবকুয়েরি `WHERE`-এ রূপান্তরিত (পোর্টেবল SQL) *(Fixed)*
+- [x] **15.** `server/api/V1/Admin/contacts/show.php` — `both` কন্টাক্ট টাইপে signed নেট ব্যালেন্স রাখা ইচ্ছাকৃত (customer/supplier-এ `advance_balance` বিয়োগ ও `max(0, ...)` সক্রিয়) *(Verified Intentional)*
+- [x] **16.** `user/src/pages/ProfileTab.tsx` — `user` প্রপ বদলালে `setRemovePhoto(false)` রিসেট হয় *(Fixed)*
+- [x] **17.** `server/api/V1/User/portal/change-password.php` — `mb_strlen()` ব্যবহার করা হয়েছে *(Fixed)*
 
 ---
 

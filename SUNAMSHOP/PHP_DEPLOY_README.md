@@ -12,6 +12,7 @@
 - [ ] `server/database/migrations/phase2_products.sql` — `products` টেবিলে ৯টি নতুন কলাম (`sub_unit_ids`, `enable_imei`, `weight`, `rack`, `row_pos`, `position`, `expiry_period`, `expiry_period_type`, `brochure_path`) এবং `combo_product_items` টেবিল যোগ করে।
 - [ ] `server/database/migrations/phase3_contacts.sql` — `contacts` টেবিলে ৯টি নতুন কলাম (`contact_kind`, `alternate_number`, `landline`, `dob`, `crm_source`, `life_stage`, `shipping_address`, `assigned_to_json`, `is_active`) এবং `contact_documents` টেবিল যোগ করে।
 - [ ] `server/database/migrations/phase5_accounts.sql` — `account_types`, `payment_accounts`, `account_transactions` টেবিল এবং `transaction_payments.account_id` + `business_locations.default_account_map` কলাম যোগ করে।
+- [ ] `server/database/migrations/product_reviews.sql` *(NEW)* — User Portal প্রোডাক্ট রেটিং ও রিভিউয়ের জন্য `product_reviews` টেবিল তৈরি করে।
 
 *(Phase 1 ও Phase 4-এর জন্য কোনো নতুন SQL Migration লাগবে না।)*
 
@@ -213,5 +214,27 @@
 
 ---
 
-**মোট:** **৩টি SQL Migration** + **৯৮টি PHP ফাইল** (১৩টি নতুন ফাইল সহ)।  
-**সর্বশেষ যাচাই:** User Portal LOW ফিক্সের **২ / ২টি** PHP ফাইলে `php -l` পাস (`FAIL=0`); `user` অ্যাপে `tsc -b && vite build` (`4.34s`) পাস। (**USER_PORTAL_AUDIT_ISSUES.md: ৩৫ / ৩৫ সম্পন্ন!**)
+### ধাপ ২২: Post-Fix Regression Fixes — CRITICAL #1 ও HIGH #2–#3
+- [ ] *(আগের তালিকাভুক্ত ৫টি PHP ফাইল আপডেট করা হয়েছে: `place-order.php`, `NotificationService.php`, `User/portal/pusher-auth.php`, `Admin/pusher-auth.php`, `InvestorService.php` — নতুন কোনো PHP ফাইল যোগ হয়নি।)*
+
+---
+
+### ধাপ ২৩: Post-Fix Regression Fixes — MEDIUM #5–#7
+- [ ] *(আগের তালিকাভুক্ত ৪টি PHP ফাইল আপডেট করা হয়েছে: `User/auth/login.php`, `profile.php`, `change-password.php`, `InvestorService.php` — নতুন কোনো PHP ফাইল যোগ হয়নি।)*
+
+---
+
+### ধাপ ২৪: Post-Fix Regression Fixes — LOW #9–#17
+- [ ] *(আগের তালিকাভুক্ত ৭টি PHP ফাইল আপডেট করা হয়েছে: `catalog.php`, `investor-doc.php`, `dues.php`, `change-password.php`, `InvestorService.php`, `book-slot.php`, `lead.php` — নতুন কোনো PHP ফাইল যোগ হয়নি।)*
+
+---
+
+### ধাপ ২৫: Live E2E QA Fixes — `product_reviews`, Combo Low Stock Alert ও `variation_name`
+- [ ] `server/database/migrations/product_reviews.sql` *(NEW)* — phpMyAdmin-এ একবার চালান।
+- [ ] `server/api/V1/Admin/dashboard/stock-alert.php` — Dashboard Low Stock Alert-এ combo পণ্যের ডাইনামিক কম্পোনেন্ট স্টক (`MIN(FLOOR(comp_stock / comp_qty))`) হিসাব।
+- [ ] *(আগের তালিকাভুক্ত `server/api/V1/User/portal/reviews.php`-এ missing table `42S02` গার্ড এবং `server/api/V1/Admin/sales/online-orders.php`-এ `variation_id`/`variation_name` রিটার্ন যুক্ত করা হয়েছে।)*
+
+---
+
+**মোট:** **৪টি SQL Migration** + **৯৯টি PHP ফাইল** (১৩টি নতুন PHP ফাইল সহ)।  
+**সর্বশেষ যাচাই:** Live E2E QA ফিক্সের **৩ / ৩টি** PHP ফাইলে `php -l` পাস (`FAIL=0`); `admin` বিল্ড (`7.92s`) ও `user` বিল্ড (`4.10s`) পাস।

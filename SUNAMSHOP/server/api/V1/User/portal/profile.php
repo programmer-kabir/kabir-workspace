@@ -14,7 +14,8 @@ $pdo      = Database::connection();
 $firstName = trim((string) ($input['first_name'] ?? ''));
 $lastName  = trim((string) ($input['last_name'] ?? ''));
 $email     = trim((string) ($input['email'] ?? ''));
-$phone     = preg_replace('/[\s-]+/', '', trim((string) ($input['phone'] ?? ''))) ?? '';
+$rawPhone  = trim((string) ($input['phone'] ?? ''));
+$phone     = $rawPhone !== '' ? InvestorService::normalizeBdPhone($rawPhone) : '';
 $language  = in_array($input['language'] ?? '', ['bn', 'en'], true) ? $input['language'] : 'bn';
 
 if ($firstName === '') {
@@ -25,7 +26,7 @@ if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
     Response::error('Invalid email address.', 422);
 }
 
-if ($phone !== '' && preg_match('/^(\+?88)?01[3-9]\d{8}$/', $phone) !== 1) {
+if ($phone !== '' && preg_match('/^01[3-9]\d{8}$/', $phone) !== 1) {
     Response::error('Invalid Bangladeshi mobile number.', 422);
 }
 

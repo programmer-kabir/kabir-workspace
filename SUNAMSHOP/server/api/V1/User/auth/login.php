@@ -32,14 +32,17 @@ if ((int) $lockStmt->fetchColumn() === 1) {
     Response::error('Too many failed attempts. Account is temporarily locked for 15 minutes.', 423);
 }
 
-// Block unapproved lead-only accounts from signing into the User Portal
-$roleNames = (array) ($user['role_names'] ?? []);
-if (!in_array('customer', $roleNames, true) && in_array('investor', $roleNames, true)) {
-    $leadChk = $pdo->prepare('SELECT status FROM investors WHERE user_id = :uid ORDER BY id DESC LIMIT 1');
-    $leadChk->execute([':uid' => (int) $user['id']]);
-    if ((string) $leadChk->fetchColumn() === 'lead') {
-        Response::error('Your inquiry is awaiting admin review. Login is not enabled yet.', 403);
-    }
+// Block unapproved lead-only accounts (even if legacy rows have allow_login = 1)
+$leadChk = $pdo->prepare(
+    "SELECT
+        EXISTS(SELECT 1 FROM investors WHERE user_id = :uid1 AND status = 'lead') AS has_lead,
+        EXISTS(SELECT 1 FROM investors WHERE user_id = :uid2 AND status <> 'lead') AS has_non_lead,
+        EXISTS(SELECT 1 FROM transactions t INNER JOIN contacts c ON c.id = t.contact_id WHERE c.user_id = :uid3) AS has_orders"
+);
+$leadChk->execute([':uid1' => (int) $user['id'], ':uid2' => (int) $user['id'], ':uid3' => (int) $user['id']]);
+$leadState = $leadChk->fetch(PDO::FETCH_ASSOC) ?: [];
+if ((int) ($leadState['has_lead'] ?? 0) === 1 && (int) ($leadState['has_non_lead'] ?? 0) === 0 && (int) ($leadState['has_orders'] ?? 0) === 0) {
+    Response::error('Your inquiry is awaiting admin review. Login is not enabled yet.', 403);
 }
 
 if (!password_verify($password, (string) $user['password'])) {

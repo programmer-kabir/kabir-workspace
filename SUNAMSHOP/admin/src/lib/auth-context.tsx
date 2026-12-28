@@ -121,6 +121,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     void refreshMe();
   }, []);
 
+  useEffect(() => {
+    const onUnauthorized = () => {
+      setUser(null);
+      setBusiness(null);
+      setLocations([]);
+      setPermissions([]);
+    };
+    window.addEventListener('sunamshop:unauthorized', onUnauthorized);
+    return () => window.removeEventListener('sunamshop:unauthorized', onUnauthorized);
+  }, []);
+
   const login = async (username: string, password: string) => {
     const data = await apiRequest<{
       token: string;

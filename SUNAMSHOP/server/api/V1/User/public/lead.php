@@ -80,6 +80,9 @@ try {
     error_log('Public lead PDO error: ' . $e->getMessage());
     InvestorService::jsonError('তথ্য জমা দেওয়া যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।', 500);
 } catch (Throwable $e) {
+    if ($e instanceof RuntimeException && (int) $e->getCode() === 409) {
+        InvestorService::jsonError($e->getMessage(), 409);
+    }
     error_log('Public lead error: ' . $e->getMessage());
     InvestorService::jsonError('তথ্য প্রক্রিয়াকরণে সমস্যা হয়েছে।', 500);
 }

@@ -185,13 +185,14 @@ $result = Database::transaction(function (PDO $db) use (
         'investor_discount_percent' => $invDiscPct,
         'investor_discount_amount'  => $invDiscAmt,
         'final_total'               => $finalTotal,
+        'item_count'                => count($resolvedLines),
     ];
 });
 
 if (class_exists('NotificationService')) {
     $custName = trim((string) ($authUser['name'] ?? $authUser['first_name'] ?? 'Customer'));
     $custMob  = trim((string) ($authUser['phone'] ?? $authUser['mobile'] ?? ''));
-    $itemCnt  = count($resolvedLines);
+    $itemCnt  = (int) ($result['item_count'] ?? 0);
     $payLabel = ucfirst(str_replace('_', ' ', $payMethod !== '' ? $payMethod : 'cash'));
     $amtStr   = number_format((float) $result['final_total'], 0);
     $whoStr   = $custMob !== '' ? "{$custName} ({$custMob})" : $custName;

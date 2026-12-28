@@ -23,8 +23,8 @@ if ($socketId === '' || $channelName !== $expectedChannel) {
     Response::error('Forbidden channel subscription.', 403);
 }
 
-$key    = (string) ($_ENV['PUSHER_KEY'] ?? getenv('PUSHER_KEY') ?: '');
-$secret = (string) ($_ENV['PUSHER_SECRET'] ?? getenv('PUSHER_SECRET') ?: '');
+$key    = (string) Config::get('PUSHER_KEY', (string) ($_ENV['PUSHER_KEY'] ?? getenv('PUSHER_KEY') ?: ''));
+$secret = (string) Config::get('PUSHER_SECRET', (string) ($_ENV['PUSHER_SECRET'] ?? getenv('PUSHER_SECRET') ?: ''));
 if ($key === '' || $secret === '') {
     Response::error('Realtime service is not configured.', 503);
 }

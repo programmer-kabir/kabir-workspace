@@ -270,6 +270,9 @@ try {
         $pdo->rollBack();
     }
     InvestorService::cleanupFiles($storedFiles);
+    if ($e instanceof RuntimeException && (int) $e->getCode() === 409) {
+        InvestorService::jsonError($e->getMessage(), 409);
+    }
     error_log('Book slot error: ' . $e->getMessage());
     InvestorService::jsonError('আবেদন প্রক্রিয়াকরণে সমস্যা হয়েছে।', 500);
 }

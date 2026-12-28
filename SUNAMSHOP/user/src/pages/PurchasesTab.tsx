@@ -628,10 +628,11 @@ export function PurchasesTab({ onReorder }: { onReorder?: () => void } = {}) {
                             .map(
                               (it, idx) => {
                                 const vn = formatVar(it.variation_name);
+                                const retQty = Number(it.quantity_returned || 0);
                                 return `
                         <tr>
                           <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:center;">${idx + 1}</td>
-                          <td style="padding:8px;border-bottom:1px solid #e2e8f0;">${esc(it.product_name)}${vn ? ` <span style="color:#4338ca;font-size:11px;font-weight:600;">· ${esc(vn)}</span>` : ''} <span style="color:#64748b;font-size:11px;">(${esc(it.sku)})</span></td>
+                          <td style="padding:8px;border-bottom:1px solid #e2e8f0;">${esc(it.product_name)}${vn ? ` <span style="color:#4338ca;font-size:11px;font-weight:600;">· ${esc(vn)}</span>` : ''} <span style="color:#64748b;font-size:11px;">(${esc(it.sku)})</span>${retQty > 0 ? `<div style="color:#b45309;font-size:10px;font-weight:600;">${bn ? `রিটার্ন: ${retQty}` : `Returned: ${retQty}`}</div>` : ''}</td>
                           <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:center;">${Number(it.quantity)}</td>
                           <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:right;">৳ ${Number(it.unit_price_inc_tax).toFixed(2)}</td>
                           <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:600;">৳ ${Number(it.line_total).toFixed(2)}</td>

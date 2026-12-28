@@ -28,10 +28,13 @@ if ($type === 'profile_photo') {
         ? ($baseDir . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, ltrim($filename, '/')))
         : ($baseDir . DIRECTORY_SEPARATOR . basename($filename));
     $realTarget = realpath($candidate);
+    $expectedPrefix = $isPublicUpload
+        ? ($realBase . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR)
+        : ($realBase . DIRECTORY_SEPARATOR);
     if (
         $realBase === false ||
         $realTarget === false ||
-        !str_starts_with($realTarget, $realBase . DIRECTORY_SEPARATOR) ||
+        !str_starts_with($realTarget, $expectedPrefix) ||
         !is_file($realTarget)
     ) {
         Response::error('Profile photo file missing.', 404);

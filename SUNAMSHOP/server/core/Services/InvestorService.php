@@ -159,13 +159,17 @@ final class InvestorService
 
         // Fallback: support Bearer token auth from the User Portal (cards, certificates, contracts)
         $authHeader = (string) ($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
+        if ($authHeader === '' && function_exists('getallheaders')) {
+            $headers = getallheaders();
+            $authHeader = (string) ($headers['Authorization'] ?? $headers['authorization'] ?? '');
+        }
         if (preg_match('/^Bearer\s+(.+)$/i', $authHeader)) {
             $authUser = AuthMiddleware::requireAuth('user');
             $pdo = Database::connection();
             $stmt = $pdo->prepare(
                 "SELECT id FROM investors
                  WHERE user_id = :uid
-                 ORDER BY FIELD(status, 'approved', 'pending', 'rejected', 'expired'), id DESC
+                 ORDER BY FIELD(status, 'approved', 'pending', 'rejected', 'expired', 'lead'), id DESC
                  LIMIT 1"
             );
             $stmt->execute([':uid' => (int) $authUser['id']]);
@@ -270,7 +274,7 @@ final class InvestorService
         }
 
         if ($userId > 0 && !$allowExistingUser) {
-            throw new RuntimeException('এই মোবাইল নম্বর বা ইমেইল দিয়ে ইতিমধ্যে একটি অ্যাকাউন্ট রয়েছে। অনুগ্রহ করে লগইন করুন অথবা অ্যাডমিনের সাথে যোগাযোগ করুন।');
+            throw new RuntimeException('এই মোবাইল নম্বর বা ইমেইল দিয়ে ইতিমধ্যে একটি অ্যাকাউন্ট রয়েছে। অনুগ্রহ করে লগইন করুন অথবা অ্যাডমিনের সাথে যোগাযোগ করুন।', 409);
         }
 
         if ($userId <= 0) {

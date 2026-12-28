@@ -1,5 +1,7 @@
 export interface OnlineOrderItem {
   id: number;
+  variation_id?: number;
+  variation_name?: string | null;
   product_name: string;
   sku: string;
   quantity: string;

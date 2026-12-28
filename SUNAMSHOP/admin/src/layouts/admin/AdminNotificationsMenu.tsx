@@ -13,6 +13,20 @@ export function AdminNotificationsMenu({ isBn }: { isBn: boolean }) {
   const [notifOpen, setNotifOpen] = useState(false);
   const [liveToast, setLiveToast] = useState<{ title: string; message: string } | null>(null);
   const notifRef = useRef<HTMLDivElement | null>(null);
+  const isBnRef = useRef(isBn);
+  const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    isBnRef.current = isBn;
+  }, [isBn]);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const pusherKey = String(import.meta.env.VITE_PUSHER_KEY ?? '').trim();
@@ -31,17 +45,24 @@ export function AdminNotificationsMenu({ isBn }: { isBn: boolean }) {
     channel.bind('notification', (payload: { title_bn?: string; title_en?: string; message_bn?: string; message_en?: string }) => {
       void qc.invalidateQueries({ queryKey: ['admin-notifications'] });
       void qc.invalidateQueries({ queryKey: ['admin-online-orders'] });
-      const title = isBn ? (payload?.title_bn || payload?.title_en || 'New Notification') : (payload?.title_en || payload?.title_bn || 'New Notification');
-      const message = isBn ? (payload?.message_bn || payload?.message_en || '') : (payload?.message_en || payload?.message_bn || '');
+      const bn = isBnRef.current;
+      const title = bn ? (payload?.title_bn || payload?.title_en || 'New Notification') : (payload?.title_en || payload?.title_bn || 'New Notification');
+      const message = bn ? (payload?.message_bn || payload?.message_en || '') : (payload?.message_en || payload?.message_bn || '');
       setLiveToast({ title, message });
-      window.setTimeout(() => setLiveToast(null), 5000);
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      toastTimerRef.current = window.setTimeout(() => {
+        setLiveToast(null);
+        toastTimerRef.current = null;
+      }, 5000);
     });
     return () => {
       channel.unbind_all();
       pusher.unsubscribe(channelName);
       pusher.disconnect();
     };
-  }, [qc, isBn, business?.id]);
+  }, [qc, business?.id]);
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => {

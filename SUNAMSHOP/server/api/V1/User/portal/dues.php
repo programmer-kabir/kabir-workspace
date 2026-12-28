@@ -79,15 +79,17 @@ if (!empty($contacts)) {
     ];
 
     $dueStmt = $pdo->prepare(
-        "SELECT t.id, t.invoice_no, t.transaction_date, t.final_total, t.payment_status,
-                COALESCE((SELECT SUM(tp.amount) FROM transaction_payments tp WHERE tp.transaction_id = t.id), 0) AS paid_amount
-         FROM transactions t
-         WHERE t.business_id = ?
-           AND t.contact_id IN ({$inPlaceholders})
-           AND t.type = 'sell'
-           AND t.status = 'final'
-         HAVING paid_amount < (t.final_total - 0.009)
-         ORDER BY t.transaction_date ASC, t.id ASC"
+        "SELECT * FROM (
+            SELECT t.id, t.invoice_no, t.transaction_date, t.final_total, t.payment_status,
+                   COALESCE((SELECT SUM(tp.amount) FROM transaction_payments tp WHERE tp.transaction_id = t.id), 0) AS paid_amount
+            FROM transactions t
+            WHERE t.business_id = ?
+              AND t.contact_id IN ({$inPlaceholders})
+              AND t.type = 'sell'
+              AND t.status = 'final'
+        ) d
+        WHERE d.paid_amount < (d.final_total - 0.009)
+        ORDER BY d.transaction_date ASC, d.id ASC"
     );
     $dueStmt->execute(array_merge([$businessId], $contactIds));
     $dueInvoices = $dueStmt->fetchAll(PDO::FETCH_ASSOC);

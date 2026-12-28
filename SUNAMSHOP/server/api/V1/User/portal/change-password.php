@@ -13,7 +13,7 @@ $input    = Response::requestJson();
 $currentPassword = (string) ($input['current_password'] ?? '');
 $newPassword     = (string) ($input['new_password'] ?? '');
 
-if ($currentPassword === '' || strlen($newPassword) < 8) {
+if ($currentPassword === '' || mb_strlen($newPassword) < 8) {
     Response::error('Current password and a new password (min 8 characters) are required.', 422);
 }
 
@@ -31,14 +31,10 @@ $pdo->prepare('UPDATE users SET password = :pw, updated_at = NOW() WHERE id = :i
     ->execute([':pw' => $newHash, ':id' => $userId]);
 
 // Revoke all other user portal sessions after password change (keep current active session)
-$authHeader = (string) ($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
-$currentTokenHash = '';
-if (preg_match('/^Bearer\s+(.+)$/i', $authHeader, $m)) {
-    $currentTokenHash = hash('sha256', trim($m[1]));
-}
-if ($currentTokenHash !== '') {
-    $pdo->prepare("DELETE FROM personal_access_tokens WHERE user_id = :uid AND guard_scope = 'user' AND token_hash <> :th")
-        ->execute([':uid' => $userId, ':th' => $currentTokenHash]);
+$currentTokenId = (int) ($authUser['current_token_id'] ?? 0);
+if ($currentTokenId > 0) {
+    $pdo->prepare("DELETE FROM personal_access_tokens WHERE user_id = :uid AND guard_scope = 'user' AND id <> :tid")
+        ->execute([':uid' => $userId, ':tid' => $currentTokenId]);
 } else {
     $pdo->prepare("DELETE FROM personal_access_tokens WHERE user_id = :uid AND guard_scope = 'user'")
         ->execute([':uid' => $userId]);

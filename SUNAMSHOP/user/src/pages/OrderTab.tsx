@@ -264,6 +264,15 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
     });
   };
 
+  const variantsQuery = useQuery({
+    queryKey: ['product-variants', detailProduct?.product_id],
+    enabled: Boolean(detailProduct?.product_id),
+    queryFn: () =>
+      userApi<{ products: CatalogProduct[] }>(
+        `/portal/catalog.php?product_id=${detailProduct?.product_id}`
+      ),
+  });
+
   const reviewsQuery = useQuery({
     queryKey: ['product-reviews', detailProduct?.product_id],
     enabled: Boolean(detailProduct?.product_id),
@@ -391,30 +400,61 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
   // Keep localStorage cart items synced with latest server prices & stock
   useEffect(() => {
     if (products.length === 0) return;
-    setCart((prev) => {
-      if (prev.length === 0) return prev;
-      let changed = false;
-      const next = prev.map((item) => {
-        const fresh = products.find((p) => p.variation_id === item.variation_id);
-        if (!fresh) return item;
-        const maxQty = fresh.enable_stock === 1 ? Math.max(0, fresh.stock_qty) : item.qty;
-        const clampedQty = fresh.enable_stock === 1 ? Math.min(item.qty, maxQty) : item.qty;
-        if (
-          fresh.price !== item.price ||
-          fresh.stock_qty !== item.stock_qty ||
-          fresh.enable_stock !== item.enable_stock ||
-          fresh.name !== item.name ||
-          fresh.name_en !== item.name_en ||
-          fresh.variation_name !== item.variation_name ||
-          clampedQty !== item.qty
-        ) {
-          changed = true;
-          return { ...fresh, qty: clampedQty };
-        }
-        return item;
-      }).filter((it) => it.qty > 0);
-      return changed ? next : prev;
-    });
+    const removedNames: string[] = [];
+    const adjustedNames: string[] = [];
+    let didChange = false;
+
+    const synced = cart.map((item) => {
+      const fresh = products.find((p) => p.variation_id === item.variation_id);
+      if (!fresh) return item;
+      const maxQty = fresh.enable_stock === 1 ? Math.max(0, fresh.stock_qty) : item.qty;
+      const clampedQty = fresh.enable_stock === 1 ? Math.min(item.qty, maxQty) : item.qty;
+      const label = (lang === 'en' && fresh.name_en ? fresh.name_en : fresh.name) || item.name;
+      if (clampedQty <= 0) {
+        removedNames.push(label);
+        didChange = true;
+        return { ...fresh, qty: 0 };
+      }
+      if (clampedQty < item.qty) {
+        adjustedNames.push(`${label} (${clampedQty})`);
+      }
+      if (
+        fresh.price !== item.price ||
+        fresh.stock_qty !== item.stock_qty ||
+        fresh.enable_stock !== item.enable_stock ||
+        fresh.name !== item.name ||
+        fresh.name_en !== item.name_en ||
+        fresh.variation_name !== item.variation_name ||
+        clampedQty !== item.qty
+      ) {
+        didChange = true;
+        return { ...fresh, qty: clampedQty };
+      }
+      return item;
+    }).filter((it) => it.qty > 0);
+
+    if (didChange) {
+      setCart(synced);
+    }
+    if (removedNames.length > 0 || adjustedNames.length > 0) {
+      const parts: string[] = [];
+      if (removedNames.length > 0) {
+        parts.push(
+          bn
+            ? `স্টক শেষ হওয়ায় কার্ট থেকে সরানো হয়েছে: ${removedNames.join(', ')}`
+            : `Removed from cart (out of stock): ${removedNames.join(', ')}`
+        );
+      }
+      if (adjustedNames.length > 0) {
+        parts.push(
+          bn
+            ? `স্টক অনুযায়ী পরিমাণ কমানো হয়েছে: ${adjustedNames.join(', ')}`
+            : `Quantity adjusted to available stock: ${adjustedNames.join(', ')}`
+        );
+      }
+      setFeedback({ type: 'err', text: parts.join(' · ') });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [products]);
   const visibleProducts = products
     .filter((p) => {
@@ -618,6 +658,9 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
   };
 
   if (detailProduct) {
+    const variants = (variantsQuery.data?.products ?? []).filter(
+      (v) => v.product_id === detailProduct.product_id
+    );
     const inCartQty = cart.find((c) => c.variation_id === detailProduct.variation_id)?.qty ?? 0;
     const isOut = detailProduct.enable_stock === 1 && detailProduct.stock_qty <= 0;
     const title = lang === 'en' && detailProduct.name_en ? detailProduct.name_en : detailProduct.name;
@@ -698,6 +741,41 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
               <div className="mt-3 text-2xl sm:text-3xl font-black tabular-nums text-indigo-700">
                 {formatMoney(detailProduct.price)}
               </div>
+
+              {variants.length > 1 && (
+                <div className="mt-4">
+                  <div className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-400">
+                    {bn ? 'ভ্যারিয়েন্ট বেছে নিন' : 'Select Variation'}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {variants.map((v) => {
+                      const active = v.variation_id === detailProduct.variation_id;
+                      const vLabel = formatVariationLabel(v.variation_name) ?? v.sku;
+                      const vOut = v.enable_stock === 1 && v.stock_qty <= 0;
+                      return (
+                        <button
+                          key={v.variation_id}
+                          type="button"
+                          onClick={() => setDetailProduct(v)}
+                          className={`flex flex-col items-start rounded-xl border px-3 py-2 text-left transition cursor-pointer ${
+                            active
+                              ? 'border-indigo-600 bg-indigo-50 text-indigo-900 ring-2 ring-indigo-500/20'
+                              : vOut
+                                ? 'border-slate-200 bg-slate-50 text-slate-400 hover:border-slate-300'
+                                : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/40'
+                          }`}
+                        >
+                          <span className="text-xs font-bold">{vLabel}</span>
+                          <span className="text-[11px] font-semibold tabular-nums">
+                            {formatMoney(v.price)}
+                            {vOut ? ` · ${bn ? 'শেষ' : 'Out'}` : ` · ${v.stock_qty}`}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               <div className="mt-5">
                 <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400">

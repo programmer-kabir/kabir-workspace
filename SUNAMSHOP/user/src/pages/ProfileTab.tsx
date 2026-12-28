@@ -37,6 +37,7 @@ export function ProfileTab() {
     setPhone(user.phone ?? '');
     setEmail(user.email ?? '');
     setLanguage(user.language === 'en' ? 'en' : 'bn');
+    setRemovePhoto(false);
   }, [user]);
 
   useEffect(() => {
