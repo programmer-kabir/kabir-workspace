@@ -50,6 +50,8 @@ Database::transaction(function (PDO $db) use ($id, $businessId, $authUser): void
         }
     }
 
+    OfferService::releaseCouponOnCancel($db, $businessId, $id);
+    RewardCreditService::reverseTransactionCredits($db, $businessId, $id, 'sale_deleted', (int) $authUser['id']);
     AccountService::deleteEntriesForTransaction($db, $businessId, $id);
     $db->prepare('DELETE FROM cash_register_transactions WHERE transaction_id = :tx AND transaction_type = "sell"')
        ->execute([':tx' => $id]);

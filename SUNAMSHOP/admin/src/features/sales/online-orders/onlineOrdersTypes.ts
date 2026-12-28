@@ -5,8 +5,11 @@ export interface OnlineOrderItem {
   product_name: string;
   sku: string;
   quantity: string;
+  unit_price_before_discount?: string;
   unit_price_inc_tax: string;
   line_total: string;
+  sell_line_note?: string | null;
+  is_free_gift?: boolean;
 }
 
 export interface OnlineOrderPayment {
@@ -32,6 +35,11 @@ export interface OnlineOrderRow {
   tax_id: number | null;
   tax_amount: number;
   shipping_charges: number;
+  coupon_code?: string | null;
+  free_shipping_applied?: boolean;
+  reward_credits_earned?: number;
+  reward_credits_redeemed?: number;
+  reward_credit_discount?: number;
   investor_discount_percent: number;
   investor_discount_amount: number;
   final_total: number;

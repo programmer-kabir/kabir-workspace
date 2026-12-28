@@ -208,6 +208,9 @@ $result = Database::transaction(function (PDO $db) use ($businessId, $contactId,
         $newPaid = $info['already_paid'] + $payHere;
         $newStatus = $newPaid >= $info['final_total'] - 0.01 ? 'paid' : 'partial';
         $updTxStmt->execute([':ps' => $newStatus, ':id' => $txId, ':biz' => $businessId]);
+        if ($side === 'customer' && $newStatus === 'paid') {
+            RewardCreditService::maybeAwardOrderCredits($db, $businessId, $txId, (int) $authUser['id']);
+        }
 
         $allocated += $payHere;
         $remaining = round($remaining - $payHere, 2);

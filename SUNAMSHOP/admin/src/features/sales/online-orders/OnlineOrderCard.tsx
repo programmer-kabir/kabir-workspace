@@ -66,6 +66,26 @@ export function OnlineOrderCard({
                 ★ Investor
               </span>
             )}
+            {order.coupon_code && (
+              <span className="rounded-full bg-purple-50 px-2.5 py-0.5 text-[11px] font-bold text-purple-700 border border-purple-200 font-mono">
+                Coupon: {order.coupon_code}
+              </span>
+            )}
+            {order.free_shipping_applied && (
+              <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 border border-emerald-200">
+                Free Delivery
+              </span>
+            )}
+            {(order.reward_credits_redeemed ?? 0) > 0 && (
+              <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800 border border-amber-200">
+                Credit Used: {order.reward_credits_redeemed} cr (-{fmtBDT2(order.reward_credit_discount ?? 0)})
+              </span>
+            )}
+            {(order.reward_credits_earned ?? 0) > 0 && (
+              <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 border border-emerald-200">
+                +{order.reward_credits_earned} cr Earned
+              </span>
+            )}
           </div>
           <div className="mt-1 text-xs text-slate-500">
             {order.customer_name || 'Customer'} ({order.customer_mobile || 'N/A'}) · {order.transaction_date}
@@ -100,6 +120,11 @@ export function OnlineOrderCard({
             )}
             {order.shipping_charges > 0 && (
               <div className="text-[10px] text-slate-500">Shipping: +{fmtBDT2(order.shipping_charges)}</div>
+            )}
+            {(order.reward_credit_discount ?? 0) > 0 && (
+              <div className="text-[10px] font-semibold text-amber-700">
+                Reward Credit: -{fmtBDT2(order.reward_credit_discount ?? 0)} ({order.reward_credits_redeemed ?? 0} cr)
+              </div>
             )}
             {(order.investor_discount_amount ?? 0) > 0 && (
               <div className="text-[10px] font-semibold text-emerald-700">
@@ -190,6 +215,11 @@ export function OnlineOrderCard({
               return (
               <tr key={it.id}>
                 <td className="py-1.5 font-medium text-slate-800">
+                  {it.is_free_gift && (
+                    <span className="mr-1.5 inline-flex rounded bg-emerald-600 px-1.5 py-0.5 text-[9.5px] font-extrabold text-white">
+                      FREE
+                    </span>
+                  )}
                   {it.product_name}
                   {showVar && (
                     <span className="ml-1.5 rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">
@@ -199,8 +229,16 @@ export function OnlineOrderCard({
                   <span className="text-slate-400">({it.sku})</span>
                 </td>
                 <td className="py-1.5 text-right">{Number(it.quantity)}</td>
-                <td className="py-1.5 text-right">৳ {Number(it.unit_price_inc_tax)}</td>
-                <td className="py-1.5 text-right font-semibold">৳ {it.line_total}</td>
+                <td className="py-1.5 text-right">
+                  {it.is_free_gift ? (
+                    <span className="font-bold text-emerald-700">৳ 0</span>
+                  ) : (
+                    `৳ ${Number(it.unit_price_inc_tax)}`
+                  )}
+                </td>
+                <td className="py-1.5 text-right font-semibold">
+                  {it.is_free_gift ? <span className="text-emerald-700">৳ 0.00</span> : `৳ ${it.line_total}`}
+                </td>
               </tr>
               );
             })}

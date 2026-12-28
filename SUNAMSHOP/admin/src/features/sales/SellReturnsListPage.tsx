@@ -36,6 +36,8 @@ export function SellReturnsListPage() {
   const [retLocId, setRetLocId] = useState<number>(() => locations[0]?.id ?? 1);
   const [retCustId, setRetCustId] = useState<number>(0);
   const [parentSaleId, setParentSaleId] = useState<number | null>(null);
+  const [parentRcRedeemed, setParentRcRedeemed] = useState(0);
+  const [parentRcDiscount, setParentRcDiscount] = useState(0);
   const [retItems, setRetItems] = useState<ReturnLineDraft[]>([]);
   const [paidAmount, setPaidAmount] = useState('0');
   const [payMethod, setPayMethod] = useState('cash');
@@ -51,7 +53,13 @@ export function SellReturnsListPage() {
       const sid = Number(parentSaleParam);
       if (sid > 0) {
         apiRequest<{
-          sale: { id: number; location_id: number; contact_id: number };
+          sale: {
+            id: number;
+            location_id: number;
+            contact_id: number;
+            reward_credits_redeemed?: string | number;
+            reward_credit_discount?: string | number;
+          };
           lines: {
             id: number;
             product_id: number;
@@ -60,22 +68,29 @@ export function SellReturnsListPage() {
             quantity: string;
             quantity_returned: string;
             unit_price_inc_tax: string;
+            sell_line_note?: string | null;
           }[];
         }>(`/sales/show?id=${sid}`).then((res) => {
           setParentSaleId(res.sale.id);
+          setParentRcRedeemed(Number(res.sale.reward_credits_redeemed ?? 0));
+          setParentRcDiscount(Number(res.sale.reward_credit_discount ?? 0));
           setRetLocId(res.sale.location_id);
           setRetCustId(res.sale.contact_id);
           setRetItems(
             res.lines
               .map((l) => {
                 const avail = Math.max(0, Number(l.quantity) - Number(l.quantity_returned || 0));
+                const isGift =
+                  Number(l.unit_price_inc_tax) <= 0.0001 ||
+                  String(l.sell_line_note ?? '').trim().startsWith('[FREE:BXGY#');
                 return {
                   product_id: l.product_id,
                   variation_id: l.variation_id,
                   sell_line_id: l.id,
                   name: l.product_name,
                   quantity: avail,
-                  unit_price: Number(l.unit_price_inc_tax),
+                  unit_price: isGift ? 0 : Number(l.unit_price_inc_tax),
+                  is_free_gift: isGift,
                 };
               })
               .filter((x) => x.quantity > 0)
@@ -276,7 +291,13 @@ export function SellReturnsListPage() {
       <CreateSellReturnModal
         isBn={isBn}
         open={modalOpen}
-        onClose={() => setModalOpen(false)}
+        onClose={() => {
+          setModalOpen(false);
+          setParentRcRedeemed(0);
+          setParentRcDiscount(0);
+        }}
+        parentRcRedeemed={parentRcRedeemed}
+        parentRcDiscount={parentRcDiscount}
         error={error}
         saving={saving}
         locations={locations}

@@ -11,6 +11,8 @@ interface CreateSellReturnModalProps {
   isBn: boolean;
   open: boolean;
   onClose: () => void;
+  parentRcRedeemed?: number;
+  parentRcDiscount?: number;
   error: string | null;
   saving: boolean;
   locations: { id: number; name: string }[];
@@ -36,6 +38,8 @@ export function CreateSellReturnModal({
   isBn,
   open,
   onClose,
+  parentRcRedeemed = 0,
+  parentRcDiscount = 0,
   error,
   saving,
   locations,
@@ -67,6 +71,20 @@ export function CreateSellReturnModal({
         {error && (
           <div className="bg-rose-500/10 border border-rose-500/25 text-rose-600 rounded-xl p-2.5 font-medium">
             {error}
+          </div>
+        )}
+        {parentRcDiscount > 0 && (
+          <div className="bg-amber-50 border border-amber-300 text-amber-900 rounded-xl p-2.5 font-semibold">
+            {isBn
+              ? `সতর্কতা: এই ইনভয়েসে ${parentRcRedeemed} Reward Credit (${formatBDT(parentRcDiscount)}) ব্যবহৃত হয়েছিল — নগদ রিফান্ড করার সময় ${formatBDT(parentRcDiscount)} কম দিন!`
+              : `Warning: Customer used ${parentRcRedeemed} Reward Credit (${formatBDT(parentRcDiscount)}) on this invoice — reduce cash refund by ${formatBDT(parentRcDiscount)}!`}
+          </div>
+        )}
+        {retItems.some((x) => x.is_free_gift) && (
+          <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-xl p-2.5 font-semibold">
+            {isBn
+              ? 'সতর্কতা: এই ইনভয়েসে Buy X Get Y ফ্রি গিফট পণ্য আছে। মূল পণ্য ফেরত নিলে ফ্রি গিফটটিও যাচাই করে নিন (ফ্রি গিফটের রিফান্ড মূল্য ৳ 0.00 লক করা)।'
+              : 'Warning: This invoice contains Buy X Get Y free gift item(s). Check gift return when refunding paid items (free gift price is locked to ৳ 0.00).'}
           </div>
         )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -119,7 +137,14 @@ export function CreateSellReturnModal({
               ) : (
                 retItems.map((it, idx) => (
                   <tr key={idx}>
-                    <td className="py-2 px-3 font-medium">{it.name}</td>
+                    <td className="py-2 px-3 font-medium">
+                      {it.is_free_gift && (
+                        <span className="mr-1.5 inline-flex rounded bg-emerald-600 px-1.5 py-0.5 text-[9.5px] font-extrabold text-white">
+                          FREE
+                        </span>
+                      )}
+                      {it.name}
+                    </td>
                     <td className="py-2 px-3">
                       <input
                         type="number"
@@ -141,7 +166,8 @@ export function CreateSellReturnModal({
                         type="number"
                         step="0.01"
                         min="0"
-                        value={it.unit_price}
+                        disabled={Boolean(it.is_free_gift)}
+                        value={it.is_free_gift ? 0 : it.unit_price}
                         onChange={(e) =>
                           setRetItems((prev) =>
                             prev.map((x, i) =>
@@ -149,7 +175,7 @@ export function CreateSellReturnModal({
                             )
                           )
                         }
-                        className="w-full px-2 py-1.5 border border-slate-500/20 bg-slate-500/5 rounded-lg ss-num"
+                        className="w-full px-2 py-1.5 border border-slate-500/20 bg-slate-500/5 rounded-lg ss-num disabled:opacity-60"
                       />
                     </td>
                     <td className="py-2 px-3 text-right font-bold ss-num">

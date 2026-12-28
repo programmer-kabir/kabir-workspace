@@ -105,21 +105,49 @@ if ($method === 'POST') {
 
         $subTotal = 0.0;
         $parsed   = [];
+        $lockedParents = [];
         foreach ($itemsRaw as $item) {
             $pid  = (int) ($item['product_id'] ?? 0);
             $vid  = (int) ($item['variation_id'] ?? 0);
             $qty  = (float) ($item['quantity'] ?? 0);
-            $up   = (float) ($item['unit_price'] ?? 0);
+            $up   = max(0.0, (float) ($item['unit_price'] ?? 0));
+            $slid = !empty($item['sell_line_id']) ? (int) $item['sell_line_id'] : null;
             if ($pid <= 0 || $vid <= 0 || $qty <= 0) {
                 continue;
             }
+
+            if ($parentId) {
+                if ($slid) {
+                    $chkStmt = $db->prepare('SELECT id, quantity, quantity_returned, unit_price_inc_tax, sell_line_note FROM transaction_sell_lines WHERE id = :slid AND transaction_id = :ptx LIMIT 1 FOR UPDATE');
+                    $chkStmt->execute([':slid' => $slid, ':ptx' => $parentId]);
+                    $pLine = $chkStmt->fetch(PDO::FETCH_ASSOC);
+                } else {
+                    $dupStmt = $db->prepare('SELECT id, quantity, quantity_returned, unit_price_inc_tax, sell_line_note FROM transaction_sell_lines WHERE transaction_id = :ptx AND variation_id = :vid FOR UPDATE');
+                    $dupStmt->execute([':ptx' => $parentId, ':vid' => $vid]);
+                    $matches = $dupStmt->fetchAll(PDO::FETCH_ASSOC);
+                    if (count($matches) > 1) {
+                        Response::error('This invoice has both paid and free gift lines for the same product. Please specify sell_line_id.', 422);
+                    }
+                    $pLine = $matches[0] ?? false;
+                }
+                if (!$pLine) {
+                    Response::error('Return item does not belong to parent sale.', 422);
+                }
+                // Lock refund price to ৳0 for BXGY free gift lines (prevents client refund manipulation)
+                if ((float) ($pLine['unit_price_inc_tax'] ?? 0) <= 0.0001 || OfferService::isFreeGiftNote($pLine['sell_line_note'] ?? null)) {
+                    $up = 0.0;
+                }
+                $lockedParents[] = $pLine;
+                $slid = (int) $pLine['id'];
+            }
+
             $subTotal += $qty * $up;
             $parsed[] = [
                 'product_id'   => $pid,
                 'variation_id' => $vid,
                 'quantity'     => $qty,
                 'unit_price'   => $up,
-                'sell_line_id' => !empty($item['sell_line_id']) ? (int) $item['sell_line_id'] : null,
+                'sell_line_id' => $slid,
             ];
         }
         if (empty($parsed)) {
@@ -174,6 +202,7 @@ if ($method === 'POST') {
              WHERE v.id = :vid AND p.id = :pid AND p.business_id = :biz LIMIT 1'
         );
 
+        $parentIdx = 0;
         foreach ($parsed as $l) {
             $ownChk->execute([':vid' => $l['variation_id'], ':pid' => $l['product_id'], ':biz' => $businessId]);
             if (!$ownChk->fetchColumn()) {
@@ -190,18 +219,7 @@ if ($method === 'POST') {
             ]);
 
             if ($parentId) {
-                $chkStmt = $l['sell_line_id']
-                    ? $db->prepare('SELECT id, quantity, quantity_returned FROM transaction_sell_lines WHERE id = :slid AND transaction_id = :ptx LIMIT 1 FOR UPDATE')
-                    : $db->prepare('SELECT id, quantity, quantity_returned FROM transaction_sell_lines WHERE transaction_id = :ptx AND variation_id = :vid LIMIT 1 FOR UPDATE');
-                $chkStmt->execute(
-                    $l['sell_line_id']
-                        ? [':slid' => $l['sell_line_id'], ':ptx' => $parentId]
-                        : [':ptx' => $parentId, ':vid' => $l['variation_id']]
-                );
-                $pLine = $chkStmt->fetch();
-                if (!$pLine) {
-                    Response::error('Return item does not belong to parent sale.', 422);
-                }
+                $pLine = $lockedParents[$parentIdx++];
                 $returnable = max(0.0, (float) $pLine['quantity'] - (float) $pLine['quantity_returned']);
                 if ($l['quantity'] > $returnable + 0.0001) {
                     Response::error("Return quantity ({$l['quantity']}) exceeds returnable quantity ({$returnable}).", 422);
@@ -252,6 +270,10 @@ if ($method === 'POST') {
             SalesService::recordRegisterMovement($db, $businessId, (int) $authUser['id'], $retId, $appliedPay, $payMethod, 'refund');
         }
 
+        if ($parentId) {
+            RewardCreditService::reverseEarnedForReturn($db, $businessId, $parentId, $retId, $subTotal, (int) $authUser['id']);
+        }
+
         $db->prepare(
             'INSERT INTO activity_logs (business_id, user_id, subject_type, subject_id, action, description)
              VALUES (:biz, :uid, :subj, :sid, "sell_return_created", :desc)'
@@ -289,7 +311,7 @@ if ($method === 'DELETE') {
         BusinessRules::enforceLocationAccess($authUser, (int) $retTx['location_id']);
         BusinessRules::enforceTransactionEditDays($db, $businessId, (string) $retTx['transaction_date']);
 
-        $linesStmt = $db->prepare('SELECT product_id, variation_id, quantity FROM transaction_sell_lines WHERE transaction_id = :tx');
+        $linesStmt = $db->prepare('SELECT product_id, variation_id, quantity, unit_price_inc_tax FROM transaction_sell_lines WHERE transaction_id = :tx');
         $linesStmt->execute([':tx' => $id]);
         $parentSaleId = !empty($retTx['return_parent_id']) ? (int) $retTx['return_parent_id'] : 0;
         foreach ($linesStmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $l) {
@@ -297,12 +319,23 @@ if ($method === 'DELETE') {
             if ($qty > 0) {
                 SalesService::consumeLineStock($db, $businessId, (int) $retTx['location_id'], (int) $l['product_id'], (int) $l['variation_id'], $qty, false);
                 if ($parentSaleId > 0) {
-                    $db->prepare(
-                        'UPDATE transaction_sell_lines
+                    $isFreeRet = (float) ($l['unit_price_inc_tax'] ?? 0) <= 0.0001;
+                    $priceCond = $isFreeRet ? 'AND unit_price_inc_tax <= 0.0001' : 'AND unit_price_inc_tax > 0.0001';
+                    $updRet = $db->prepare(
+                        "UPDATE transaction_sell_lines
                          SET quantity_returned = GREATEST(0, quantity_returned - :qty)
-                         WHERE transaction_id = :pid AND variation_id = :vid
-                         LIMIT 1'
-                    )->execute([':qty' => $qty, ':pid' => $parentSaleId, ':vid' => (int) $l['variation_id']]);
+                         WHERE transaction_id = :pid AND variation_id = :vid {$priceCond}
+                         LIMIT 1"
+                    );
+                    $updRet->execute([':qty' => $qty, ':pid' => $parentSaleId, ':vid' => (int) $l['variation_id']]);
+                    if ($updRet->rowCount() === 0) {
+                        $db->prepare(
+                            'UPDATE transaction_sell_lines
+                             SET quantity_returned = GREATEST(0, quantity_returned - :qty)
+                             WHERE transaction_id = :pid AND variation_id = :vid
+                             LIMIT 1'
+                        )->execute([':qty' => $qty, ':pid' => $parentSaleId, ':vid' => (int) $l['variation_id']]);
+                    }
                 }
             }
         }

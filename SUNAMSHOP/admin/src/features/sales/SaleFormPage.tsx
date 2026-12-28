@@ -7,6 +7,7 @@ import { SaleMetaSection } from './form/SaleMetaSection';
 import { SalePaymentSummaryCard } from './form/SalePaymentSummaryCard';
 import { SaleQuickCustomerModal } from './form/SaleQuickCustomerModal';
 import { useSaleForm } from './form/useSaleForm';
+import { AdminCouponBxgyPanel } from '../offers/AdminCouponBxgyPanel';
 
 export function SaleFormPage() {
   const { i18n } = useTranslation();
@@ -80,6 +81,37 @@ export function SaleFormPage() {
         />
 
         <SalePaymentSummaryCard
+          offerSlot={
+            !f.isEdit && f.lines.length > 0 ? (
+              <AdminCouponBxgyPanel
+                couponInput={f.couponInput}
+                setCouponInput={f.setCouponInput}
+                appliedCouponCode={f.appliedCouponCode}
+                onApply={() => {
+                  const clean = f.couponInput.trim().toUpperCase().replace(/\s+/g, '');
+                  if (clean) f.setAppliedCouponCode(clean);
+                }}
+                onRemove={() => {
+                  f.setAppliedCouponCode('');
+                  f.setCouponInput('');
+                }}
+                rcInput={f.rcInput}
+                setRcInput={f.setRcInput}
+                appliedRcCredits={f.appliedRcCredits}
+                onApplyRc={(cr) => f.setAppliedRcCredits(cr)}
+                onClearRc={() => {
+                  f.setRcInput('');
+                  f.setAppliedRcCredits(0);
+                }}
+                preview={f.offerPreview}
+                loading={f.offerLoading}
+              />
+            ) : null
+          }
+          couponDiscAmt={f.couponDiscAmt}
+          couponCode={f.offerPreview?.applied_coupon?.code ?? null}
+          rcDiscAmt={f.rcDiscAmt}
+          rcApplied={f.rcApplied}
           isBn={isBn}
           isEdit={f.isEdit}
           status={f.status}

@@ -16,6 +16,8 @@ require_once $baseDir . '/core/Services/SalesService.php';
 require_once $baseDir . '/core/Services/AccountService.php';
 require_once $baseDir . '/core/Services/ReportService.php';
 require_once $baseDir . '/core/Services/BusinessRules.php';
+require_once $baseDir . '/core/Services/OfferService.php';
+require_once $baseDir . '/core/Services/RewardCreditService.php';
 require_once $baseDir . '/core/Services/InvestorService.php';
 require_once $baseDir . '/core/Services/MailService.php';
 require_once $baseDir . '/core/Services/NotificationService.php';

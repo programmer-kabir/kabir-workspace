@@ -19,6 +19,7 @@ import { PosTotalsBar } from './components/PosTotalsBar';
 import { PosProductGrid } from './components/PosProductGrid';
 import { PosCheckoutModal } from './components/PosCheckoutModal';
 import { PosAuxModals } from './components/PosAuxModals';
+import { AdminCouponBxgyPanel, useAdminOfferPreview } from '../offers/AdminCouponBxgyPanel';
 
 export function PosTerminalPage() {
   const { locations } = useAuth();
@@ -43,6 +44,10 @@ export function PosTerminalPage() {
   const [shippingStatus, setShippingStatus] = useState('');
   const [suspendedId, setSuspendedId] = useState<number | null>(null);
   const [saleNote, setSaleNote] = useState('');
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCouponCode, setAppliedCouponCode] = useState('');
+  const [rcInput, setRcInput] = useState('');
+  const [appliedRcCredits, setAppliedRcCredits] = useState(0);
 
   // Clear suspended bill link if cashier manually empties the cart
   useEffect(() => {
@@ -95,18 +100,41 @@ export function PosTerminalPage() {
     const v = Math.max(0, Number(discValue || 0));
     return discType === 'percentage' ? subtotal * (Math.min(100, v) / 100) : v;
   }, [subtotal, discType, discValue]);
+  const posOfferItems = useMemo(
+    () =>
+      cart.map((l) => {
+        const afterDisc =
+          l.line_discount_type === 'percentage'
+            ? l.unit_price * (1 - Math.min(100, l.line_discount_amount) / 100)
+            : Math.max(0, l.unit_price - l.line_discount_amount);
+        return { variation_id: l.variation_id, quantity: l.quantity, unit_price: afterDisc };
+      }),
+    [cart]
+  );
+  const { preview: offerPreview, loading: offerLoading } = useAdminOfferPreview({
+    locationId,
+    contactId,
+    items: posOfferItems,
+    couponCode: appliedCouponCode,
+    rewardCreditsToUse: appliedRcCredits,
+  });
+  const couponDiscAmt = offerPreview?.coupon_discount ?? 0;
+  const rcDiscAmt = offerPreview?.reward_credit?.discount_amount ?? 0;
+  const rcApplied = offerPreview?.reward_credit?.credits_applied ?? 0;
+  const effectiveCouponCode = offerPreview?.applied_coupon ? appliedCouponCode : '';
+  const couponFreeShip = Boolean(offerPreview?.applied_coupon?.free_shipping);
   const orderTaxPct = useMemo(() => {
     const t = taxRates.find((tr) => String(tr.id) === taxId);
     return t ? Number(t.amount) : 0;
   }, [taxRates, taxId]);
-  const orderTaxAmt = Math.max(0, subtotal - orderDiscount) * (orderTaxPct / 100);
+  const orderTaxAmt = Math.max(0, subtotal - orderDiscount - couponDiscAmt) * (orderTaxPct / 100);
   const selectedCustomer = useMemo(
     () => customers.find((c) => Number(c.id) === Number(contactId)),
     [customers, contactId]
   );
   const netBeforeInvestorDiscount = Math.max(
     0,
-    subtotal - orderDiscount + orderTaxAmt + Number(shippingCharges || 0)
+    subtotal - orderDiscount - couponDiscAmt + orderTaxAmt + (couponFreeShip ? 0 : Number(shippingCharges || 0)) - rcDiscAmt
   );
   // Turned off per official agreement Clause 9
   void selectedCustomer;
@@ -142,6 +170,14 @@ export function PosTerminalPage() {
     suspendedId,
     setSuspendedId,
     setSaleNote,
+    couponCode: effectiveCouponCode,
+    onClearCoupon: () => {
+      setAppliedCouponCode('');
+      setCouponInput('');
+      setAppliedRcCredits(0);
+      setRcInput('');
+    },
+    rewardCreditsToUse: rcApplied,
     grandTotal,
     barcodeQuery,
     setBarcodeQuery,
@@ -205,6 +241,33 @@ export function PosTerminalPage() {
             setCart={setCart}
           />
           <PosTotalsBar
+            offerSlot={
+              cart.length > 0 ? (
+                <AdminCouponBxgyPanel
+                  couponInput={couponInput}
+                  setCouponInput={setCouponInput}
+                  appliedCouponCode={appliedCouponCode}
+                  onApply={() => {
+                    const clean = couponInput.trim().toUpperCase().replace(/\s+/g, '');
+                    if (clean) setAppliedCouponCode(clean);
+                  }}
+                  onRemove={() => {
+                    setAppliedCouponCode('');
+                    setCouponInput('');
+                  }}
+                  rcInput={rcInput}
+                  setRcInput={setRcInput}
+                  appliedRcCredits={appliedRcCredits}
+                  onApplyRc={(cr) => setAppliedRcCredits(cr)}
+                  onClearRc={() => {
+                    setRcInput('');
+                    setAppliedRcCredits(0);
+                  }}
+                  preview={offerPreview}
+                  loading={offerLoading}
+                />
+              ) : null
+            }
             discType={discType}
             setDiscType={setDiscType}
             discValue={discValue}

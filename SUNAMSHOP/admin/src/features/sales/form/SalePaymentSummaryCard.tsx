@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { CreditCard, Printer, Save } from 'lucide-react';
 import { formatBDT } from '../../../lib/formatters';
 import { PAYMENT_METHODS } from '../../../lib/sales-constants';
@@ -5,6 +6,11 @@ import { SelectField } from '../../../components/ui/SelectField';
 import { PaymentAccountSelect, usePaymentAccounts } from '../../accounts/usePaymentAccounts';
 
 interface SalePaymentSummaryCardProps {
+  offerSlot?: ReactNode;
+  couponDiscAmt?: number;
+  couponCode?: string | null;
+  rcDiscAmt?: number;
+  rcApplied?: number;
   isBn: boolean;
   isEdit: boolean;
   status: string;
@@ -32,6 +38,11 @@ interface SalePaymentSummaryCardProps {
 }
 
 export function SalePaymentSummaryCard({
+  offerSlot,
+  couponDiscAmt = 0,
+  couponCode = null,
+  rcDiscAmt = 0,
+  rcApplied = 0,
   isBn,
   isEdit,
   status,
@@ -65,6 +76,8 @@ export function SalePaymentSummaryCard({
         <span>{isBn ? 'পেমেন্ট ও বিল সারসংক্ষেপ' : 'Payment & Bill Summary'}</span>
       </h2>
 
+      {offerSlot}
+
       <div className="rounded-xl bg-slate-500/5 border border-slate-500/12 p-3.5 space-y-1.5 text-xs">
         <div className="flex justify-between">
           <span className="opacity-70">{isBn ? 'পণ্যের মোট দাম (Item Total)' : 'Item Total'}</span>
@@ -82,6 +95,18 @@ export function SalePaymentSummaryCard({
             -{formatBDT(discTotal)}
           </span>
         </div>
+        {couponDiscAmt > 0 && (
+          <div className="flex justify-between text-emerald-700 font-semibold">
+            <span>{isBn ? `কুপন ছাড় (${couponCode ?? ''})` : `Coupon (${couponCode ?? ''})`}</span>
+            <span className="ss-num">-{formatBDT(couponDiscAmt)}</span>
+          </div>
+        )}
+        {rcDiscAmt > 0 && (
+          <div className="flex justify-between text-amber-700 font-semibold">
+            <span>{isBn ? `রিওয়ার্ড ক্রেডিট (${rcApplied} cr)` : `Reward Credit (${rcApplied} cr)`}</span>
+            <span className="ss-num">-{formatBDT(rcDiscAmt)}</span>
+          </div>
+        )}
         <div className="flex justify-between">
           <span className="opacity-70">{isBn ? 'ট্যাক্স (+)' : 'Tax (+)'}</span>
           <span className="font-semibold ss-num">{formatBDT(lineTaxTotal + orderTaxAmt)}</span>

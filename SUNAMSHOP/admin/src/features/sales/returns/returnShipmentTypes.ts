@@ -20,6 +20,7 @@ export interface ReturnLineDraft {
   quantity: number;
   unit_price: number;
   sell_line_id?: number;
+  is_free_gift?: boolean;
 }
 
 export interface ShipmentRow {

@@ -49,6 +49,11 @@ interface InvoiceDetailResponse {
     discount_amount: number;
     tax_amount: number;
     shipping_charges: number;
+    coupon_code?: string | null;
+    free_shipping_applied?: boolean;
+    reward_credits_earned?: number;
+    reward_credits_redeemed?: number;
+    reward_credit_discount?: number;
     investor_discount_percent?: number;
     investor_discount_amount?: number;
     final_total: number;
@@ -71,6 +76,8 @@ interface InvoiceDetailResponse {
     line_discount_amount: string;
     unit_price_inc_tax: string;
     line_total: string;
+    sell_line_note?: string | null;
+    is_free_gift?: boolean;
   }>;
   payments: Array<{
     id: number;
@@ -644,15 +651,17 @@ export function PurchasesTab({
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                {onReorder && detail && detail.items.length > 0 && (
+                {onReorder && detail && detail.items.some((it) => !it.is_free_gift) && (
                   <button
                     type="button"
                     onClick={() => {
-                      const itemsToReorder = detail.items.map((it) => ({
-                        variation_id: Number(it.variation_id || 0),
-                        sku: it.sku,
-                        qty: Math.max(1, Math.round(Number(it.quantity) || 1)),
-                      }));
+                      const itemsToReorder = detail.items
+                        .filter((it) => !it.is_free_gift)
+                        .map((it) => ({
+                          variation_id: Number(it.variation_id || 0),
+                          sku: it.sku,
+                          qty: Math.max(1, Math.round(Number(it.quantity) || 1)),
+                        }));
                       sessionStorage.setItem(
                         'sunamshop_reorder_items',
                         JSON.stringify(itemsToReorder)
@@ -913,6 +922,11 @@ export function PurchasesTab({
                         <tr key={item.id}>
                           <td className="px-3.5 py-2.5">
                             <div className="font-semibold text-slate-900">
+                              {item.is_free_gift && (
+                                <span className="mr-1.5 inline-flex rounded bg-emerald-600 px-1.5 py-0.5 text-[9.5px] font-extrabold text-white">
+                                  {bn ? 'ফ্রি' : 'FREE'}
+                                </span>
+                              )}
                               {item.product_name}
                               {showVar && (
                                 <span className="ml-1.5 rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">
@@ -974,7 +988,15 @@ export function PurchasesTab({
                   </div>
                   {detailCalc.orderDiscVal > 0 && (
                     <div className="flex justify-between text-rose-600">
-                      <span>{bn ? 'অর্ডার ডিসকাউন্ট (-)' : 'Order Discount (-)'}</span>
+                      <span>
+                        {detail.invoice.coupon_code
+                          ? bn
+                            ? `কুপন ছাড় (${detail.invoice.coupon_code})`
+                            : `Coupon (${detail.invoice.coupon_code})`
+                          : bn
+                            ? 'অর্ডার ডিসকাউন্ট (-)'
+                            : 'Order Discount (-)'}
+                      </span>
                       <span className="tabular-nums">-{formatMoney(detailCalc.orderDiscVal)}</span>
                     </div>
                   )}
@@ -984,13 +1006,31 @@ export function PurchasesTab({
                       <span className="tabular-nums">+{formatMoney(detail.invoice.tax_amount)}</span>
                     </div>
                   )}
-                  {detail.invoice.shipping_charges > 0 && (
+                  {(detail.invoice.shipping_charges > 0 || detail.invoice.free_shipping_applied) && (
                     <div className="flex justify-between">
                       <span className="text-slate-500">
-                        {bn ? 'ডেলিভারি চার্জ (+)' : 'Shipping (+)'}
+                        {bn ? 'ডেলিভারি চার্জ' : 'Delivery Charge'}
                       </span>
                       <span className="tabular-nums">
-                        +{formatMoney(detail.invoice.shipping_charges)}
+                        {detail.invoice.free_shipping_applied && detail.invoice.shipping_charges <= 0 ? (
+                          <span className="font-extrabold text-emerald-700">
+                            {bn ? 'ফ্রি ডেলিভারি!' : 'FREE'}
+                          </span>
+                        ) : (
+                          `+${formatMoney(detail.invoice.shipping_charges)}`
+                        )}
+                      </span>
+                    </div>
+                  )}
+                  {(detail.invoice.reward_credit_discount ?? 0) > 0 && (
+                    <div className="flex justify-between font-bold text-amber-700">
+                      <span>
+                        {bn
+                          ? `রিওয়ার্ড ক্রেডিট ব্যবহৃত (${detail.invoice.reward_credits_redeemed ?? 0} cr)`
+                          : `Reward Credit Used (${detail.invoice.reward_credits_redeemed ?? 0} cr)`}
+                      </span>
+                      <span className="tabular-nums">
+                        -{formatMoney(detail.invoice.reward_credit_discount)}
                       </span>
                     </div>
                   )}
@@ -1012,6 +1052,13 @@ export function PurchasesTab({
                       {formatMoney(detail.invoice.final_total)}
                     </span>
                   </div>
+                  {(detail.invoice.reward_credits_earned ?? 0) > 0 && (
+                    <div className="mt-1 rounded-xl bg-emerald-50 px-3 py-1.5 text-center text-[11px] font-bold text-emerald-700">
+                      ✨ {bn
+                        ? `এই অর্ডারে +${detail.invoice.reward_credits_earned} রিওয়ার্ড ক্রেডিট অর্জিত হয়েছে!`
+                        : `Earned +${detail.invoice.reward_credits_earned} reward credits on this order!`}
+                    </div>
+                  )}
                 </div>
 
                 {detail.payments.length > 0 && (

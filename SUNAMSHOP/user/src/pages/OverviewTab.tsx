@@ -6,6 +6,7 @@ import {
   BarChart3,
   CheckCircle2,
   Clock,
+  Coins,
   CreditCard,
   Headphones,
   Package,
@@ -73,6 +74,24 @@ interface OverviewResponse {
     refunded_paid?: string | number;
     last_refund_note?: string | null;
   } | null;
+  reward_credit?: {
+    eligible: boolean;
+    balance: number;
+    taka_value: number;
+    min_redeem_credits: number;
+    earn_per_amount: number;
+    earn_credits: number;
+    credit_value_taka: number;
+    recent: Array<{
+      id: number;
+      entry_type: string;
+      credits: string | number;
+      balance_after: string | number;
+      note: string | null;
+      invoice_no: string | null;
+      created_at: string;
+    }>;
+  };
 }
 
 interface RecentPurchaseRow {
@@ -271,6 +290,64 @@ export function OverviewTab({
           </div>
         </div>
       </section>
+
+      {/* Customer-Only Reward Credit Wallet Card (Hidden for Approved Investors!) */}
+      {!isApprovedInvestor && data?.reward_credit?.eligible && (
+        <section className="ss-card-3d ss-fade-up ss-delay-1 overflow-hidden rounded-3xl border-amber-200/80">
+          <div className="flex flex-col gap-4 bg-gradient-to-r from-amber-50/90 via-white to-orange-50/75 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+            <div className="flex items-center gap-3.5">
+              <div className="ss-icon-3d flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-white">
+                <Coins className="h-6 w-6" />
+              </div>
+              <div>
+                <div className="text-[10.5px] font-bold uppercase tracking-wider text-amber-700">
+                  {bn ? 'কাস্টমার রিওয়ার্ড ক্রেডিট' : 'Reward Credit Wallet'}
+                </div>
+                <div className="mt-0.5 flex flex-wrap items-baseline gap-2">
+                  <span className="text-2xl font-black tabular-nums text-slate-900">
+                    {data.reward_credit.balance} {bn ? 'ক্রেডিট' : 'cr'}
+                  </span>
+                  <span className="text-xs font-bold text-amber-700 tabular-nums">
+                    (= {formatMoney(data.reward_credit.taka_value)})
+                  </span>
+                </div>
+                <div className="mt-0.5 text-[11px] font-medium text-slate-500">
+                  {bn
+                    ? `প্রতি ${formatMoney(data.reward_credit.earn_per_amount)} কেনাকাটায় ${data.reward_credit.earn_credits} ক্রেডিট · শুধু কেনাকাটায় খরচযোগ্য (ক্যাশআউট নেই)`
+                    : `Earn ${data.reward_credit.earn_credits} cr per ${formatMoney(data.reward_credit.earn_per_amount)} · Spend inside store only (no cashout)`}
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onSelectTab('order')}
+              className="ss-btn-dark-3d inline-flex shrink-0 items-center justify-center gap-1.5 rounded-2xl px-4 py-2.5 text-xs font-bold"
+            >
+              <ShoppingCart className="h-3.5 w-3.5" />
+              {bn ? 'ক্রেডিট ব্যবহার করে অর্ডার করুন' : 'Shop with Credits'}
+            </button>
+          </div>
+          {(data.reward_credit.recent ?? []).length > 0 && (
+            <div className="divide-y divide-slate-100 border-t border-amber-100 bg-white/80 px-4 py-2 sm:px-5">
+              {data.reward_credit.recent.slice(0, 3).map((r) => {
+                const cVal = Number(r.credits);
+                return (
+                  <div key={r.id} className="flex items-center justify-between gap-2 py-1.5 text-[11px]">
+                    <span className="truncate text-slate-600">
+                      {r.note || r.entry_type}
+                      {r.invoice_no ? ` · #${r.invoice_no}` : ''}
+                    </span>
+                    <span className={`shrink-0 font-extrabold tabular-nums ${cVal >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                      {cVal >= 0 ? `+${cVal}` : cVal} cr
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* 2. Live Active Order Pulse Banner (Conditional — shows ONLY when an order is active!) */}
       {activeOrder && (

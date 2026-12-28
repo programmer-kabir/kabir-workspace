@@ -6,7 +6,10 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  Coins,
+  Gift,
   Heart,
+  Lock,
   MapPin,
   Minus,
   Package,
@@ -16,7 +19,9 @@ import {
   ShoppingCart,
   Sparkles,
   Star,
+  Tag,
   Trash2,
+  Truck,
   X,
 } from 'lucide-react';
 import { API_ORIGIN, formatMoney, userApi } from '../lib/api';
@@ -24,6 +29,78 @@ import { useAuth } from '../lib/auth';
 import { formatBilingualName, useLang } from '../lib/i18n';
 import { useToast } from '../lib/toast';
 import { CategoryIcon, ProductPlaceholderIcon } from '../components/ProductVisual';
+
+interface BxgyBadge {
+  id: number;
+  buy_qty: number;
+  get_qty: number;
+  get_mode: string;
+  name_bn: string;
+  name_en: string;
+  label_bn: string;
+  label_en: string;
+}
+
+interface DeliveryOfferInfo {
+  default_delivery_charge: number;
+  free_delivery_enabled: boolean;
+  free_delivery_min_amount: number;
+  allow_coupon_stack_with_bxgy: boolean;
+  promo_banner_bn: string;
+  promo_banner_en: string;
+}
+
+interface OfferPreviewLine {
+  product_id: number;
+  variation_id: number;
+  quantity: number;
+  unit_price_before_discount: number;
+  name: string;
+  name_en?: string | null;
+  variation_name?: string | null;
+  offer_name_bn: string;
+  offer_name_en: string;
+}
+
+interface OfferPreviewResponse {
+  tables_ready: boolean;
+  subtotal: number;
+  free_lines: OfferPreviewLine[];
+  applied_coupon: {
+    id: number;
+    code: string;
+    title_bn: string;
+    title_en: string;
+    discount_type: string;
+    discount_amount: number;
+    free_shipping: boolean;
+  } | null;
+  coupon_discount: number;
+  coupon_error: string | null;
+  base_delivery_charge: number;
+  shipping_charges: number;
+  free_shipping_applied: boolean;
+  free_threshold_active: boolean;
+  free_delivery_min: number;
+  amount_to_free_delivery: number;
+  investor_discount_percent: number;
+  investor_discount_amount: number;
+  final_total: number;
+  warnings: string[];
+  reward_credit?: {
+    eligible: boolean;
+    balance: number;
+    taka_value: number;
+    min_redeem_credits: number;
+    credit_value_taka: number;
+    max_redeem_percent: number;
+    allow_stack_coupon: boolean;
+    credits_applied: number;
+    discount_amount: number;
+    error: string | null;
+    estimated_earn: number;
+  };
+}
 
 interface CatalogProduct {
   product_id: number;
@@ -41,6 +118,7 @@ interface CatalogProduct {
   price: number;
   stock_qty: number;
   enable_stock: number;
+  bxgy_badge?: BxgyBadge | null;
 }
 
 function getStockBadgeCls(outOfStock: boolean, lowStock: boolean): string {
@@ -377,6 +455,13 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
   const [paymentRef, setPaymentRef] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCouponCode, setAppliedCouponCode] = useState('');
+  const [offerPreview, setOfferPreview] = useState<OfferPreviewResponse | null>(null);
+  const [offerLoading, setOfferLoading] = useState(false);
+  const [couponUiError, setCouponUiError] = useState<string | null>(null);
+  const [rcInput, setRcInput] = useState('');
+  const [appliedRcCredits, setAppliedRcCredits] = useState(0);
   const orderSuccessTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -398,11 +483,14 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
       return userApi<{
         products: CatalogProduct[];
         categories: Array<{ id: number; name: string; parent_id?: number }>;
+        delivery_offer?: DeliveryOfferInfo;
+        offers_enabled?: boolean;
       }>(`/portal/catalog.php?${qs.toString()}`);
     },
   });
 
   const products = data?.products ?? [];
+  const deliveryOffer = data?.delivery_offer;
 
   // Keep localStorage cart items synced with latest server prices & stock
   useEffect(() => {
@@ -631,8 +719,102 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
   const totalItems = cart.reduce((acc, c) => acc + c.qty, 0);
   const cartTotal = cart.reduce((acc, c) => acc + c.price * c.qty, 0);
   const invDiscPct = isApprovedInvestor ? Math.max(0, Number(investorDiscountPercent ?? 0)) : 0;
-  const invDiscAmt = isApprovedInvestor ? Math.round(cartTotal * (invDiscPct / 100) * 100) / 100 : 0;
-  const netPayable = Math.ceil(Math.max(0, Math.round((cartTotal - invDiscAmt) * 100) / 100));
+  const invDiscAmt = offerPreview
+    ? Number(offerPreview.investor_discount_amount ?? 0)
+    : isApprovedInvestor
+      ? Math.round(cartTotal * (invDiscPct / 100) * 100) / 100
+      : 0;
+  const couponDiscAmt = offerPreview ? Number(offerPreview.coupon_discount ?? 0) : 0;
+  const freeLines = offerPreview?.free_lines ?? [];
+  const shippingChg = offerPreview
+    ? Number(offerPreview.shipping_charges ?? 0)
+    : cart.length > 0 && deliveryOffer
+      ? deliveryOffer.free_delivery_enabled && cartTotal >= deliveryOffer.free_delivery_min_amount
+        ? 0
+        : Number(deliveryOffer.default_delivery_charge ?? 0)
+      : 0;
+  const baseDeliveryFee = offerPreview
+    ? Number(offerPreview.base_delivery_charge ?? 0)
+    : Number(deliveryOffer?.default_delivery_charge ?? 0);
+  const freeShippingApplied = offerPreview
+    ? Boolean(offerPreview.free_shipping_applied)
+    : Boolean(deliveryOffer?.free_delivery_enabled && cartTotal > 0 && cartTotal >= deliveryOffer.free_delivery_min_amount);
+  const freeThresholdActive = offerPreview
+    ? Boolean(offerPreview.free_threshold_active)
+    : Boolean(deliveryOffer?.free_delivery_enabled);
+  const freeDeliveryMin = offerPreview
+    ? Number(offerPreview.free_delivery_min ?? 0)
+    : Number(deliveryOffer?.free_delivery_min_amount ?? 0);
+  const amountToFree = offerPreview
+    ? Number(offerPreview.amount_to_free_delivery ?? 0)
+    : freeThresholdActive && !freeShippingApplied
+      ? Math.max(0, freeDeliveryMin - Math.max(0, cartTotal - couponDiscAmt))
+      : 0;
+  const freeProgressPct =
+    freeShippingApplied
+      ? 100
+      : freeDeliveryMin > 0
+        ? Math.min(100, Math.round((Math.max(0, cartTotal - couponDiscAmt) / freeDeliveryMin) * 100))
+        : 0;
+  const rcInfo = offerPreview?.reward_credit;
+  const rcDiscAmt = rcInfo ? Number(rcInfo.discount_amount ?? 0) : 0;
+  const rcApplied = rcInfo ? Number(rcInfo.credits_applied ?? 0) : 0;
+  const netPayable = offerPreview
+    ? Number(offerPreview.final_total ?? 0)
+    : Math.ceil(Math.max(0, Math.round((cartTotal - couponDiscAmt - invDiscAmt - rcDiscAmt + shippingChg) * 100) / 100));
+
+  // Live server-side offer preview (debounced 250ms)
+  useEffect(() => {
+    if (cart.length === 0) {
+      setOfferPreview(null);
+      setCouponUiError(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setOfferLoading(true);
+      void userApi<OfferPreviewResponse>('/portal/apply-offer.php', {
+        method: 'POST',
+        body: JSON.stringify({
+          items: cart.map((c) => ({ variation_id: c.variation_id, quantity: c.qty })),
+          coupon_code: appliedCouponCode || '',
+          reward_credits_to_use: appliedRcCredits > 0 ? appliedRcCredits : 0,
+        }),
+      })
+        .then((res) => {
+          if (cancelled) return;
+          setOfferPreview(res);
+          if (appliedCouponCode && res.coupon_error) {
+            setCouponUiError(res.coupon_error);
+          } else {
+            setCouponUiError(null);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setOfferPreview(null);
+        })
+        .finally(() => {
+          if (!cancelled) setOfferLoading(false);
+        });
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [cart, appliedCouponCode, appliedRcCredits]);
+
+  const handleApplyCoupon = () => {
+    const clean = couponInput.trim().toUpperCase().replace(/\s+/g, '');
+    if (!clean) return;
+    setCouponUiError(null);
+    setAppliedCouponCode(clean);
+  };
+
+  const handleRemoveCoupon = () => {
+    setAppliedCouponCode('');
+    setCouponInput('');
+    setCouponUiError(null);
+  };
 
   const paymentOptions: Array<[PayMethod, string]> = bn
     ? [
@@ -663,12 +845,19 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
             note,
             payment_method: paymentMethod,
             payment_ref: paymentRef,
+            coupon_code: offerPreview?.applied_coupon ? appliedCouponCode : '',
+            reward_credits_to_use: rcApplied > 0 ? rcApplied : 0,
           }),
         }
       );
       setCart([]);
       setNote('');
       setPaymentRef('');
+      setAppliedCouponCode('');
+      setCouponInput('');
+      setAppliedRcCredits(0);
+      setRcInput('');
+      setOfferPreview(null);
       setCartOpen(false);
       setFeedback({
         type: 'ok',
@@ -770,11 +959,19 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
               </div>
 
               <h1 className="mt-3 text-xl sm:text-2xl font-extrabold text-slate-900">{title}</h1>
-              {formatVariationLabel(detailProduct.variation_name) && (
-                <div className="mt-1.5 inline-flex items-center rounded-lg bg-indigo-50 px-2.5 py-0.5 text-xs font-bold text-indigo-700">
-                  {formatVariationLabel(detailProduct.variation_name)}
-                </div>
-              )}
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                {formatVariationLabel(detailProduct.variation_name) && (
+                  <span className="inline-flex items-center rounded-lg bg-indigo-50 px-2.5 py-0.5 text-xs font-bold text-indigo-700">
+                    {formatVariationLabel(detailProduct.variation_name)}
+                  </span>
+                )}
+                {detailProduct.bxgy_badge && (
+                  <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700 ring-1 ring-emerald-200">
+                    <Gift className="h-3.5 w-3.5" />
+                    {bn ? detailProduct.bxgy_badge.label_bn : detailProduct.bxgy_badge.label_en}
+                  </span>
+                )}
+              </div>
 
               <div className="mt-3 text-2xl sm:text-3xl font-black tabular-nums text-indigo-700">
                 {formatMoney(detailProduct.price)}
@@ -1145,6 +1342,39 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
           </div>
         </div>
 
+        {/* Free Delivery Live Progress Strip */}
+        {freeThresholdActive && (
+          <div className="ss-glass rounded-2xl border border-emerald-200/70 bg-gradient-to-r from-emerald-50/85 via-white to-indigo-50/70 px-4 py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-800">
+              <span className="inline-flex items-center gap-1.5">
+                <Truck className={`h-4 w-4 shrink-0 ${freeShippingApplied ? 'text-emerald-600' : 'text-indigo-600'}`} />
+                {freeShippingApplied
+                  ? bn
+                    ? 'অভিনন্দন! আপনার অর্ডারে ফ্রি ডেলিভারি আনলক হয়েছে!'
+                    : 'Free Delivery unlocked on your order!'
+                  : cart.length > 0 && amountToFree > 0
+                    ? bn
+                      ? `আর ${formatMoney(amountToFree)} যোগ করলেই ফ্রি ডেলিভারি!`
+                      : `Add ${formatMoney(amountToFree)} more for Free Delivery!`
+                    : bn
+                      ? deliveryOffer?.promo_banner_bn || `${formatMoney(freeDeliveryMin)}+ অর্ডারে ফ্রি ডেলিভারি!`
+                      : deliveryOffer?.promo_banner_en || `Free delivery on orders of ${formatMoney(freeDeliveryMin)}+!`}
+              </span>
+              {cart.length > 0 && (
+                <span className="rounded-full bg-white px-2 py-0.5 text-[10.5px] font-extrabold text-emerald-700 ring-1 ring-emerald-200 tabular-nums">
+                  {freeProgressPct}%
+                </span>
+              )}
+            </div>
+            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-200/70">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-emerald-500 transition-all duration-300"
+                style={{ width: `${cart.length > 0 ? freeProgressPct : 0}%` }}
+              />
+            </div>
+          </div>
+        )}
+
         {/* 2. Sibling Frosted Filter Bar (relative z-20 overflow-visible — dropdowns NEVER clip!) */}
         <div className="ss-glass relative z-20 space-y-2.5 overflow-visible rounded-3xl border p-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -1498,6 +1728,12 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
                         <div className="mt-1.5 text-[13px] sm:text-[15px] font-extrabold tabular-nums text-indigo-700">
                           {priceLabel}
                         </div>
+                        {p.bxgy_badge && (
+                          <div className="mt-1 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[9.5px] font-extrabold text-emerald-700 ring-1 ring-emerald-200/80">
+                            <Gift className="h-2.5 w-2.5 shrink-0" />
+                            <span>{bn ? p.bxgy_badge.label_bn : p.bxgy_badge.label_en}</span>
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1612,7 +1848,13 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
                     <span className="hidden text-[11px] font-semibold text-slate-300 tabular-nums sm:inline">
                       · {totalItems}{' '}
                       {bn ? 'টি পণ্য' : totalItems === 1 ? 'item' : 'items'}
+                      {freeLines.length > 0 ? ` + ${freeLines.reduce((s, f) => s + f.quantity, 0)} ${bn ? 'ফ্রি' : 'free'}` : ''}
                     </span>
+                    {freeShippingApplied && cart.length > 0 && (
+                      <span className="hidden rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300 ring-1 ring-emerald-400/30 sm:inline-block">
+                        {bn ? 'ফ্রি ডেলিভারি' : 'Free Delivery'}
+                      </span>
+                    )}
                     {invDiscAmt > 0 && (
                       <span className="hidden rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300 ring-1 ring-emerald-400/30 sm:inline-block">
                         Investor -{invDiscPct}%
@@ -1797,7 +2039,191 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
                             </div>
                           </div>
                         ))}
+
+                        {/* Auto-Added Free BXGY Gift Lines (Locked) */}
+                        {freeLines.map((fl, idx) => (
+                          <div
+                            key={`free-${fl.variation_id}-${idx}`}
+                            className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/75 p-2.5 text-xs"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5 font-bold text-emerald-900">
+                                <span className="inline-flex items-center gap-0.5 rounded bg-emerald-600 px-1.5 py-0.5 text-[9.5px] font-extrabold text-white">
+                                  <Gift className="h-2.5 w-2.5" />
+                                  {bn ? 'ফ্রি' : 'FREE'}
+                                </span>
+                                <span className="truncate">
+                                  {lang === 'en' && fl.name_en ? fl.name_en : fl.name}
+                                  {formatVariationLabel(fl.variation_name) ? ` (${formatVariationLabel(fl.variation_name)})` : ''}
+                                </span>
+                              </div>
+                              <div className="mt-0.5 text-[10.5px] font-semibold text-emerald-700 tabular-nums">
+                                <span className="line-through opacity-60 mr-1.5">
+                                  {formatMoney(fl.unit_price_before_discount * fl.quantity)}
+                                </span>
+                                <span>{formatMoney(0)} · {bn ? fl.offer_name_bn : fl.offer_name_en}</span>
+                              </div>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1 rounded-lg bg-white/80 px-2 py-1 text-[11px] font-extrabold text-emerald-700 ring-1 ring-emerald-200">
+                              <Lock className="h-3 w-3" />
+                              <span>×{fl.quantity}</span>
+                            </div>
+                          </div>
+                        ))}
                       </div>
+
+                      {/* Offer Stock Warnings */}
+                      {(offerPreview?.warnings ?? []).length > 0 && (
+                        <div className="space-y-1 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-800">
+                          {offerPreview!.warnings.map((w, i) => (
+                            <div key={i}>⚠ {w}</div>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Coupon / Promo Code Box */}
+                      <div className="space-y-2 border-t border-slate-100 pt-3">
+                        <div className="flex items-center justify-between">
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-600">
+                            <Tag className="h-3 w-3 text-indigo-600" />
+                            {bn ? 'কুপন / প্রোমো কোড' : 'Coupon / Promo Code'}
+                          </span>
+                          {offerLoading && (
+                            <span className="text-[10px] text-slate-400">
+                              {bn ? 'যাচাই হচ্ছে...' : 'Checking...'}
+                            </span>
+                          )}
+                        </div>
+                        {offerPreview?.applied_coupon ? (
+                          <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800">
+                            <span className="truncate">
+                              <span className="font-mono">{offerPreview.applied_coupon.code}</span>
+                              {' · '}
+                              {offerPreview.applied_coupon.free_shipping
+                                ? bn ? 'ফ্রি ডেলিভারি!' : 'Free Delivery!'
+                                : `-${formatMoney(offerPreview.applied_coupon.discount_amount)}`}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={handleRemoveCoupon}
+                              className="shrink-0 rounded-md p-0.5 text-emerald-700 hover:bg-emerald-100"
+                              aria-label="Remove coupon"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex gap-1.5">
+                            <input
+                              id="cart-drawer-coupon"
+                              name="coupon_code"
+                              type="text"
+                              value={couponInput}
+                              onChange={(e) => {
+                                setCouponInput(e.target.value.toUpperCase());
+                                if (couponUiError) setCouponUiError(null);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleApplyCoupon();
+                                }
+                              }}
+                              placeholder={bn ? 'কোড লিখুন (যেমন: WELCOME10)' : 'Enter code (e.g. WELCOME10)'}
+                              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 font-mono text-xs uppercase outline-none focus:border-indigo-500 focus:bg-white"
+                            />
+                            <button
+                              type="button"
+                              disabled={!couponInput.trim() || offerLoading}
+                              onClick={handleApplyCoupon}
+                              className="shrink-0 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-indigo-600 disabled:opacity-45"
+                            >
+                              {bn ? 'প্রয়োগ' : 'Apply'}
+                            </button>
+                          </div>
+                        )}
+                        {couponUiError && (
+                          <div className="text-[11px] font-semibold text-rose-600">
+                            {couponUiError}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Customer-Only Reward Credit Redemption Box */}
+                      {rcInfo?.eligible && (
+                        <div className="space-y-2 rounded-2xl border border-amber-200/80 bg-amber-50/55 p-3 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 font-extrabold text-amber-900">
+                              <Coins className="h-3.5 w-3.5 text-amber-600" />
+                              {bn ? 'রিওয়ার্ড ক্রেডিট' : 'Reward Credits'}
+                            </span>
+                            <span className="rounded-full bg-white px-2 py-0.5 text-[10.5px] font-extrabold text-amber-800 ring-1 ring-amber-200 tabular-nums">
+                              {rcInfo.balance} cr (= {formatMoney(rcInfo.taka_value)})
+                            </span>
+                          </div>
+                          {rcInfo.balance > 0 ? (
+                            <>
+                              <div className="flex gap-1.5">
+                                <input
+                                  type="number"
+                                  min="0"
+                                  max={rcInfo.balance}
+                                  step="0.01"
+                                  value={rcInput}
+                                  onChange={(e) => setRcInput(e.target.value)}
+                                  placeholder={bn ? `কত ক্রেডিট ব্যবহার করবেন (সর্বনিম্ন ${rcInfo.min_redeem_credits})` : `Credits to use (min ${rcInfo.min_redeem_credits})`}
+                                  className="w-full rounded-xl border border-amber-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-amber-500"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => setAppliedRcCredits(Math.max(0, Number(rcInput || 0)))}
+                                  className="shrink-0 rounded-xl bg-amber-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-700"
+                                >
+                                  {bn ? 'ব্যবহার' : 'Apply'}
+                                </button>
+                              </div>
+                              <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setRcInput(String(rcInfo.balance));
+                                    setAppliedRcCredits(rcInfo.balance);
+                                  }}
+                                  className="font-bold text-amber-800 underline hover:text-amber-950"
+                                >
+                                  {bn ? `সব ব্যবহার করুন (${rcInfo.balance} cr)` : `Use all (${rcInfo.balance} cr)`}
+                                </button>
+                                {appliedRcCredits > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setRcInput('');
+                                      setAppliedRcCredits(0);
+                                    }}
+                                    className="font-bold text-rose-600 hover:underline"
+                                  >
+                                    {bn ? 'বাদ দিন' : 'Remove'}
+                                  </button>
+                                )}
+                              </div>
+                              {rcInfo.error && (
+                                <div className="text-[11px] font-semibold text-rose-600">{rcInfo.error}</div>
+                              )}
+                            </>
+                          ) : (
+                            <div className="text-[11px] text-amber-800/80">
+                              {bn ? 'ক্রেডিট জমা হলে পরের অর্ডারে খরচ করতে পারবেন।' : 'Earn credits from orders and spend them anytime here!'}
+                            </div>
+                          )}
+                          {rcInfo.estimated_earn > 0 && (
+                            <div className="text-[10.5px] font-bold text-emerald-700">
+                              ✨ {bn
+                                ? `এই অর্ডারে আনুমানিক +${rcInfo.estimated_earn} ক্রেডিট পাবেন!`
+                                : `Earn ~+${rcInfo.estimated_earn} credits on this order!`}
+                            </div>
+                          )}
+                        </div>
+                      )}
 
                       {/* Payment Method Tiles */}
                       <div className="space-y-2 border-t border-slate-100 pt-3">
@@ -1865,12 +2291,49 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
                           <span>{bn ? 'সাবটোটাল' : 'Subtotal'}</span>
                           <span className="font-semibold tabular-nums">{formatMoney(cartTotal)}</span>
                         </div>
+                        {couponDiscAmt > 0 && offerPreview?.applied_coupon && (
+                          <div className="flex items-center justify-between font-bold text-emerald-700">
+                            <span>
+                              {bn ? `কুপন (${offerPreview.applied_coupon.code})` : `Coupon (${offerPreview.applied_coupon.code})`}
+                            </span>
+                            <span className="tabular-nums">-{formatMoney(couponDiscAmt)}</span>
+                          </div>
+                        )}
+                        {(baseDeliveryFee > 0 || shippingChg > 0 || freeShippingApplied) && (
+                          <div className="flex items-center justify-between text-slate-500">
+                            <span>{bn ? 'ডেলিভারি চার্জ' : 'Delivery Charge'}</span>
+                            <span className="font-semibold tabular-nums">
+                              {freeShippingApplied ? (
+                                <>
+                                  {baseDeliveryFee > 0 && (
+                                    <span className="mr-1.5 line-through opacity-55">
+                                      {formatMoney(baseDeliveryFee)}
+                                    </span>
+                                  )}
+                                  <span className="font-extrabold text-emerald-700">
+                                    {bn ? 'ফ্রি!' : 'FREE!'}
+                                  </span>
+                                </>
+                              ) : (
+                                `+${formatMoney(shippingChg)}`
+                              )}
+                            </span>
+                          </div>
+                        )}
                         {invDiscAmt > 0 && (
                           <div className="flex items-center justify-between font-bold text-emerald-700">
                             <span>
                               {bn ? `ইনভেস্টর ছাড় (${invDiscPct}%)` : `Investor Discount (${invDiscPct}%)`}
                             </span>
                             <span className="tabular-nums">-{formatMoney(invDiscAmt)}</span>
+                          </div>
+                        )}
+                        {rcDiscAmt > 0 && (
+                          <div className="flex items-center justify-between font-bold text-amber-700">
+                            <span>
+                              {bn ? `রিওয়ার্ড ক্রেডিট (${rcApplied} cr)` : `Reward Credit (${rcApplied} cr)`}
+                            </span>
+                            <span className="tabular-nums">-{formatMoney(rcDiscAmt)}</span>
                           </div>
                         )}
                         <div className="flex items-center justify-between border-t border-slate-200 pt-2">

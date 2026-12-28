@@ -134,8 +134,9 @@ export function OnlineOrdersPage() {
     const netBeforeInv = Math.max(0, taxable + taxAmt + ship);
     // Turned off per official agreement Clause 9
     const invDisc = 0;
-    const finalTotal = Math.ceil(Math.max(0, Math.round(netBeforeInv * 100) / 100));
-    return { subTotal, orderDisc, taxAmt, ship, invDisc, finalTotal };
+    const rcDisc = Math.min(netBeforeInv, Math.max(0, Number(approveOrder.reward_credit_discount ?? 0)));
+    const finalTotal = Math.ceil(Math.max(0, Math.round((netBeforeInv - rcDisc) * 100) / 100));
+    return { subTotal, orderDisc, taxAmt, ship, invDisc, rcDisc, finalTotal };
   }, [approveOrder, discType, discAmount, taxId, taxRates, shippingCharges]);
 
   const effectivePaidAmount =

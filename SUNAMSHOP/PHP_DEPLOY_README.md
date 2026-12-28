@@ -236,5 +236,43 @@
 
 ---
 
-**মোট:** **৪টি SQL Migration** + **৯৯টি PHP ফাইল** (১৩টি নতুন PHP ফাইল সহ)।  
+### ধাপ ২৬: Phase 7 Offers Engine — Phase 1, 2 ও 3 (Database, `OfferService.php`, Admin Offers & Order/Return Wiring)
+- [ ] `server/database/migrations/phase7_offers.sql` *(NEW — `.gitignore`-এ `**/*.sql` বাদ থাকায় Hostinger phpMyAdmin-এ ম্যানুয়ালি একবার চালান; MariaDB ও MySQL 5.7/8.0 উভয়েই idempotent/safe)*।
+  - নতুন টেবিল: `coupons`, `coupon_redemptions`, `bxgy_offers`
+  - `transactions`-এ নতুন কলাম: `coupon_id`, `coupon_code`, `free_shipping_applied`, `offer_meta_json`
+- [ ] `server/core/Services/OfferService.php` *(NEW)* — Coupon, Buy X Get Y ও Free Delivery-র একক সোর্স-অফ-ট্রুথ ইঞ্জিন (`42S02` গার্ড সহ)।
+- [ ] `server/public/index.php` — `OfferService.php` `require_once` যুক্ত করা হয়েছে।
+- [ ] `server/api/V1/Admin/offers/coupons.php` *(NEW)* — Coupon CRUD, toggle, duplicate-code `409`, ব্যবহৃত কুপন hard-DELETE গার্ড।
+- [ ] `server/api/V1/Admin/offers/bxgy.php` *(NEW)* — Buy X Get Y CRUD, toggle, tenant ownership চেক।
+- [ ] `server/api/V1/Admin/offers/delivery.php` *(NEW)* — Free Delivery থ্রেশহোল্ড, চার্জ, স্ট্যাকিং ও ব্যানার সেটিংস।
+- [ ] `server/api/V1/User/portal/apply-offer.php` *(NEW)* — কার্ট ও কুপন কোডের লাইভ সার্ভার-সাইড প্রিভিউ API।
+- [ ] `server/api/V1/User/portal/catalog.php` — `delivery_offer` সেটিংস ও পণ্যে `bxgy_badge` রিটার্ন।
+- [ ] `server/api/V1/User/portal/place-order.php` — ট্রানজাকশনে `OfferService::evaluateOrderOffers(..., lockCoupon: true)`, ফ্রি গিফট লাইন (`৳0`), ও `reserveCouponRedemption()`।
+- [ ] `server/api/V1/User/portal/purchase-detail.php` — `coupon_code`, `free_shipping_applied`, `offer_meta`, ও `is_free_gift` ফ্ল্যাগ।
+- [ ] `server/api/V1/Admin/sales/online-orders.php` — Paid+Free স্টক অ্যাগ্রিগেশন, কুপন-সুরক্ষা ডিসকাউন্ট লিমিট, অ্যাপ্রুভে `redeemCouponOnApprove()`, রিজেক্টে `releaseCouponOnCancel()`।
+- [ ] `server/api/V1/Admin/sales/delete.php` — সেল ডিলিটে `releaseCouponOnCancel()`।
+- [ ] `server/api/V1/Admin/sales/returns.php` — `same_item` ডুপ্লিকেট `variation_id`-তে `sell_line_id` বাধ্যতামূলক, ফ্রি গিফট লাইনে সার্ভার-লকড `unit_price = 0`, এবং ডিলিটে সঠিক লাইন সিঙ্ক।
+- [ ] `server/api/V1/Admin/offers/preview.php` *(NEW)* — POS ও Direct Sale-এর জন্য লাইভ Coupon + BXGY প্রিভিউ API।
+- [ ] `server/core/Services/SalesService.php` — POS ও Direct Sale সেভ করার সময় সার্ভার-সাইড Coupon (`FOR UPDATE`, `fixed` ক্যাপ সংরক্ষণ) ও Buy X Get Y ফ্রি গিফট লাইন (`৳0`), `redeem`/`release` কোটা সিঙ্ক।
+
+---
+
+### ধাপ ২৭: Phase 8 Customer-Only Reward Credit — Phase 1, 2 ও 3 (Full Backend)
+- [ ] `server/database/migrations/phase8_reward_credits.sql` *(NEW — `.gitignore`-এ `**/*.sql` বাদ থাকায় Hostinger phpMyAdmin-এ একবার চালান; MariaDB ও MySQL 5.7/8.0 উভয়েই idempotent/safe)*।
+  - নতুন টেবিল: `reward_credit_ledger` (`idempotency_key` UNIQUE, `remaining_credits` FIFO expiry)
+  - `contacts`-এ নতুন কলাম: `reward_credit_balance`, `reward_credit_enabled`
+  - `transactions`-এ নতুন কলাম: `reward_credits_earned`, `reward_credits_redeemed`, `reward_credit_discount`
+- [ ] `server/core/Services/RewardCreditService.php` *(NEW)* — Customer-Only Store Credit (Approved Investor ও Walk-in বাদ, কোনো cashout নেই, `42S02` গার্ড ও `FOR UPDATE` লক)।
+- [ ] `server/public/index.php` — `RewardCreditService.php` `require_once` যুক্ত করা হয়েছে।
+- [ ] `server/api/V1/Admin/offers/rewards.php` *(NEW)* — Reward Credit সেটিংস, কাস্টমার ব্যালেন্স লিস্ট, ম্যানুয়াল Adjust (`add`/`deduct`), কাস্টমার Enable/Block, ও লেজার API।
+- [ ] `server/api/V1/User/portal/apply-offer.php`, `place-order.php`, `purchase-detail.php`, `overview.php` — প্রিভিউ, ফ্লেক্সিবল রিডিম (`FOR UPDATE`), ইনভয়েস মেটা ও ড্যাশবোর্ড ওয়ালেট।
+- [ ] `server/api/V1/Admin/sales/online-orders.php` — `approve`-এ `reward_credit_discount` সংরক্ষণ (অতিরিক্ত ম্যানুয়াল ডিসকাউন্টে অটো ফেরত), `approve`/`collect_payment`/`deliver`/`update_shipping`-এ অটো আর্ন, `reject`-এ অটো রিফান্ড।
+- [ ] `server/api/V1/Admin/contacts/pay.php` — ডিউ পরিশোধে `paid` হলে অটো আর্ন।
+- [ ] `server/api/V1/Admin/offers/preview.php` ও `server/core/Services/SalesService.php` — POS ও Direct Sale-এ ফ্লেক্সিবল রিডিম ও অটো আর্ন।
+- [ ] `server/api/V1/Admin/sales/delete.php` ও `returns.php` — ডিলিটে রিফান্ড/রিভার্স, আংশিক রিটার্নে আনুপাতিক `reverse_earn` (`reverse_earn:ret:{returnTxId}`)।
+- [ ] `server/api/V1/Admin/reports/profit-loss.php` — `reward_credit_discount`-কে `sell_discount`-এ যুক্ত (সঠিক লাভ-লোকসান হিসাব)।
+
+---
+
+**মোট:** **৬টি SQL Migration** + **১০৭টি PHP ফাইল** (২১টি নতুন PHP ফাইল সহ)।  
 **সর্বশেষ যাচাই:** Live E2E QA ফিক্সের **৩ / ৩টি** PHP ফাইলে `php -l` পাস (`FAIL=0`); `admin` বিল্ড (`7.92s`) ও `user` বিল্ড (`4.10s`) পাস।

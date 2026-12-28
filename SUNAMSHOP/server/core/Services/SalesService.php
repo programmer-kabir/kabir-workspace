@@ -456,6 +456,11 @@ final class SalesService
             $lineTotal  = $qty * $incTax;
             $subTotal  += $lineTotal;
 
+            $lineNote = trim((string) ($item['sell_line_note'] ?? ''));
+            // Ignore client-supplied free gift lines — OfferService computes BXGY gifts server-side
+            if (OfferService::isFreeGiftNote($lineNote)) {
+                continue;
+            }
             $parsedLines[] = [
                 'product_id'                 => $pid,
                 'variation_id'               => $vid,
@@ -468,7 +473,7 @@ final class SalesService
                 'unit_price_inc_tax'         => $incTax,
                 'tax_id'                     => $lineTaxId,
                 'item_tax'                   => $itemTax,
-                'sell_line_note'             => trim((string) ($item['sell_line_note'] ?? '')),
+                'sell_line_note'             => $lineNote,
             ];
         }
 
@@ -476,23 +481,115 @@ final class SalesService
             Response::error('At least one valid sale line with quantity > 0 is required.', 422);
         }
 
+        $offersReady      = OfferService::tablesReady($db);
+        $rawCouponCode    = trim((string) ($input['coupon_code'] ?? ''));
+        $isNewOrDraftToOk = !$existingTx || ($existingTx['status'] ?? '') !== 'final';
+        $evalForSale      = null;
+        $appliedCoupon    = null;
+        $couponDiscount   = 0.0;
+        $freeShippingFlag = 0;
+
+        if ($offersReady && ($rawCouponCode !== '' || ($status === 'final' && $isNewOrDraftToOk && empty($input['is_suspended'])))) {
+            $custUidStmt = $db->prepare('SELECT user_id FROM contacts WHERE id = :cid AND business_id = :biz LIMIT 1');
+            $custUidStmt->execute([':cid' => $contactId, ':biz' => $businessId]);
+            $custUserId = (int) ($custUidStmt->fetchColumn() ?: 0) ?: null;
+
+            $offerPaidLines = array_map(static fn(array $l): array => [
+                'product_id'   => $l['product_id'],
+                'variation_id' => $l['variation_id'],
+                'quantity'     => $l['quantity'],
+                'unit_price'   => $l['unit_price_inc_tax'],
+            ], $parsedLines);
+
+            $evalForSale = OfferService::evaluateOrderOffers(
+                $db,
+                $businessId,
+                $locationId,
+                $custUserId,
+                $contactId,
+                $offerPaidLines,
+                $rawCouponCode !== '' ? $rawCouponCode : null,
+                $rawCouponCode !== '',
+                false,
+                null
+            );
+
+            $appliedCoupon    = $evalForSale['applied_coupon'];
+            $couponDiscount   = round((float) $evalForSale['coupon_discount'], 2);
+            $freeShippingFlag = !empty($appliedCoupon['free_shipping']) ? 1 : 0;
+
+            if ($isNewOrDraftToOk && $status === 'final' && empty($input['is_suspended'])) {
+                foreach ($evalForSale['free_lines'] as $fl) {
+                    $parsedLines[] = [
+                        'product_id'                 => (int) $fl['product_id'],
+                        'variation_id'               => (int) $fl['variation_id'],
+                        'enable_stock'               => (int) $fl['enable_stock'],
+                        'quantity'                   => (float) $fl['quantity'],
+                        'unit_price_before_discount' => (float) $fl['unit_price_before_discount'],
+                        'unit_price'                 => 0.0,
+                        'line_discount_type'         => 'fixed',
+                        'line_discount_amount'       => 0.0,
+                        'unit_price_inc_tax'         => 0.0,
+                        'tax_id'                     => null,
+                        'item_tax'                   => 0.0,
+                        'sell_line_note'             => (string) $fl['sell_line_note'],
+                    ];
+                }
+            }
+        }
+
         $discType  = ($input['discount_type'] ?? 'fixed') === 'percentage' ? 'percentage' : 'fixed';
         $discInput = max(0.0, (float) ($input['discount_amount'] ?? 0));
-        $discTotal = $discType === 'percentage' ? ($subTotal * min(100.0, $discInput) / 100) : $discInput;
-        $effectiveDiscPct = $subTotal > 0 ? (($discTotal / $subTotal) * 100.0) : ($discType === 'percentage' ? min(100.0, $discInput) : 0.0);
-        BusinessRules::enforceMaxSalesDiscount($authUser, $effectiveDiscPct);
+        $manualDiscTotal = $discType === 'percentage' ? ($subTotal * min(100.0, $discInput) / 100) : $discInput;
+        $effectiveManualPct = $subTotal > 0 ? (($manualDiscTotal / $subTotal) * 100.0) : ($discType === 'percentage' ? min(100.0, $discInput) : 0.0);
+        BusinessRules::enforceMaxSalesDiscount($authUser, $effectiveManualPct);
+
+        // Combine validated coupon discount with manual discount (store exact fixed amount when coupon applies)
+        $discTotal = min($subTotal, $manualDiscTotal + $couponDiscount);
+        $storedDiscType  = $couponDiscount > 0 ? 'fixed' : $discType;
+        $storedDiscInput = $couponDiscount > 0 ? round($discTotal, 2) : $discInput;
 
         $orderTaxId   = !empty($input['tax_id']) ? (int) $input['tax_id'] : null;
         $orderTaxPct  = ($orderTaxId && isset($taxMap[$orderTaxId])) ? $taxMap[$orderTaxId] : 0.0;
         $taxableBase  = max(0.0, $subTotal - $discTotal);
         $orderTaxAmt  = $taxableBase * ($orderTaxPct / 100);
-        $shippingChg  = max(0.0, (float) ($input['shipping_charges'] ?? 0));
+        $shippingChg  = $freeShippingFlag === 1 ? 0.0 : max(0.0, (float) ($input['shipping_charges'] ?? 0));
         $netBeforeInv = max(0.0, $taxableBase + $orderTaxAmt + $shippingChg);
 
         $isInvestor      = self::isApprovedInvestorContact($db, $contactId);
         $invDiscPct      = $isInvestor ? self::INVESTOR_DISCOUNT_PERCENT : 0.0;
         $invDiscAmt      = $isInvestor ? round($netBeforeInv * ($invDiscPct / 100.0), 2) : 0.0;
-        $finalTotal      = (float) ceil(max(0.0, round($netBeforeInv - $invDiscAmt, 2)));
+        $payableBeforeRc = max(0.0, round($netBeforeInv - $invDiscAmt, 2));
+
+        // Customer-Only Reward Credit redemption (POS / Direct Sale)
+        $rcReady        = RewardCreditService::tablesReady($db);
+        $rawRcToUse     = max(0.0, (float) ($input['reward_credits_to_use'] ?? 0));
+        $rcRedeemed     = 0.0;
+        $rcDiscountTaka = 0.0;
+        if ($rcReady && $rawRcToUse > 0 && empty($input['is_suspended']) && (!$existingTx || ($existingTx['status'] ?? '') !== 'final')) {
+            RewardCreditService::expireStaleCredits($db, $businessId, $contactId);
+            $rcElig = RewardCreditService::getEligibility($db, $businessId, $contactId);
+            if (!$rcElig['eligible']) {
+                Response::error('Reward credits are not available for this customer (excluded or disabled).', 422);
+            }
+            $rcCalc = RewardCreditService::computeRedemption(
+                $rawRcToUse,
+                (float) $rcElig['balance'],
+                $payableBeforeRc,
+                $rcElig['settings'],
+                $appliedCoupon !== null
+            );
+            if ($rcCalc['error'] !== null) {
+                Response::error($rcCalc['error'], 422);
+            }
+            $rcRedeemed     = (float) $rcCalc['credits'];
+            $rcDiscountTaka = (float) $rcCalc['taka'];
+        } elseif ($existingTx && $rcReady) {
+            $rcRedeemed     = max(0.0, (float) ($existingTx['reward_credits_redeemed'] ?? 0));
+            $rcDiscountTaka = min($payableBeforeRc, max(0.0, (float) ($existingTx['reward_credit_discount'] ?? 0)));
+        }
+
+        $finalTotal = (float) ceil(max(0.0, round($payableBeforeRc - $rcDiscountTaka, 2)));
 
         $shipStatus   = trim((string) ($input['shipping_status'] ?? ''));
         if ($shipStatus !== '' && !in_array($shipStatus, self::DELIVERY_STATUSES, true)) {
@@ -597,8 +694,8 @@ final class SalesService
                 ':tbt'      => $subTotal,
                 ':tax_id'   => $orderTaxId,
                 ':tax_amt'  => $orderTaxAmt,
-                ':dtype'    => $discType,
-                ':damt'     => $discInput,
+                ':dtype'    => $storedDiscType,
+                ':damt'     => $storedDiscInput,
                 ':inv_pct'  => $invDiscPct,
                 ':inv_amt'  => $invDiscAmt,
                 ':ship'     => $shippingChg,
@@ -646,8 +743,8 @@ final class SalesService
                 ':tbt'      => $subTotal,
                 ':tax_id'   => $orderTaxId,
                 ':tax_amt'  => $orderTaxAmt,
-                ':dtype'    => $discType,
-                ':damt'     => $discInput,
+                ':dtype'    => $storedDiscType,
+                ':damt'     => $storedDiscInput,
                 ':inv_pct'  => $invDiscPct,
                 ':inv_amt'  => $invDiscAmt,
                 ':ship'     => $shippingChg,
@@ -665,6 +762,61 @@ final class SalesService
                 ':uid'      => $authUser['id'],
             ]);
             $txId = (int) $db->lastInsertId();
+        }
+
+        if ($offersReady) {
+            if ($existingTx && (!$appliedCoupon || (int) ($existingTx['coupon_id'] ?? 0) !== (int) $appliedCoupon['id'])) {
+                OfferService::releaseCouponOnCancel($db, $businessId, $txId);
+            }
+            if ($evalForSale !== null) {
+                $db->prepare(
+                    'UPDATE transactions
+                     SET coupon_id = :cid, coupon_code = :code, free_shipping_applied = :fs, offer_meta_json = :meta
+                     WHERE id = :id'
+                )->execute([
+                    ':cid'  => $appliedCoupon ? (int) $appliedCoupon['id'] : null,
+                    ':code' => $appliedCoupon ? (string) $appliedCoupon['code'] : null,
+                    ':fs'   => $freeShippingFlag,
+                    ':meta' => json_encode($evalForSale['offer_meta'], JSON_UNESCAPED_UNICODE),
+                    ':id'   => $txId,
+                ]);
+            }
+            if ($appliedCoupon && empty($input['is_suspended'])) {
+                OfferService::reserveCouponRedemption(
+                    $db,
+                    $businessId,
+                    $appliedCoupon,
+                    $txId,
+                    $custUserId ?? null,
+                    $contactId,
+                    $freeShippingFlag === 1,
+                    $status === 'final' ? 'redeemed' : 'reserved'
+                );
+            }
+        }
+
+        if ($rcReady && empty($input['is_suspended'])) {
+            if ($rcRedeemed > 0 && (!$existingTx || (float) ($existingTx['reward_credits_redeemed'] ?? 0) <= 0)) {
+                $deduct = RewardCreditService::applyLedgerEntry(
+                    $db,
+                    $businessId,
+                    $contactId,
+                    'redeem',
+                    -$rcRedeemed,
+                    $rcDiscountTaka,
+                    $txId,
+                    "redeem:tx:{$txId}",
+                    "Used on {$invoiceNo}",
+                    (int) $authUser['id'],
+                    null
+                );
+                if (!$deduct) {
+                    throw new RuntimeException('Insufficient reward credits for this customer.');
+                }
+            }
+            $db->prepare(
+                'UPDATE transactions SET reward_credits_redeemed = :rc, reward_credit_discount = :rd WHERE id = :id'
+            )->execute([':rc' => $rcRedeemed, ':rd' => $rcDiscountTaka, ':id' => $txId]);
         }
 
         $lineStmt = $db->prepare(
@@ -747,6 +899,10 @@ final class SalesService
                 );
                 self::recordRegisterMovement($db, $businessId, (int) $authUser['id'], $txId, $rp['applied_amount'], $rp['method'], 'sell');
             }
+        }
+
+        if ($status === 'final' && empty($input['is_suspended'])) {
+            RewardCreditService::maybeAwardOrderCredits($db, $businessId, $txId, (int) $authUser['id']);
         }
 
         $actionLabel = $existingTx ? 'sale_updated' : ($isPos ? 'pos_sale_created' : 'sale_created');

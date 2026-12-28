@@ -39,12 +39,16 @@ if ($method === 'GET') {
 
     $whereSql = implode(' AND ', $where);
 
+    $offersReady = OfferService::tablesReady($pdo);
+    $rcReady     = RewardCreditService::tablesReady($pdo);
+    $offerCols   = ($offersReady ? ', t.coupon_id, t.coupon_code, t.free_shipping_applied, t.offer_meta_json' : '')
+        . ($rcReady ? ', t.reward_credits_earned, t.reward_credits_redeemed, t.reward_credit_discount' : '');
     $sql = "
         SELECT t.id, t.contact_id, t.invoice_no, t.transaction_date, t.status, t.payment_status,
                t.shipping_status, t.total_before_tax, t.discount_type, t.discount_amount,
                t.tax_id, t.tax_amount, t.shipping_charges,
                t.investor_discount_percent, t.investor_discount_amount,
-               t.final_total, t.shipping_details, t.additional_notes,
+               t.final_total, t.shipping_details, t.additional_notes{$offerCols},
                {$nameExpr} AS customer_name, cu.phone AS customer_mobile,
                EXISTS(
                    SELECT 1 FROM investors inv
@@ -67,7 +71,7 @@ if ($method === 'GET') {
 
     $lineStmt = $pdo->prepare(
         "SELECT tsl.id, tsl.variation_id, v.name AS variation_name, p.name AS product_name, p.sku,
-                tsl.quantity, tsl.unit_price_inc_tax,
+                tsl.quantity, tsl.unit_price_before_discount, tsl.unit_price_inc_tax, tsl.sell_line_note,
                 ROUND(tsl.quantity * tsl.unit_price_inc_tax, 2) AS line_total
          FROM transaction_sell_lines tsl
          INNER JOIN products p ON p.id = tsl.product_id
@@ -86,8 +90,22 @@ if ($method === 'GET') {
         $tid = (int) $o['id'];
         $lineStmt->execute([':tid' => $tid]);
         $payStmt->execute([':tid' => $tid]);
-        $o['items']                     = $lineStmt->fetchAll(PDO::FETCH_ASSOC);
+        $itemsRaw = $lineStmt->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($itemsRaw as &$it) {
+            $it['is_free_gift'] = OfferService::isFreeGiftNote($it['sell_line_note'] ?? null);
+        }
+        unset($it);
+        $o['items']                     = $itemsRaw;
         $o['payments']                  = $payStmt->fetchAll(PDO::FETCH_ASSOC);
+        $o['coupon_code']               = $offersReady ? ($o['coupon_code'] ?? null) : null;
+        $o['free_shipping_applied']     = $offersReady ? !empty($o['free_shipping_applied']) : false;
+        $o['reward_credits_earned']     = $rcReady ? round((float) ($o['reward_credits_earned'] ?? 0), 2) : 0.0;
+        $o['reward_credits_redeemed']   = $rcReady ? round((float) ($o['reward_credits_redeemed'] ?? 0), 2) : 0.0;
+        $o['reward_credit_discount']    = $rcReady ? round((float) ($o['reward_credit_discount'] ?? 0), 2) : 0.0;
+        $o['offer_meta']                = ($offersReady && is_string($o['offer_meta_json'] ?? null))
+            ? (json_decode($o['offer_meta_json'], true) ?: null)
+            : null;
+        unset($o['offer_meta_json']);
         $o['total_before_tax']          = round((float) ($o['total_before_tax'] ?? 0), 2);
         $o['discount_amount']           = round((float) ($o['discount_amount'] ?? 0), 2);
         $o['tax_amount']                = round((float) ($o['tax_amount'] ?? 0), 2);
@@ -177,30 +195,55 @@ if ($method === 'POST') {
             $lines = $linesStmt->fetchAll(PDO::FETCH_ASSOC);
 
             $subTotal = 0.0;
+            $qtyByVar = [];
+            $varMeta  = [];
             foreach ($lines as $line) {
                 $qty = (float) $line['quantity'];
+                $vid = (int) $line['variation_id'];
                 $subTotal += $qty * (float) $line['unit_price_inc_tax'];
-                if ((int) $line['enable_stock'] === 1 && (float) $line['qty_available'] < $qty) {
+                $qtyByVar[$vid] = ($qtyByVar[$vid] ?? 0.0) + $qty;
+                if (!isset($varMeta[$vid])) {
+                    $varMeta[$vid] = [
+                        'name'         => (string) $line['name'],
+                        'enable_stock' => (int) $line['enable_stock'],
+                        'available'    => (float) $line['qty_available'],
+                    ];
+                }
+            }
+            // Aggregate stock check across paid + free gift lines sharing a variation_id
+            foreach ($qtyByVar as $vid => $neededQty) {
+                $m = $varMeta[$vid];
+                if ($m['enable_stock'] === 1 && $m['available'] < $neededQty) {
                     throw new RuntimeException(
-                        "Insufficient stock for {$line['name']} (Available: {$line['qty_available']})."
+                        "Insufficient stock for {$m['name']} (Needed: {$neededQty}, Available: {$m['available']})."
                     );
                 }
             }
             $subTotal = round($subTotal, 2);
 
-            // Optional discount / tax / shipping overrides from Approve modal
+            // Preserve server-validated coupon discount (do not let staff discount cap block customer coupons)
+            $offersReady    = OfferService::tablesReady($db);
+            $hasCoupon      = $offersReady && !empty($order['coupon_code']);
+            $savedDiscType  = ($order['discount_type'] ?? 'fixed') === 'percentage' ? 'percentage' : 'fixed';
+            $savedDiscInput = max(0.0, (float) ($order['discount_amount'] ?? 0));
+            $savedDiscTotal = $savedDiscType === 'percentage'
+                ? $subTotal * (min(100.0, $savedDiscInput) / 100.0)
+                : min($subTotal, $savedDiscInput);
+
             $discType = array_key_exists('discount_type', $input)
                 ? (($input['discount_type'] ?? 'fixed') === 'percentage' ? 'percentage' : 'fixed')
-                : (($order['discount_type'] ?? 'fixed') === 'percentage' ? 'percentage' : 'fixed');
+                : $savedDiscType;
             $discInput = array_key_exists('discount_amount', $input)
                 ? max(0.0, (float) $input['discount_amount'])
-                : max(0.0, (float) ($order['discount_amount'] ?? 0));
+                : $savedDiscInput;
             $discTotal = $discType === 'percentage'
                 ? $subTotal * (min(100.0, $discInput) / 100.0)
                 : min($subTotal, $discInput);
+
+            $extraAdminDisc = $hasCoupon ? max(0.0, $discTotal - $savedDiscTotal) : $discTotal;
             BusinessRules::enforceMaxSalesDiscount(
                 $authUser,
-                $subTotal > 0 ? ($discTotal / $subTotal) * 100.0 : 0.0
+                $subTotal > 0 ? ($extraAdminDisc / $subTotal) * 100.0 : 0.0
             );
 
             $orderTaxId = array_key_exists('tax_id', $input)
@@ -218,12 +261,46 @@ if ($method === 'POST') {
             $shippingChg  = array_key_exists('shipping_charges', $input)
                 ? max(0.0, (float) $input['shipping_charges'])
                 : max(0.0, (float) ($order['shipping_charges'] ?? 0));
+            $freeShipFlag = ($offersReady && !empty($order['free_shipping_applied']))
+                ? ($shippingChg <= 0.009 ? 1 : 0)
+                : 0;
             $netBeforeInv = max(0.0, $taxableBase + $orderTaxAmt + $shippingChg);
 
             $isInvestor = SalesService::isApprovedInvestorContact($db, (int) ($order['contact_id'] ?? 0));
             $invDiscPct = $isInvestor ? SalesService::INVESTOR_DISCOUNT_PERCENT : 0.0;
             $invDiscAmt = $isInvestor ? round($netBeforeInv * ($invDiscPct / 100.0), 2) : 0.0;
-            $finalTotal = (float) ceil(max(0.0, round($netBeforeInv - $invDiscAmt, 2)));
+            $payableBeforeRc = max(0.0, round($netBeforeInv - $invDiscAmt, 2));
+
+            // Preserve already-redeemed customer reward credits; refund excess if manual discount lowered bill
+            $rcReady     = RewardCreditService::tablesReady($db);
+            $savedRcCred = $rcReady ? max(0.0, (float) ($order['reward_credits_redeemed'] ?? 0)) : 0.0;
+            $savedRcDisc = $rcReady ? max(0.0, (float) ($order['reward_credit_discount'] ?? 0)) : 0.0;
+            $finalRcDisc = min($savedRcDisc, $payableBeforeRc);
+            $finalRcCred = $savedRcCred;
+            if ($rcReady && $savedRcDisc > 0 && $finalRcDisc < $savedRcDisc - 0.009) {
+                $rcSettings   = RewardCreditService::getSettings($db, $businessId);
+                $valPerCr     = max(0.01, (float) ($rcSettings['credit_value_taka'] ?? 1));
+                $excessTaka   = round($savedRcDisc - $finalRcDisc, 2);
+                $excessCred   = min($savedRcCred, round($excessTaka / $valPerCr, 2));
+                $finalRcCred  = max(0.0, round($savedRcCred - $excessCred, 2));
+                if ($excessCred > 0 && !empty($order['contact_id'])) {
+                    RewardCreditService::applyLedgerEntry(
+                        $db,
+                        $businessId,
+                        (int) $order['contact_id'],
+                        'refund_redeem',
+                        $excessCred,
+                        $excessTaka,
+                        $id,
+                        "refund_redeem_excess:tx:{$id}",
+                        "Excess credits refunded on order adjustment #{$order['invoice_no']}",
+                        (int) $authUser['id'],
+                        null
+                    );
+                }
+            }
+
+            $finalTotal = (float) ceil(max(0.0, round($payableBeforeRc - $finalRcDisc, 2)));
 
             // Deduct stock atomically via SalesService::consumeLineStock (handles combo components)
             $rules = BusinessRules::loadRules($db, $businessId);
@@ -296,23 +373,9 @@ if ($method === 'POST') {
             $totalPaid     = $alreadyPaid + $applied;
             $paymentStatus = $totalPaid >= ($finalTotal - 0.009) ? 'paid' : ($totalPaid > 0 ? 'partial' : 'due');
 
-            $db->prepare(
-                "UPDATE transactions
-                 SET status = 'final',
-                     shipping_status = 'packed',
-                     payment_status = :pstatus,
-                     total_before_tax = :tbt,
-                     discount_type = :dtype,
-                     discount_amount = :damt,
-                     tax_id = :tax_id,
-                     tax_amount = :tax_amt,
-                     shipping_charges = :ship,
-                     investor_discount_percent = :inv_pct,
-                     investor_discount_amount = :inv_amt,
-                     final_total = :final,
-                     updated_at = NOW()
-                 WHERE id = :id"
-            )->execute([
+            $extraSet = ($offersReady ? ', free_shipping_applied = :fship' : '')
+                . ($rcReady ? ', reward_credits_redeemed = :rcred, reward_credit_discount = :rdisc' : '');
+            $updParams = [
                 ':pstatus' => $paymentStatus,
                 ':tbt'     => $subTotal,
                 ':dtype'   => $discType,
@@ -324,7 +387,34 @@ if ($method === 'POST') {
                 ':inv_amt' => $invDiscAmt,
                 ':final'   => $finalTotal,
                 ':id'      => $id,
-            ]);
+            ];
+            if ($offersReady) {
+                $updParams[':fship'] = $freeShipFlag;
+            }
+            if ($rcReady) {
+                $updParams[':rcred'] = $finalRcCred;
+                $updParams[':rdisc'] = $finalRcDisc;
+            }
+            $db->prepare(
+                "UPDATE transactions
+                 SET status = 'final',
+                     shipping_status = 'packed',
+                     payment_status = :pstatus,
+                     total_before_tax = :tbt,
+                     discount_type = :dtype,
+                     discount_amount = :damt,
+                     tax_id = :tax_id,
+                     tax_amount = :tax_amt,
+                     shipping_charges = :ship{$extraSet},
+                     investor_discount_percent = :inv_pct,
+                     investor_discount_amount = :inv_amt,
+                     final_total = :final,
+                     updated_at = NOW()
+                 WHERE id = :id"
+            )->execute($updParams);
+
+            OfferService::redeemCouponOnApprove($db, $businessId, $id);
+            RewardCreditService::maybeAwardOrderCredits($db, $businessId, $id, (int) $authUser['id']);
 
             $db->prepare(
                 "INSERT INTO activity_logs (business_id, user_id, subject_type, subject_id, action, description)
@@ -418,6 +508,9 @@ if ($method === 'POST') {
             $db->prepare(
                 "UPDATE transactions SET payment_status = :pstatus, updated_at = NOW() WHERE id = :id"
             )->execute([':pstatus' => $paymentStatus, ':id' => $id]);
+            if ($paymentStatus === 'paid') {
+                RewardCreditService::maybeAwardOrderCredits($db, $businessId, $id, (int) $authUser['id']);
+            }
 
             return [
                 'payment_status' => $paymentStatus,
@@ -439,6 +532,7 @@ if ($method === 'POST') {
             $db->prepare(
                 "UPDATE transactions SET shipping_status = 'delivered', updated_at = NOW() WHERE id = :id"
             )->execute([':id' => $id]);
+            RewardCreditService::maybeAwardOrderCredits($db, $businessId, $id, (int) $authUser['id']);
 
             return ['status' => 'final', 'shipping_status' => 'delivered', 'contact_id' => (int) ($order['contact_id'] ?? 0), 'invoice_no' => (string) ($order['invoice_no'] ?? ''), 'message' => 'Order marked as delivered.'];
         }
@@ -457,6 +551,9 @@ if ($method === 'POST') {
             $db->prepare(
                 "UPDATE transactions SET shipping_status = :ship, updated_at = NOW() WHERE id = :id"
             )->execute([':ship' => $newShipping, ':id' => $id]);
+            if ($newShipping === 'delivered') {
+                RewardCreditService::maybeAwardOrderCredits($db, $businessId, $id, (int) $authUser['id']);
+            }
 
             return [
                 'status' => 'final',
@@ -474,6 +571,8 @@ if ($method === 'POST') {
         $db->prepare(
             "UPDATE transactions SET status = 'cancelled', shipping_status = 'cancelled', updated_at = NOW() WHERE id = :id"
         )->execute([':id' => $id]);
+        OfferService::releaseCouponOnCancel($db, $businessId, $id);
+        RewardCreditService::reverseTransactionCredits($db, $businessId, $id, 'order_rejected', (int) $authUser['id']);
 
         return ['status' => 'cancelled', 'shipping_status' => 'cancelled', 'contact_id' => (int) ($order['contact_id'] ?? 0), 'invoice_no' => (string) ($order['invoice_no'] ?? ''), 'message' => 'Order cancelled.'];
     });

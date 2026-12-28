@@ -22,7 +22,7 @@ interface OnlineOrderApproveModalProps {
   setTaxId: (v: string) => void;
   approveSummary: {
     subTotal: number; orderDisc: number; taxAmt: number;
-    ship: number; invDisc: number; finalTotal: number;
+    ship: number; invDisc: number; rcDisc?: number; finalTotal: number;
   };
   paidMode: 'full' | 'due' | 'custom';
   setPaidMode: (v: 'full' | 'due' | 'custom') => void;
@@ -59,6 +59,21 @@ export function OnlineOrderApproveModal({
           {modalError && (
             <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
               {modalError}
+            </div>
+          )}
+          {(approveOrder.coupon_code || approveOrder.free_shipping_applied || (approveOrder.reward_credits_redeemed ?? 0) > 0) && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-semibold text-emerald-800 space-y-0.5">
+              {approveOrder.coupon_code && (
+                <div>Coupon <strong className="font-mono">{approveOrder.coupon_code}</strong> is applied & protected from staff discount caps.</div>
+              )}
+              {approveOrder.free_shipping_applied && (
+                <div>Free delivery was unlocked (set Shipping Charge to ৳ 0 to keep it free).</div>
+              )}
+              {(approveOrder.reward_credits_redeemed ?? 0) > 0 && (
+                <div className="text-amber-800">
+                  Customer redeemed <strong>{approveOrder.reward_credits_redeemed} Reward Credit</strong> (-{fmtBDT2(approveOrder.reward_credit_discount ?? 0)}). Excess will be auto-refunded if manual discount lowers the bill.
+                </div>
+              )}
             </div>
           )}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -131,6 +146,12 @@ export function OnlineOrderApproveModal({
               <div className="flex justify-between font-semibold text-emerald-700">
                 <span>Investor Extra Discount</span>
                 <span>-{fmtBDT2(approveSummary.invDisc)}</span>
+              </div>
+            )}
+            {(approveSummary.rcDisc ?? 0) > 0 && (
+              <div className="flex justify-between font-semibold text-amber-700">
+                <span>Reward Credit Used (-)</span>
+                <span>-{fmtBDT2(approveSummary.rcDisc ?? 0)}</span>
               </div>
             )}
             <div className="flex justify-between border-t border-slate-200 pt-1.5 text-sm font-bold text-slate-900">

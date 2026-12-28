@@ -21,13 +21,15 @@ $params = [':biz' => $businessId];
 if ($locationId > 0) $params[':lid'] = $locationId;
 $dateSql = ReportService::appendDateFilter('t.transaction_date', $sd, $ed, $params, 'dt');
 
+$rcReady = RewardCreditService::tablesReady($pdo);
+$rcDiscExpr = $rcReady ? ' + COALESCE(t.reward_credit_discount, 0)' : '';
 $txStmt = $pdo->prepare(
     "SELECT
         COALESCE(SUM(CASE WHEN t.type='purchase' AND t.status='received' THEN t.total_before_tax ELSE 0 END), 0) AS total_purchase,
         COALESCE(SUM(CASE WHEN t.type='purchase' AND t.status='received' THEN (CASE WHEN t.discount_type='percentage' THEN t.total_before_tax * t.discount_amount / 100 ELSE t.discount_amount END) ELSE 0 END), 0) AS purchase_discount,
         COALESCE(SUM(CASE WHEN t.type='purchase_return' THEN t.total_before_tax ELSE 0 END), 0) AS purchase_return,
         COALESCE(SUM(CASE WHEN t.type='sell' AND t.status='final' THEN t.total_before_tax ELSE 0 END), 0) AS total_sell,
-        COALESCE(SUM(CASE WHEN t.type='sell' AND t.status='final' THEN (CASE WHEN t.discount_type='percentage' THEN t.total_before_tax * t.discount_amount / 100 ELSE t.discount_amount END) ELSE 0 END), 0) AS sell_discount,
+        COALESCE(SUM(CASE WHEN t.type='sell' AND t.status='final' THEN ((CASE WHEN t.discount_type='percentage' THEN t.total_before_tax * t.discount_amount / 100 ELSE t.discount_amount END){$rcDiscExpr}) ELSE 0 END), 0) AS sell_discount,
         COALESCE(SUM(CASE WHEN t.type='sell' AND t.status='final' THEN t.shipping_charges ELSE 0 END), 0) AS sell_shipping,
         COALESCE(SUM(CASE WHEN t.type='sell_return' THEN t.total_before_tax ELSE 0 END), 0) AS sell_return,
         COALESCE(SUM(CASE WHEN t.type='stock_adjustment' AND COALESCE(t.sub_type,'decrease')='decrease' THEN t.final_total ELSE 0 END), 0) AS stock_adjustment,

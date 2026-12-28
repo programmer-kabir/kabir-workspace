@@ -16,6 +16,8 @@ $address    = trim((string) ($input['delivery_address'] ?? ''));
 $rawMethod  = strtolower(trim((string) ($input['payment_method'] ?? 'cash')));
 $payMethod  = in_array($rawMethod, ['cash', 'bkash', 'nagad', 'bank_transfer'], true) ? $rawMethod : 'cash';
 $payRef     = trim((string) ($input['payment_ref'] ?? ''));
+$couponCode = trim((string) ($input['coupon_code'] ?? ''));
+$rcToUse    = max(0.0, (float) ($input['reward_credits_to_use'] ?? 0));
 
 if (!is_array($items) || empty($items)) {
     Response::error('Please add at least one product to your order.', 422);
@@ -50,7 +52,9 @@ $result = Database::transaction(function (PDO $db) use (
     $note,
     $address,
     $payMethod,
-    $payRef
+    $payRef,
+    $couponCode,
+    $rcToUse
 ): array {
     $totalBeforeTax = 0.0;
     $resolvedLines  = [];
@@ -115,73 +119,228 @@ $result = Database::transaction(function (PDO $db) use (
         throw new RuntimeException('No valid order items provided.');
     }
 
-    $invoiceNo = SalesService::nextInvoiceNo($db, $businessId, $locationId);
-    $now       = date('Y-m-d H:i:s');
-    $netBeforeInv = round($totalBeforeTax, 2);
-    $isInvestor   = SalesService::isApprovedInvestorUser($db, $userId);
-    $invDiscPct   = $isInvestor ? SalesService::INVESTOR_DISCOUNT_PERCENT : 0.0;
-    $invDiscAmt   = $isInvestor ? round($netBeforeInv * ($invDiscPct / 100.0), 2) : 0.0;
-    $finalTotal   = (float) ceil(max(0.0, round($netBeforeInv - $invDiscAmt, 2)));
-
-    $txStmt = $db->prepare(
-        "INSERT INTO transactions (
-            business_id, location_id, type, sub_type, status, payment_status, shipping_status,
-            contact_id, invoice_no, transaction_date,
-            total_before_tax, tax_amount, investor_discount_percent, investor_discount_amount, final_total,
-            shipping_details, delivered_to, additional_notes,
-            is_direct_sale, created_by, created_at
-        ) VALUES (
-            :biz, :loc, 'sell', 'online_order', 'draft', 'due', 'ordered',
-            :cid, :inv, :tdate1,
-            :tot1, 0, :inv_pct, :inv_amt, :tot2,
-            :sdet, :dto, :notes,
-            1, :uid, :tdate2
-        )"
+    // Authoritative server-side evaluation of BXGY, Coupon (FOR UPDATE locked), and Free Delivery
+    $offerEval = OfferService::evaluateOrderOffers(
+        $db,
+        $businessId,
+        $locationId,
+        $userId,
+        $contactId,
+        $resolvedLines,
+        $couponCode !== '' ? $couponCode : null,
+        true,
+        true,
+        null
     );
-    $metaTag = '[Payment: ' . $payMethod . ($payRef !== '' ? ' | Ref: ' . $payRef : '') . ']';
+
+    $invoiceNo       = SalesService::nextInvoiceNo($db, $businessId, $locationId);
+    $now             = date('Y-m-d H:i:s');
+    $subtotal        = round((float) $offerEval['subtotal'], 2);
+    $couponDiscount  = round((float) $offerEval['coupon_discount'], 2);
+    $appliedCoupon   = $offerEval['applied_coupon'];
+    $freeLines       = $offerEval['free_lines'];
+    $shippingCharges = round((float) $offerEval['shipping_charges'], 2);
+    $freeShipping    = !empty($offerEval['free_shipping_applied']) ? 1 : 0;
+    $netAfterCoupon  = max(0.0, round($subtotal - $couponDiscount, 2));
+
+    $isInvestor = SalesService::isApprovedInvestorUser($db, $userId);
+    $invDiscPct = $isInvestor ? SalesService::INVESTOR_DISCOUNT_PERCENT : 0.0;
+    $invDiscAmt = $isInvestor ? round($netAfterCoupon * ($invDiscPct / 100.0), 2) : 0.0;
+    $payableBeforeCredit = max(0.0, round($netAfterCoupon - $invDiscAmt + $shippingCharges, 2));
+
+    // Customer-Only Reward Credit redemption (FOR UPDATE locked inside transaction)
+    $rcReady        = RewardCreditService::tablesReady($db);
+    $rcRedeemed     = 0.0;
+    $rcDiscountTaka = 0.0;
+    if ($rcReady && $rcToUse > 0) {
+        RewardCreditService::expireStaleCredits($db, $businessId, $contactId);
+        $rcElig = RewardCreditService::getEligibility($db, $businessId, $contactId);
+        if (!$rcElig['eligible']) {
+            throw new RuntimeException('Reward credits are not available for this account.');
+        }
+        $rcCalc = RewardCreditService::computeRedemption(
+            $rcToUse,
+            (float) $rcElig['balance'],
+            $payableBeforeCredit,
+            $rcElig['settings'],
+            $appliedCoupon !== null
+        );
+        if ($rcCalc['error'] !== null) {
+            throw new RuntimeException($rcCalc['error']);
+        }
+        $rcRedeemed     = (float) $rcCalc['credits'];
+        $rcDiscountTaka = (float) $rcCalc['taka'];
+    }
+
+    $finalTotal = (float) ceil(max(0.0, round($payableBeforeCredit - $rcDiscountTaka, 2)));
+
+    $metaTag      = '[Payment: ' . $payMethod . ($payRef !== '' ? ' | Ref: ' . $payRef : '') . ']';
     $combinedNote = trim($metaTag . ($note !== '' ? ' ' . $note : ' Placed via User Portal'));
 
-    $txStmt->execute([
-        ':biz'     => $businessId,
-        ':loc'     => $locationId,
-        ':cid'     => $contactId,
-        ':inv'     => $invoiceNo,
-        ':tdate1'  => $now,
-        ':tot1'    => $netBeforeInv,
-        ':inv_pct' => $invDiscPct,
-        ':inv_amt' => $invDiscAmt,
-        ':tot2'    => $finalTotal,
-        ':sdet'    => $address !== '' ? $address : null,
-        ':dto'     => $contactName,
-        ':notes'   => $combinedNote,
-        ':uid'     => $userId,
-        ':tdate2'  => $now,
-    ]);
+    if (!empty($offerEval['tables_ready'])) {
+        $txStmt = $db->prepare(
+            "INSERT INTO transactions (
+                business_id, location_id, type, sub_type, status, payment_status, shipping_status,
+                contact_id, invoice_no, transaction_date,
+                total_before_tax, tax_amount, discount_type, discount_amount,
+                coupon_id, coupon_code, shipping_charges, free_shipping_applied, offer_meta_json,
+                investor_discount_percent, investor_discount_amount, final_total,
+                shipping_details, delivered_to, additional_notes,
+                is_direct_sale, created_by, created_at
+            ) VALUES (
+                :biz, :loc, 'sell', 'online_order', 'draft', 'due', 'ordered',
+                :cid, :inv, :tdate1,
+                :tot1, 0, 'fixed', :coup_amt,
+                :coup_id, :coup_code, :ship, :free_ship, :offer_meta,
+                :inv_pct, :inv_amt, :tot2,
+                :sdet, :dto, :notes,
+                1, :uid, :tdate2
+            )"
+        );
+        $txStmt->execute([
+            ':biz'        => $businessId,
+            ':loc'        => $locationId,
+            ':cid'        => $contactId,
+            ':inv'        => $invoiceNo,
+            ':tdate1'     => $now,
+            ':tot1'       => $subtotal,
+            ':coup_amt'   => $couponDiscount,
+            ':coup_id'    => $appliedCoupon ? (int) $appliedCoupon['id'] : null,
+            ':coup_code'  => $appliedCoupon ? (string) $appliedCoupon['code'] : null,
+            ':ship'       => $shippingCharges,
+            ':free_ship'  => $freeShipping,
+            ':offer_meta' => json_encode($offerEval['offer_meta'], JSON_UNESCAPED_UNICODE),
+            ':inv_pct'    => $invDiscPct,
+            ':inv_amt'    => $invDiscAmt,
+            ':tot2'       => $finalTotal,
+            ':sdet'       => $address !== '' ? $address : null,
+            ':dto'        => $contactName,
+            ':notes'      => $combinedNote,
+            ':uid'        => $userId,
+            ':tdate2'     => $now,
+        ]);
+    } else {
+        $txStmt = $db->prepare(
+            "INSERT INTO transactions (
+                business_id, location_id, type, sub_type, status, payment_status, shipping_status,
+                contact_id, invoice_no, transaction_date,
+                total_before_tax, tax_amount, shipping_charges,
+                investor_discount_percent, investor_discount_amount, final_total,
+                shipping_details, delivered_to, additional_notes,
+                is_direct_sale, created_by, created_at
+            ) VALUES (
+                :biz, :loc, 'sell', 'online_order', 'draft', 'due', 'ordered',
+                :cid, :inv, :tdate1,
+                :tot1, 0, :ship,
+                :inv_pct, :inv_amt, :tot2,
+                :sdet, :dto, :notes,
+                1, :uid, :tdate2
+            )"
+        );
+        $txStmt->execute([
+            ':biz'     => $businessId,
+            ':loc'     => $locationId,
+            ':cid'     => $contactId,
+            ':inv'     => $invoiceNo,
+            ':tdate1'  => $now,
+            ':tot1'    => $subtotal,
+            ':ship'    => $shippingCharges,
+            ':inv_pct' => $invDiscPct,
+            ':inv_amt' => $invDiscAmt,
+            ':tot2'    => $finalTotal,
+            ':sdet'    => $address !== '' ? $address : null,
+            ':dto'     => $contactName,
+            ':notes'   => $combinedNote,
+            ':uid'     => $userId,
+            ':tdate2'  => $now,
+        ]);
+    }
     $txId = (int) $db->lastInsertId();
 
     $lineStmt = $db->prepare(
         "INSERT INTO transaction_sell_lines (
             transaction_id, product_id, variation_id, quantity,
-            unit_price_before_discount, unit_price, unit_price_inc_tax
-        ) VALUES (:tid, :pid, :vid, :qty, :up1, :up2, :up3)"
+            unit_price_before_discount, unit_price, unit_price_inc_tax, sell_line_note
+        ) VALUES (:tid, :pid, :vid, :qty, :up1, :up2, :up3, :note)"
     );
 
     foreach ($resolvedLines as $line) {
         $lineStmt->execute([
-            ':tid' => $txId,
-            ':pid' => $line['product_id'],
-            ':vid' => $line['variation_id'],
-            ':qty' => $line['quantity'],
-            ':up1' => $line['unit_price'],
-            ':up2' => $line['unit_price'],
-            ':up3' => $line['unit_price'],
+            ':tid'  => $txId,
+            ':pid'  => $line['product_id'],
+            ':vid'  => $line['variation_id'],
+            ':qty'  => $line['quantity'],
+            ':up1'  => $line['unit_price'],
+            ':up2'  => $line['unit_price'],
+            ':up3'  => $line['unit_price'],
+            ':note' => null,
+        ]);
+    }
+
+    // Persist BXGY free gift lines at ৳0 (keeps actual price in unit_price_before_discount)
+    foreach ($freeLines as $fLine) {
+        $lineStmt->execute([
+            ':tid'  => $txId,
+            ':pid'  => (int) $fLine['product_id'],
+            ':vid'  => (int) $fLine['variation_id'],
+            ':qty'  => (float) $fLine['quantity'],
+            ':up1'  => (float) $fLine['unit_price_before_discount'],
+            ':up2'  => 0.0,
+            ':up3'  => 0.0,
+            ':note' => (string) $fLine['sell_line_note'],
+        ]);
+    }
+
+    if ($appliedCoupon && !empty($offerEval['tables_ready'])) {
+        OfferService::reserveCouponRedemption(
+            $db,
+            $businessId,
+            $appliedCoupon,
+            $txId,
+            $userId,
+            $contactId,
+            $freeShipping === 1,
+            'reserved'
+        );
+    }
+
+    if ($rcReady && $rcRedeemed > 0) {
+        $deduct = RewardCreditService::applyLedgerEntry(
+            $db,
+            $businessId,
+            $contactId,
+            'redeem',
+            -$rcRedeemed,
+            $rcDiscountTaka,
+            $txId,
+            "redeem:tx:{$txId}",
+            "Used on online order #{$invoiceNo}",
+            $userId,
+            null
+        );
+        if (!$deduct) {
+            throw new RuntimeException('Insufficient reward credits to complete this order.');
+        }
+        $db->prepare(
+            'UPDATE transactions SET reward_credits_redeemed = :rc, reward_credit_discount = :rd WHERE id = :id'
+        )->execute([
+            ':rc' => $rcRedeemed,
+            ':rd' => $rcDiscountTaka,
+            ':id' => $txId,
         ]);
     }
 
     return [
         'transaction_id'            => $txId,
         'invoice_no'                => $invoiceNo,
-        'total_before_tax'          => $netBeforeInv,
+        'total_before_tax'          => $subtotal,
+        'coupon_code'               => $appliedCoupon ? (string) $appliedCoupon['code'] : null,
+        'discount_amount'           => $couponDiscount,
+        'shipping_charges'          => $shippingCharges,
+        'free_shipping_applied'     => $freeShipping === 1,
+        'free_gifts_count'          => count($freeLines),
+        'reward_credits_redeemed'   => $rcRedeemed,
+        'reward_credit_discount'    => $rcDiscountTaka,
         'investor_discount_percent' => $invDiscPct,
         'investor_discount_amount'  => $invDiscAmt,
         'final_total'               => $finalTotal,

@@ -6,6 +6,7 @@ import { toLocalDateTimeInput } from '../../../lib/formatters';
 import { useAuth } from '../../../lib/auth-context';
 import type { SearchProductItem } from '../../../components/ui/ProductSearchBox';
 import type { PrintableSaleDetail } from '../../../components/print/ReceiptPrintModal';
+import { useAdminOfferPreview } from '../../offers/AdminCouponBxgyPanel';
 import {
   computeSaleLineTotals,
   type SaleCatalogCategory,
@@ -45,6 +46,10 @@ export function useSaleForm(isBn: boolean, id?: string) {
   const [deliveredTo, setDeliveredTo] = useState('');
   const [saleNote, setSaleNote] = useState('');
   const [staffNote, setStaffNote] = useState('');
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCouponCode, setAppliedCouponCode] = useState('');
+  const [rcInput, setRcInput] = useState('');
+  const [appliedRcCredits, setAppliedRcCredits] = useState(0);
 
   const [paidAmount, setPaidAmount] = useState('0');
   const [paidOn, setPaidOn] = useState(() => toLocalDateTimeInput());
@@ -196,15 +201,40 @@ export function useSaleForm(isBn: boolean, id?: string) {
     [lines, taxMap]
   );
 
+  const saleOfferItems = useMemo(
+    () =>
+      lines.map((l) => {
+        const afterDisc =
+          l.line_discount_type === 'percentage'
+            ? l.unit_price_before_discount * (1 - Math.min(100, l.line_discount_amount) / 100)
+            : Math.max(0, l.unit_price_before_discount - l.line_discount_amount);
+        return { variation_id: l.variation_id, quantity: l.quantity, unit_price: afterDisc };
+      }),
+    [lines]
+  );
+  const { preview: offerPreview, loading: offerLoading } = useAdminOfferPreview({
+    locationId,
+    contactId,
+    items: saleOfferItems,
+    couponCode: appliedCouponCode,
+    rewardCreditsToUse: appliedRcCredits,
+    enabled: !isEdit,
+  });
+  const couponDiscAmt = offerPreview?.coupon_discount ?? 0;
+  const rcDiscAmt = offerPreview?.reward_credit?.discount_amount ?? 0;
+  const rcApplied = offerPreview?.reward_credit?.credits_applied ?? 0;
+  const effectiveCouponCode = offerPreview?.applied_coupon ? appliedCouponCode : '';
+  const couponFreeShip = Boolean(offerPreview?.applied_coupon?.free_shipping);
+
   const discTotal =
     discType === 'percentage' ? subtotal * (Math.min(100, Number(discAmount || 0)) / 100) : Number(discAmount || 0);
-  const taxable = Math.max(0, subtotal - discTotal);
+  const taxable = Math.max(0, subtotal - discTotal - couponDiscAmt);
   const orderTaxAmt = taxable * ((orderTaxId ? taxMap[orderTaxId] ?? 0 : 0) / 100);
   const selectedCustomer = useMemo(
     () => (custRes?.contacts ?? []).find((c) => Number(c.id) === Number(contactId)),
     [custRes?.contacts, contactId]
   );
-  const netBeforeInvestorDiscount = Math.max(0, taxable + orderTaxAmt + Number(shippingCharges || 0));
+  const netBeforeInvestorDiscount = Math.max(0, taxable + orderTaxAmt + (couponFreeShip ? 0 : Number(shippingCharges || 0)) - rcDiscAmt);
   // Turned off per official agreement Clause 9
   void selectedCustomer;
   const investorDiscountAmt = 0;
@@ -248,6 +278,8 @@ export function useSaleForm(isBn: boolean, id?: string) {
             tax_id: orderTaxId ? Number(orderTaxId) : null, shipping_charges: Number(shippingCharges || 0),
             shipping_status: shippingStatus || null, shipping_details: shippingDetails || null,
             delivered_to: deliveredTo || null, additional_notes: saleNote, staff_note: staffNote,
+            ...(effectiveCouponCode ? { coupon_code: effectiveCouponCode } : {}),
+            ...(rcApplied > 0 ? { reward_credits_to_use: rcApplied } : {}),
             ...(isEdit ? {} : {
               save_mode: mode === 'due' ? 'due' : undefined, paid_amount: paidVal,
               payment_method: payMethod, account_id: accountId ? Number(accountId) : null, paid_on: paidOn, payment_note: payNote,
@@ -314,6 +346,8 @@ export function useSaleForm(isBn: boolean, id?: string) {
     printDocs, setPrintDocs, error, saving,
     bulkCatId, setBulkCatId, catalogRes, custRes, taxRates, agentRes, taxMap, addLine,
     itemsGross, productDiscountTotal, lineTaxTotal, discTotal, orderTaxAmt, investorDiscountAmt, grandTotal,
+    couponInput, setCouponInput, appliedCouponCode, setAppliedCouponCode, offerPreview, offerLoading, couponDiscAmt,
+    rcInput, setRcInput, appliedRcCredits, setAppliedRcCredits, rcDiscAmt, rcApplied,
     saveSale, handleQuickCustomer,
   };
 }

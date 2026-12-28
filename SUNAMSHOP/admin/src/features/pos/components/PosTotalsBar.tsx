@@ -1,8 +1,10 @@
+import type { ReactNode } from 'react';
 import { Clock, CreditCard, FileText, Printer, Smartphone } from 'lucide-react';
 import { formatBDT } from '../../../lib/formatters';
 import { DELIVERY_STATUSES } from '../../../lib/sales-constants';
 
 interface PosTotalsBarProps {
+  offerSlot?: ReactNode;
   discType: 'fixed' | 'percentage';
   setDiscType: (t: 'fixed' | 'percentage') => void;
   discValue: string;
@@ -32,6 +34,7 @@ interface PosTotalsBarProps {
 }
 
 export function PosTotalsBar({
+  offerSlot,
   discType,
   setDiscType,
   discValue,
@@ -61,6 +64,7 @@ export function PosTotalsBar({
 }: PosTotalsBarProps) {
   return (
     <div className="border-t border-slate-500/15 pt-3.5 space-y-3 text-xs">
+      {offerSlot}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
         <div>
           <label className="block text-[11px] font-semibold opacity-65 mb-1">Discount</label>

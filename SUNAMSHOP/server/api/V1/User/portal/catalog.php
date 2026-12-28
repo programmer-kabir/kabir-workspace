@@ -69,6 +69,7 @@ $totalCount = (int) $cntStmt->fetchColumn();
 
 $sql = "
     SELECT p.id AS product_id, p.name, p.name_en, p.description, p.description_en, p.sku, p.type AS product_type, p.image, p.enable_stock,
+           p.category_id, p.sub_category_id,
            c.name AS category_name, u.short_name AS unit_name,
            v.id AS variation_id, v.name AS variation_name,
            v.sell_price_inc_tax AS price,
@@ -114,13 +115,28 @@ $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
 $products = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
+$activeBxgy = OfferService::listActiveBxgy($pdo, $businessId);
+$deliverySettings = OfferService::getDeliveryOfferSettings($pdo, $businessId);
+$freeThresholdActive = $deliverySettings['free_delivery_enabled']
+    && OfferService::isWithinWindow($deliverySettings['free_delivery_starts_at'], $deliverySettings['free_delivery_ends_at']);
+
 foreach ($products as &$p) {
-    $p['product_id']   = (int) $p['product_id'];
-    $p['variation_id'] = (int) $p['variation_id'];
-    $p['price']        = round((float) $p['price'], 2);
-    $p['stock_qty']    = (float) $p['stock_qty'];
-    $p['enable_stock'] = (int) $p['enable_stock'];
+    $p['product_id']      = (int) $p['product_id'];
+    $p['variation_id']    = (int) $p['variation_id'];
+    $p['category_id']     = $p['category_id'] !== null ? (int) $p['category_id'] : null;
+    $p['sub_category_id'] = $p['sub_category_id'] !== null ? (int) $p['sub_category_id'] : null;
+    $p['price']           = round((float) $p['price'], 2);
+    $p['stock_qty']       = (float) $p['stock_qty'];
+    $p['enable_stock']    = (int) $p['enable_stock'];
+    $p['bxgy_badge']      = OfferService::matchBxgyBadge(
+        $activeBxgy,
+        $p['product_id'],
+        $p['variation_id'],
+        $p['category_id'],
+        $p['sub_category_id']
+    );
 }
+unset($p);
 
 $catStmt = $pdo->prepare(
     "SELECT id, name, COALESCE(parent_id, 0) AS parent_id FROM categories WHERE business_id = :biz AND category_type = 'product' ORDER BY parent_id ASC, name ASC"
@@ -133,8 +149,17 @@ $categories = array_map(static function (array $c): array {
 }, $catStmt->fetchAll(PDO::FETCH_ASSOC));
 
 Response::json([
-    'products'   => $products,
-    'categories' => $categories,
-    'total'      => $totalCount,
-    'has_more'   => $totalCount > count($products),
+    'products'       => $products,
+    'categories'     => $categories,
+    'total'          => $totalCount,
+    'has_more'       => $totalCount > count($products),
+    'delivery_offer' => [
+        'default_delivery_charge'      => $deliverySettings['default_delivery_charge'],
+        'free_delivery_enabled'        => $freeThresholdActive,
+        'free_delivery_min_amount'     => $deliverySettings['free_delivery_min_amount'],
+        'allow_coupon_stack_with_bxgy' => $deliverySettings['allow_coupon_stack_with_bxgy'],
+        'promo_banner_bn'              => $deliverySettings['promo_banner_bn'],
+        'promo_banner_en'              => $deliverySettings['promo_banner_en'],
+    ],
+    'offers_enabled' => OfferService::tablesReady($pdo),
 ]);

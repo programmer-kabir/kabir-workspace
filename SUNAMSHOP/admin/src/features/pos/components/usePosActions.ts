@@ -22,6 +22,9 @@ interface UsePosActionsParams {
   suspendedId: number | null;
   setSuspendedId: (id: number | null) => void;
   saleNote: string;
+  couponCode?: string;
+  rewardCreditsToUse?: number;
+  onClearCoupon?: () => void;
   payments: PaymentLineDraft[];
   setPayments: React.Dispatch<React.SetStateAction<PaymentLineDraft[]>>;
   setPayModal: (v: boolean) => void;
@@ -60,6 +63,9 @@ export function usePosActions(params: UsePosActionsParams) {
     suspendedId,
     setSuspendedId,
     saleNote,
+    couponCode,
+    rewardCreditsToUse = 0,
+    onClearCoupon,
     payments,
     setPayments,
     setPayModal,
@@ -212,6 +218,8 @@ export function usePosActions(params: UsePosActionsParams) {
           shipping_charges: Math.max(0, Number(shippingCharges || 0)),
           shipping_status: shippingStatus || null,
           additional_notes: saleNote,
+          ...(couponCode ? { coupon_code: couponCode } : {}),
+          ...(rewardCreditsToUse > 0 ? { reward_credits_to_use: rewardCreditsToUse } : {}),
           save_mode: opts.saveMode ?? 'paid',
           items: cart.map((l) => ({
             product_id: l.product_id,
@@ -236,6 +244,7 @@ export function usePosActions(params: UsePosActionsParams) {
       setShippingStatus('');
       setSuspendedId(null);
       setSaleNote('');
+      onClearCoupon?.();
       setPayments([{ amount: '0', method: 'cash', note: '' }]);
       await qc.invalidateQueries({ queryKey: ['admin-register-status'] });
       await qc.invalidateQueries({ queryKey: ['admin-pos-products'] });

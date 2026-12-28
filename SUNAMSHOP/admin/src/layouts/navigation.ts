@@ -61,6 +61,7 @@ export const SIDEBAR_MENU: NavGroup[] = [
       { labelKey: 'menu.sell_returns', to: '/sell-return', permission: 'sell.view', subGroup: 'ফেরত ও অন্যান্য', subGroupEn: 'Returns & Others' },
       { labelKey: 'menu.shipments', to: '/shipments', permission: 'shipment.view', subGroup: 'ফেরত ও অন্যান্য', subGroupEn: 'Returns & Others' },
       { labelKey: 'menu.discounts', to: '/discount', permission: 'sell.update', subGroup: 'ফেরত ও অন্যান্য', subGroupEn: 'Returns & Others' },
+      { labelKey: 'menu.offers', to: '/offers', permission: 'sell.view', subGroup: 'ফেরত ও অন্যান্য', subGroupEn: 'Returns & Others' },
       { labelKey: 'menu.import_sales', to: '/import-sales', permission: 'sell.create', subGroup: 'ফেরত ও অন্যান্য', subGroupEn: 'Returns & Others' },
     ],
   },

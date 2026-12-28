@@ -21,6 +21,7 @@ const SellReturnsListPage = lazyPage(() => import('../features/sales/SellReturns
 const ShipmentsListPage = lazyPage(() => import('../features/sales/ShipmentsListPage'), 'ShipmentsListPage');
 const OnlineOrdersPage = lazyPage(() => import('../features/sales/OnlineOrdersPage'), 'OnlineOrdersPage');
 const DiscountsListPage = lazyPage(() => import('../features/sales/DiscountsImportPages'), 'DiscountsListPage');
+const OffersPage = lazyPage(() => import('../features/offers/OffersPage'), 'OffersPage');
 const ImportSalesPage = lazyPage(() => import('../features/sales/DiscountsImportPages'), 'ImportSalesPage');
 const CommissionAgentsPage = lazyPage(() => import('../features/sales/CommissionAgentsPage'), 'CommissionAgentsPage');
 const ExpenseCategoriesPage = lazyPage(() => import('../features/expenses/ExpenseCategoriesPage'), 'ExpenseCategoriesPage');
@@ -53,6 +54,7 @@ export function renderOperationsRoutes() {
       <Route path="shipments" element={<RequirePermission permission={['shipment.view', 'sell.view']}><ShipmentsListPage /></RequirePermission>} />
       <Route path="online-orders" element={<RequirePermission permission="sell.view"><OnlineOrdersPage /></RequirePermission>} />
       <Route path="discount" element={<RequirePermission permission={['sell.view', 'settings.manage']}><DiscountsListPage /></RequirePermission>} />
+      <Route path="offers" element={<RequirePermission permission={['sell.view', 'settings.manage']}><OffersPage /></RequirePermission>} />
       <Route path="import-sales" element={<RequirePermission permission="sell.create"><ImportSalesPage /></RequirePermission>} />
       <Route path="sales-commission-agents" element={<RequirePermission permission={['user.view', 'settings.manage']}><CommissionAgentsPage /></RequirePermission>} />
       <Route path="expenses" element={<RequirePermission permission="expense.manage"><ExpensesListPage /></RequirePermission>} />

@@ -222,6 +222,22 @@ if ($investorSummary) {
     unset($investorSummary['nid_number'], $investorSummary['nominee_name']);
 }
 
+$primaryContactId = !empty($contactIds) ? (int) $contactIds[0] : null;
+$rcElig = RewardCreditService::getEligibility($pdo, $businessId, $primaryContactId);
+$rcRecent = [];
+if ($rcElig['eligible'] && $primaryContactId) {
+    $rcStmt = $pdo->prepare(
+        'SELECT l.id, l.entry_type, l.credits, l.balance_after, l.note, l.created_at, t.invoice_no
+         FROM reward_credit_ledger l
+         LEFT JOIN transactions t ON t.id = l.transaction_id
+         WHERE l.business_id = :biz AND l.contact_id = :cid
+         ORDER BY l.id DESC
+         LIMIT 5'
+    );
+    $rcStmt->execute([':biz' => $businessId, ':cid' => $primaryContactId]);
+    $rcRecent = $rcStmt->fetchAll(PDO::FETCH_ASSOC);
+}
+
 Response::json([
     'roles'            => $authUser['role_names'] ?? [],
     'customer_summary' => $customerSummary,
@@ -229,4 +245,14 @@ Response::json([
     'monthly_spending' => $monthlySpending,
     'top_products'     => $topProducts,
     'investor_summary' => $investorSummary,
+    'reward_credit'    => [
+        'eligible'           => $rcElig['eligible'],
+        'balance'            => $rcElig['balance'],
+        'taka_value'         => $rcElig['taka_value'],
+        'min_redeem_credits' => (float) ($rcElig['settings']['min_redeem_credits'] ?? 1),
+        'earn_per_amount'    => (float) ($rcElig['settings']['earn_per_amount'] ?? 100),
+        'earn_credits'       => (float) ($rcElig['settings']['earn_credits'] ?? 1),
+        'credit_value_taka'  => (float) ($rcElig['settings']['credit_value_taka'] ?? 1),
+        'recent'             => $rcRecent,
+    ],
 ]);
