@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { formatDate, formatMoney, userApi } from '../lib/api';
 import { formatPayMethod, useLang } from '../lib/i18n';
+import { useToast } from '../lib/toast';
 
 interface DuesResponse {
   summary: {
@@ -59,6 +60,7 @@ interface DuesResponse {
 
 export function DuesTab() {
   const { t, lang } = useLang();
+  const { showToast } = useToast();
   const bn = lang === 'bn';
   const [payFilter, setPayFilter] = useState<'all' | 'shop' | 'share'>('all');
   const [copiedKey, setCopiedKey] = useState<'bkash' | 'nagad' | null>(null);
@@ -66,6 +68,10 @@ export function DuesTab() {
   const copyAccountNumber = (key: 'bkash' | 'nagad', value: string) => {
     const done = () => {
       setCopiedKey(key);
+      showToast(
+        bn ? `${key === 'bkash' ? 'বিকাশ' : 'নগদ'} নম্বর কপি হয়েছে!` : `${key === 'bkash' ? 'bKash' : 'Nagad'} number copied!`,
+        { tone: 'success', message: value, durationMs: 2000 }
+      );
       window.setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 2000);
     };
     if (navigator.clipboard?.writeText) {
@@ -114,7 +120,7 @@ export function DuesTab() {
   const netDue = Number(s?.net_due ?? 0);
   const totalPurchases = Number(s?.total_purchases ?? 0);
   const totalPaid = Number(s?.total_paid ?? 0);
-  const paidPct = totalPurchases > 0 ? Math.min(100, Math.round((totalPaid / totalPurchases) * 100)) : 100;
+  const paidPct = totalPurchases > 0 ? Math.min(100, Math.round((totalPaid / totalPurchases) * 100)) : null;
 
   const unifiedPayments = [
     ...shopPayments.map((p) => {
@@ -195,12 +201,12 @@ export function DuesTab() {
 
       {s && (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-          {/* Primary Net Due Status Card */}
+          {/* Primary 3D Net Due Status Card */}
           <div
-            className={`relative overflow-hidden rounded-3xl p-5 shadow-xs lg:col-span-5 ${
+            className={`relative overflow-hidden rounded-3xl p-6 text-white lg:col-span-5 ${
               netDue > 0
-                ? 'border border-rose-200 bg-gradient-to-br from-rose-600 to-rose-700 text-white'
-                : 'border border-emerald-200/80 bg-gradient-to-br from-emerald-600 to-teal-700 text-white'
+                ? 'border border-rose-300/30 bg-gradient-to-br from-rose-600 via-rose-600 to-pink-700 shadow-[0_22px_44px_-16px_rgba(225,29,72,0.52),inset_0_1px_0_rgba(255,255,255,0.3)]'
+                : 'border border-emerald-300/30 bg-gradient-to-br from-emerald-600 via-emerald-600 to-teal-700 shadow-[0_22px_44px_-16px_rgba(5,150,105,0.48),inset_0_1px_0_rgba(255,255,255,0.3)]'
             }`}
           >
             <div className="pointer-events-none absolute -right-10 -top-10 h-36 w-36 rounded-full bg-white/15 blur-2xl" />
@@ -234,12 +240,12 @@ export function DuesTab() {
             <div className="relative mt-5">
               <div className="mb-1 flex justify-between text-[10px] font-semibold text-white/85">
                 <span>{bn ? 'পরিশোধের হার (কেনাকাটা)' : 'Payment completion'}</span>
-                <span className="tabular-nums">{paidPct}%</span>
+                <span className="tabular-nums">{paidPct !== null ? `${paidPct}%` : '—'}</span>
               </div>
               <div className="h-2 overflow-hidden rounded-full bg-white/20">
                 <div
                   className="h-full rounded-full bg-white transition-all duration-500"
-                  style={{ width: `${paidPct}%` }}
+                  style={{ width: `${paidPct ?? 0}%` }}
                 />
               </div>
             </div>
@@ -403,7 +409,7 @@ export function DuesTab() {
       </div>
 
       {/* Unified Payment History */}
-      <div className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-xs">
+      <div className="ss-card-3d overflow-hidden rounded-3xl">
         <div className="flex flex-col gap-2.5 border-b border-slate-100 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
             <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">

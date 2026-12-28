@@ -73,7 +73,7 @@ export async function apiRequest<T>(
   const payload = await res.json().catch(() => ({}));
 
   if (!res.ok || payload?.success === false) {
-    if (res.status === 401) {
+    if (res.status === 401 && !endpoint.startsWith('/auth/login')) {
       setStoredToken(null);
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('sunamshop:unauthorized'));

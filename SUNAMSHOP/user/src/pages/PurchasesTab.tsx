@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   CheckCircle2,
@@ -82,13 +82,28 @@ interface InvoiceDetailResponse {
   }>;
 }
 
-export function PurchasesTab({ onReorder }: { onReorder?: () => void } = {}) {
+export function PurchasesTab({
+  onReorder,
+  initialSelectedId = null,
+  onClearInitialSelected,
+}: {
+  onReorder?: () => void;
+  initialSelectedId?: number | null;
+  onClearInitialSelected?: () => void;
+} = {}) {
   const { t, lang } = useLang();
   const bn = lang === 'bn';
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(initialSelectedId);
+
+  useEffect(() => {
+    if (initialSelectedId !== null) {
+      setSelectedId(initialSelectedId);
+      onClearInitialSelected?.();
+    }
+  }, [initialSelectedId, onClearInitialSelected]);
 
   const { data, isLoading } = useQuery({
     queryKey: ['portal-purchases', search, status, page],
@@ -120,15 +135,59 @@ export function PurchasesTab({ onReorder }: { onReorder?: () => void } = {}) {
     let paid = 0;
     let due = 0;
     let savings = 0;
+    let pendingCount = 0;
+    let pendingTotal = 0;
     for (const inv of invoices) {
       if (inv.order_status === 'cancelled') continue;
+      if (inv.order_status === 'draft') {
+        pendingCount += 1;
+        pendingTotal += Number(inv.final_total || 0);
+        continue;
+      }
       billed += Number(inv.final_total || 0);
       paid += Number(inv.paid_amount || 0);
       due += Number(inv.due_amount || 0);
       savings += Number(inv.investor_discount_amount || 0);
     }
-    return { count: invoices.length, billed, paid, due, savings };
+    return { count: invoices.length, billed, paid, due, savings, pendingCount, pendingTotal };
   }, [invoices]);
+
+  const renderMiniTracker = (inv: InvoiceRow) => {
+    if (inv.order_status === 'cancelled' || inv.order_status === 'draft' || inv.sub_type !== 'online_order') {
+      return null;
+    }
+    const idxMap: Record<string, number> = {
+      pending: 0,
+      ordered: 0,
+      packed: 1,
+      shipped: 2,
+      delivered: 3,
+    };
+    const activeIdx = idxMap[(inv.shipping_status || 'ordered').toLowerCase()] ?? 0;
+    const labels = bn
+      ? ['অর্ডার', 'প্যাকড', 'শিপড', 'ডেলিভারি']
+      : ['Ordered', 'Packed', 'Shipped', 'Delivered'];
+    return (
+      <div className="mt-2.5 flex items-center gap-1">
+        {labels.map((lbl, idx) => (
+          <div key={lbl} className="flex flex-1 flex-col items-center gap-0.5">
+            <div
+              className={`h-1 w-full rounded-full ${
+                idx <= activeIdx ? 'bg-indigo-600' : 'bg-slate-200'
+              }`}
+            />
+            <span
+              className={`text-[9px] font-semibold ${
+                idx <= activeIdx ? 'text-indigo-700' : 'text-slate-400'
+              }`}
+            >
+              {lbl}
+            </span>
+          </div>
+        ))}
+      </div>
+    );
+  };
 
   const renderStatusBadge = (inv: InvoiceRow) => {
     if (inv.order_status === 'cancelled') {
@@ -203,12 +262,12 @@ export function PurchasesTab({ onReorder }: { onReorder?: () => void } = {}) {
     <div className="space-y-4">
       {/* Top KPI Summary Strip */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-xs">
+        <div className="ss-card-3d ss-card-3d-hover rounded-3xl p-4">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold text-slate-500">
               {bn ? 'মোট ইনভয়েস' : 'Invoices'}
             </span>
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+            <div className="ss-icon-3d flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-blue-600 text-white">
               <Receipt className="h-4 w-4" />
             </div>
           </div>
@@ -220,32 +279,38 @@ export function PurchasesTab({ onReorder }: { onReorder?: () => void } = {}) {
           </div>
         </div>
 
-        <div className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-xs">
+        <div className="ss-card-3d ss-card-3d-hover rounded-3xl p-4">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold text-slate-500">
               {bn ? 'এই পেজের মোট বিল' : 'Page Total'}
             </span>
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-slate-100 text-slate-600">
+            <div className="ss-icon-3d flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-slate-700 to-slate-900 text-white">
               <ShoppingBag className="h-4 w-4" />
             </div>
           </div>
           <div className="mt-2 text-xl font-extrabold tabular-nums text-slate-900">
             {formatMoney(stats.billed)}
           </div>
-          {stats.savings > 0 ? (
+          {stats.pendingCount > 0 ? (
+            <div className="mt-0.5 text-[10px] font-semibold text-indigo-600">
+              {bn
+                ? `+ ${stats.pendingCount}টি অনুমোদনের অপেক্ষায় (${formatMoney(stats.pendingTotal)})`
+                : `+ ${stats.pendingCount} pending (${formatMoney(stats.pendingTotal)})`}
+            </div>
+          ) : stats.savings > 0 ? (
             <div className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700">
               <Sparkles className="h-2.5 w-2.5" />
               {bn ? `সাশ্রয় ${formatMoney(stats.savings)}` : `Saved ${formatMoney(stats.savings)}`}
             </div>
           ) : (
-            <div className="mt-0.5 text-[10px] text-slate-400">{bn ? 'সক্রিয় ইনভয়েস' : 'Active bills'}</div>
+            <div className="mt-0.5 text-[10px] text-slate-400">{bn ? 'অনুমোদিত ইনভয়েস' : 'Confirmed bills'}</div>
           )}
         </div>
 
-        <div className="rounded-3xl border border-emerald-100 bg-emerald-50/40 p-4 shadow-xs">
+        <div className="ss-card-3d ss-card-3d-hover rounded-3xl border-emerald-100/80 p-4">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold text-emerald-700">{t('paid')}</span>
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
+            <div className="ss-icon-3d flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white">
               <CheckCircle2 className="h-4 w-4" />
             </div>
           </div>
@@ -258,10 +323,8 @@ export function PurchasesTab({ onReorder }: { onReorder?: () => void } = {}) {
         </div>
 
         <div
-          className={`rounded-3xl border p-4 shadow-xs ${
-            stats.due > 0
-              ? 'border-rose-200 bg-rose-50/60'
-              : 'border-slate-200/80 bg-white'
+          className={`ss-card-3d ss-card-3d-hover rounded-3xl p-4 ${
+            stats.due > 0 ? 'border-rose-200/80' : ''
           }`}
         >
           <div className="flex items-center justify-between">
@@ -273,8 +336,10 @@ export function PurchasesTab({ onReorder }: { onReorder?: () => void } = {}) {
               {t('due')}
             </span>
             <div
-              className={`flex h-8 w-8 items-center justify-center rounded-xl ${
-                stats.due > 0 ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-500'
+              className={`ss-icon-3d flex h-9 w-9 items-center justify-center rounded-2xl text-white ${
+                stats.due > 0
+                  ? 'bg-gradient-to-br from-rose-500 to-pink-600'
+                  : 'bg-gradient-to-br from-slate-400 to-slate-600'
               }`}
             >
               <Wallet className="h-4 w-4" />
@@ -294,7 +359,7 @@ export function PurchasesTab({ onReorder }: { onReorder?: () => void } = {}) {
       </div>
 
       {/* Unified Search + Filter Pills Card */}
-      <div className="flex flex-col gap-3 rounded-3xl border border-slate-200/80 bg-white p-3.5 shadow-xs sm:flex-row sm:items-center sm:justify-between">
+      <div className="ss-glass flex flex-col gap-3 rounded-3xl border p-3.5 sm:flex-row sm:items-center sm:justify-between">
         <div className="relative flex-1 sm:max-w-sm">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
@@ -360,7 +425,7 @@ export function PurchasesTab({ onReorder }: { onReorder?: () => void } = {}) {
                     <div className="font-extrabold text-slate-900">#{inv.invoice_no}</div>
                     <div className="text-[11px] text-slate-400">
                       {formatDate(inv.transaction_date)} · {inv.item_count}{' '}
-                      {bn ? 'টি পণ্য' : 'items'}
+                      {bn ? 'টি পণ্য' : inv.item_count === 1 ? 'item' : 'items'}
                     </div>
                   </div>
                 </div>
@@ -388,6 +453,8 @@ export function PurchasesTab({ onReorder }: { onReorder?: () => void } = {}) {
                 </div>
               </div>
 
+              {renderMiniTracker(inv)}
+
               <div className="mt-2.5 flex items-center justify-between text-[11px]">
                 <div className="flex flex-wrap gap-1.5">
                   {inv.payment_methods && (
@@ -413,7 +480,7 @@ export function PurchasesTab({ onReorder }: { onReorder?: () => void } = {}) {
       </div>
 
       {/* Desktop Rich Table */}
-      <div className="hidden overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-xs md:block">
+      <div className="ss-card-3d hidden overflow-hidden rounded-3xl md:block">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wide text-slate-500">
@@ -498,7 +565,7 @@ export function PurchasesTab({ onReorder }: { onReorder?: () => void } = {}) {
                     <td className="px-4 py-4 text-right font-bold tabular-nums text-emerald-700">
                       {formatMoney(inv.paid_amount)}
                     </td>
-                    <td className="px-4 py-4 text-right font-bold tabular-nums text-rose-600">
+                    <td className={`px-4 py-4 text-right font-bold tabular-nums ${Number(inv.due_amount) > 0 ? 'text-rose-600' : 'text-slate-400'}`}>
                       {formatMoney(inv.due_amount)}
                     </td>
                     <td className="px-4 py-4 text-center">{renderStatusBadge(inv)}</td>

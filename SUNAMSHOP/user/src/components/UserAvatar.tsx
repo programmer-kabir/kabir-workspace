@@ -1,6 +1,28 @@
 import { useEffect, useState } from 'react';
 import { API_BASE, getUserToken } from '../lib/api';
 
+export function computeInitials(firstName?: string | null, lastName?: string | null): string {
+  const cleanWord = (s?: string | null) =>
+    String(s ?? '')
+      .replace(/^[^\p{L}\p{N}]+/gu, '')
+      .trim();
+  const w1 = cleanWord(firstName);
+  const w2 = cleanWord(lastName);
+  if (w1 && w2) {
+    return (Array.from(w1)[0] + Array.from(w2)[0]).toUpperCase();
+  }
+  if (w1) {
+    const parts = w1.split(/[\s\-_]+/).map(cleanWord).filter(Boolean);
+    if (parts.length >= 2) {
+      return (Array.from(parts[0])[0] + Array.from(parts[1])[0]).toUpperCase();
+    }
+    return Array.from(w1).slice(0, 2).join('').toUpperCase();
+  }
+  return 'U';
+}
+
+const failedPhotoCache = new Set<string>();
+
 export function UserAvatar({
   photoName,
   initials,
@@ -15,12 +37,12 @@ export function UserAvatar({
   fallbackClassName?: string;
 }) {
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
-  const [err, setErr] = useState(false);
+  const [err, setErr] = useState(() => Boolean(photoName && failedPhotoCache.has(photoName)));
 
   useEffect(() => {
-    if (!photoName) {
+    if (!photoName || failedPhotoCache.has(photoName)) {
       setBlobUrl(null);
-      setErr(false);
+      setErr(Boolean(photoName));
       return;
     }
     let active = true;
@@ -41,6 +63,7 @@ export function UserAvatar({
         setBlobUrl(objectUrl);
       })
       .catch(() => {
+        failedPhotoCache.add(photoName);
         if (active) setErr(true);
       });
 

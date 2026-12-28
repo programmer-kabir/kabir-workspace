@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import i18n from './i18n';
 import { apiRequest, getStoredToken, setStoredToken } from './api';
 import { setMoneyFormatConfig } from './formatters';
@@ -54,6 +55,7 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const queryClient = useQueryClient();
   const { patchTheme, setTheme } = useTheme();
   const [user, setUser] = useState<UserProfile | null>(null);
   const [business, setBusiness] = useState<BusinessInfo | null>(null);
@@ -123,6 +125,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const onUnauthorized = () => {
+      queryClient.clear();
       setUser(null);
       setBusiness(null);
       setLocations([]);
@@ -130,7 +133,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
     window.addEventListener('sunamshop:unauthorized', onUnauthorized);
     return () => window.removeEventListener('sunamshop:unauthorized', onUnauthorized);
-  }, []);
+  }, [queryClient]);
 
   const login = async (username: string, password: string) => {
     const data = await apiRequest<{
@@ -154,6 +157,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     } finally {
       setStoredToken(null);
+      queryClient.clear();
       setUser(null);
       setPermissions([]);
     }

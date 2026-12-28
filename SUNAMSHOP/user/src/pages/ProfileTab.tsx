@@ -1,13 +1,15 @@
 import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
 import { Camera, Eye, EyeOff, KeyRound, Save, Trash2, X } from 'lucide-react';
-import { UserAvatar } from '../components/UserAvatar';
+import { UserAvatar, computeInitials } from '../components/UserAvatar';
 import { userApi } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useLang } from '../lib/i18n';
+import { useToast } from '../lib/toast';
 
 export function ProfileTab() {
   const { user, roles, refresh } = useAuth();
   const { lang, setLang } = useLang();
+  const { showToast } = useToast();
   const bn = lang === 'bn';
 
   const [firstName, setFirstName] = useState(user?.first_name ?? '');
@@ -27,6 +29,7 @@ export function ProfileTab() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showCurrentPwd, setShowCurrentPwd] = useState(false);
   const [showNewPwd, setShowNewPwd] = useState(false);
+  const [showConfirmPwd, setShowConfirmPwd] = useState(false);
   const [pwdMsg, setPwdMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [savingPwd, setSavingPwd] = useState(false);
 
@@ -115,6 +118,7 @@ export function ProfileTab() {
         type: 'ok',
         text: bn ? 'প্রোফাইল ও ছবি সফলভাবে আপডেট হয়েছে।' : 'Profile updated successfully.',
       });
+      showToast(bn ? 'প্রোফাইল আপডেট হয়েছে!' : 'Profile updated!', { tone: 'success' });
     } catch (err) {
       setProfileMsg({
         type: 'err',
@@ -151,6 +155,7 @@ export function ProfileTab() {
         type: 'ok',
         text: bn ? 'পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে।' : 'Password changed successfully.',
       });
+      showToast(bn ? 'পাসওয়ার্ড পরিবর্তন হয়েছে!' : 'Password changed!', { tone: 'success' });
     } catch (err) {
       setPwdMsg({
         type: 'err',
@@ -161,13 +166,13 @@ export function ProfileTab() {
     }
   };
 
-  const initials = (user?.first_name || 'U').slice(0, 2).toUpperCase();
+  const initials = computeInitials(user?.first_name, user?.last_name);
 
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
       <form
         onSubmit={handleProfileSave}
-        className="space-y-4 rounded-3xl bg-white p-5 shadow-xs ring-1 ring-slate-200/80 sm:p-6"
+        className="ss-card-3d space-y-4 rounded-3xl p-5 sm:p-6"
       >
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <h3 className="font-bold text-slate-900">
@@ -333,7 +338,7 @@ export function ProfileTab() {
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15"
             />
           </div>
-          <div>
+          <div className="sm:col-span-2">
             <label className="mb-1 block text-xs font-semibold text-slate-600">
               {bn ? 'ইমেইল' : 'Email'}
             </label>
@@ -375,7 +380,7 @@ export function ProfileTab() {
         <button
           type="submit"
           disabled={savingProfile}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-indigo-700 disabled:opacity-60"
+          className="ss-btn-3d inline-flex items-center gap-1.5 rounded-2xl px-5 py-2.5 text-sm font-bold disabled:opacity-60"
         >
           <Save className="h-4 w-4" />
           {savingProfile
@@ -390,7 +395,7 @@ export function ProfileTab() {
 
       <form
         onSubmit={handlePasswordChange}
-        className="space-y-4 rounded-3xl bg-white p-5 shadow-xs ring-1 ring-slate-200/80 sm:p-6"
+        className="ss-card-3d space-y-4 rounded-3xl p-5 sm:p-6"
       >
         <div className="border-b border-slate-100 pb-3">
           <h3 className="font-bold text-slate-900">
@@ -446,17 +451,39 @@ export function ProfileTab() {
         </div>
 
         <div>
-          <label className="mb-1 block text-xs font-semibold text-slate-600">
+          <label htmlFor="profile-confirm-password" className="mb-1 block text-xs font-semibold text-slate-600">
             {bn ? 'নতুন পাসওয়ার্ড নিশ্চিত করুন *' : 'Confirm New Password *'}
           </label>
-          <input
-            type={showNewPwd ? 'text' : 'password'}
-            required
-            minLength={8}
-            value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
-            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15"
-          />
+          <div className="relative">
+            <input
+              id="profile-confirm-password"
+              type={showConfirmPwd ? 'text' : 'password'}
+              required
+              minLength={8}
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 pr-10 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15"
+            />
+            <button
+              type="button"
+              onClick={() => setShowConfirmPwd((v) => !v)}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+              aria-label={showConfirmPwd ? 'Hide confirm password' : 'Show confirm password'}
+            >
+              {showConfirmPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
+          </div>
+          {confirmPassword.length > 0 && (
+            <div
+              className={`mt-1 text-[11px] font-semibold ${
+                confirmPassword === newPassword ? 'text-emerald-600' : 'text-rose-600'
+              }`}
+            >
+              {confirmPassword === newPassword
+                ? bn ? '✓ পাসওয়ার্ড মিলেছে' : '✓ Passwords match'
+                : bn ? 'পাসওয়ার্ড মেলেনি' : 'Passwords do not match'}
+            </div>
+          )}
         </div>
 
         {pwdMsg && (
@@ -474,7 +501,7 @@ export function ProfileTab() {
         <button
           type="submit"
           disabled={savingPwd}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-slate-900 disabled:opacity-60"
+          className="ss-btn-dark-3d inline-flex items-center gap-1.5 rounded-2xl px-5 py-2.5 text-sm font-bold disabled:opacity-60"
         >
           <KeyRound className="h-4 w-4" />
           {savingPwd

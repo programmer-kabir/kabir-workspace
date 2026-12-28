@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
@@ -21,6 +22,8 @@ import {
 import { API_ORIGIN, formatMoney, userApi } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { formatBilingualName, useLang } from '../lib/i18n';
+import { useToast } from '../lib/toast';
+import { CategoryIcon, ProductPlaceholderIcon } from '../components/ProductVisual';
 
 interface CatalogProduct {
   product_id: number;
@@ -40,6 +43,12 @@ interface CatalogProduct {
   enable_stock: number;
 }
 
+function getStockBadgeCls(outOfStock: boolean, lowStock: boolean): string {
+  if (outOfStock) return 'bg-rose-50 text-rose-700 ring-1 ring-rose-200/80';
+  if (lowStock) return 'bg-amber-50 text-amber-800 ring-1 ring-amber-200/80';
+  return 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/70';
+}
+
 function formatVariationLabel(name?: string | null): string | null {
   const clean = String(name ?? '').trim();
   if (!clean) return null;
@@ -48,56 +57,14 @@ function formatVariationLabel(name?: string | null): string | null {
   return clean;
 }
 
-function getCategoryEmoji(name: string): string {
-  const n = name.toLowerCase();
-  if (n.includes('চাল') || n.includes('grocery')) return '🌾';
-  if (n.includes('তেল') || n.includes('ঘি') || n.includes('oil')) return '🫗';
-  if (n.includes('মসলা') || n.includes('spice')) return '🌶️';
-  if (n.includes('দুগ্ধ') || n.includes('dairy')) return '🥛';
-  if (n.includes('পানীয়') || n.includes('চা') || n.includes('beverage') || n.includes('cold')) return '🥤';
-  if (n.includes('বিস্কুট') || n.includes('স্ন্যাক') || n.includes('biscuit')) return '🍪';
-  if (n.includes('মাছ') || n.includes('মাংস') || n.includes('fish')) return '🐟';
-  if (n.includes('সবজি') || n.includes('ফল') || n.includes('fruit')) return '🥬';
-  if (n.includes('বেকারি') || n.includes('ব্রেড') || n.includes('bakery')) return '🥐';
-  if (n.includes('ফ্রোজেন') || n.includes('frozen')) return '❄️';
-  if (n.includes('ব্যক্তিগত') || n.includes('personal')) return '🧴';
-  if (n.includes('ওরাল') || n.includes('স্কিন') || n.includes('oral')) return '✨';
-  if (n.includes('শিশু') || n.includes('baby')) return '👶';
-  if (n.includes('গৃহস্থালী') || n.includes('পরিষ্কার') || n.includes('clean')) return '🧹';
-  if (n.includes('মশা') || n.includes('pest')) return '🌀';
-  if (n.includes('ইলেকট্রনিক্স') || n.includes('electronic')) return '💡';
-  if (n.includes('ইলেকট্রিক্যাল') || n.includes('hardware')) return '🔌';
-  if (n.includes('স্টেশনারি') || n.includes('stationery')) return '📓';
-  if (n.includes('রান্নাঘর') || n.includes('kitchen')) return '🍽️';
-  if (n.includes('স্বাস্থ্য') || n.includes('ফার্মেসি') || n.includes('health')) return '🩺';
-  if (n.includes('পোষা') || n.includes('pet')) return '🐾';
-  if (n.includes('শীত') || n.includes('winter')) return '❄️';
-  if (n.includes('মিষ্টি') || n.includes('চকলেট') || n.includes('sweet')) return '🍫';
-  if (n.includes('গিফট') || n.includes('gift')) return '🎁';
-  return '🏷️';
-}
-
-function getProductVisual(name: string, category: string | null): { emoji: string; bg: string } {
-  const n = `${name} ${category ?? ''}`.toLowerCase();
-  if (n.includes('ঘি') || n.includes('ghee')) return { emoji: '🧈', bg: 'bg-amber-50' };
-  if (n.includes('দুধ') || n.includes('milk')) return { emoji: '🥛', bg: 'bg-sky-50' };
-  if (n.includes('চা') || n.includes('tea')) return { emoji: '🍵', bg: 'bg-emerald-50' };
-  if (n.includes('জুস') || n.includes('juice') || n.includes('ম্যাঙ্গো')) return { emoji: '🥭', bg: 'bg-orange-50' };
-  if (n.includes('তেল') || n.includes('oil') || n.includes('সয়াবিন')) return { emoji: '🫗', bg: 'bg-yellow-50' };
-  if (n.includes('চাল') || n.includes('rice') || n.includes('মিনিকেট') || n.includes('নাজিরশাইল')) return { emoji: '🌾', bg: 'bg-lime-50' };
-  if (n.includes('ডাল') || n.includes('মসুর') || n.includes('lentil')) return { emoji: '🫘', bg: 'bg-orange-50' };
-  if (n.includes('লবণ') || n.includes('salt')) return { emoji: '🧂', bg: 'bg-slate-100' };
-  if (n.includes('বাল্ব') || n.includes('bulb') || n.includes('led')) return { emoji: '💡', bg: 'bg-amber-50' };
-  if (n.includes('মাল্টিপ্লাগ') || n.includes('সকেট') || n.includes('cable') || n.includes('কেবল')) return { emoji: '🔌', bg: 'bg-indigo-50' };
-  if (n.includes('কয়েল') || n.includes('coil')) return { emoji: '🌀', bg: 'bg-teal-50' };
-  if (n.includes('হ্যান্ডওয়াশ') || n.includes('ডেটল') || n.includes('সাবান') || n.includes('soap')) return { emoji: '🧴', bg: 'bg-cyan-50' };
-  if (n.includes('ডায়াপার') || n.includes('diaper')) return { emoji: '👶', bg: 'bg-pink-50' };
-  if (n.includes('খাতা') || n.includes('পেজ') || n.includes('notebook')) return { emoji: '📓', bg: 'bg-violet-50' };
-  if (n.includes('বলপেন') || n.includes('pen')) return { emoji: '🖊️', bg: 'bg-blue-50' };
-  if (n.includes('electronics') || n.includes('ইলেকট্রনিক্স')) return { emoji: '⚡', bg: 'bg-indigo-50' };
-  if (n.includes('dairy') || n.includes('পানীয়')) return { emoji: '🥤', bg: 'bg-sky-50' };
-  if (n.includes('grocery') || n.includes('মুদি')) return { emoji: '🛒', bg: 'bg-emerald-50' };
-  return { emoji: '📦', bg: 'bg-indigo-50' };
+interface ProductGroup {
+  product_id: number;
+  primary: CatalogProduct;
+  variants: CatalogProduct[];
+  minPrice: number;
+  maxPrice: number;
+  totalStock: number;
+  allOutOfStock: boolean;
 }
 
 interface CartItem extends CatalogProduct {
@@ -112,14 +79,20 @@ function CategorySelect({
   options,
   placeholder,
   searchPlaceholder,
+  emptyText,
   accent = false,
+  align = 'left',
+  disabled = false,
 }: {
   value: string;
   onChange: (val: string) => void;
   options: Array<{ value: string; label: string; emoji?: string }>;
   placeholder: string;
   searchPlaceholder: string;
+  emptyText?: string;
   accent?: boolean;
+  align?: 'left' | 'right';
+  disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
@@ -139,11 +112,12 @@ function CategorySelect({
     : options;
 
   return (
-    <div ref={ref} className="relative w-full sm:w-52">
+    <div ref={ref} className="relative w-full sm:w-44 lg:w-48">
       <button
         type="button"
+        disabled={disabled}
         onClick={() => setOpen((v) => !v)}
-        className={`flex w-full items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 text-xs font-bold transition ${
+        className={`flex w-full items-center justify-between gap-2 rounded-2xl border px-3 py-2 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-60 ${
           accent
             ? 'border-indigo-200 bg-indigo-50/70 text-indigo-800 hover:border-indigo-300'
             : value
@@ -163,19 +137,26 @@ function CategorySelect({
       </button>
 
       {open && (
-        <div className="absolute right-0 z-40 mt-1.5 w-full min-w-[230px] overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xl">
-          <div className="border-b border-slate-100 p-2">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder={searchPlaceholder}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-2.5 text-xs outline-none focus:border-indigo-400 focus:bg-white"
-              />
+        <div
+          className={`absolute z-50 mt-1.5 w-full min-w-[220px] overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xl ${
+            align === 'right' ? 'right-0' : 'left-0'
+          }`}
+        >
+          {options.length > 0 && (
+            <div className="border-b border-slate-100 p-2">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  aria-label={searchPlaceholder}
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  placeholder={searchPlaceholder}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-2.5 text-xs outline-none focus:border-indigo-400 focus:bg-white"
+                />
+              </div>
             </div>
-          </div>
+          )}
           <div className="max-h-60 overflow-y-auto p-1.5 space-y-0.5">
             <button
               type="button"
@@ -193,28 +174,34 @@ function CategorySelect({
               <span>{placeholder}</span>
               {value === '' && <Check className="h-3.5 w-3.5 text-indigo-600" />}
             </button>
-            {filtered.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => {
-                  onChange(opt.value);
-                  setOpen(false);
-                  setQ('');
-                }}
-                className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold transition ${
-                  value === opt.value
-                    ? 'bg-indigo-50 text-indigo-700'
-                    : 'text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                <span className="flex min-w-0 items-center gap-1.5 truncate">
-                  {opt.emoji && <span className="shrink-0">{opt.emoji}</span>}
-                  <span className="truncate">{opt.label}</span>
-                </span>
-                {value === opt.value && <Check className="h-3.5 w-3.5 shrink-0 text-indigo-600" />}
-              </button>
-            ))}
+            {filtered.length === 0 ? (
+              <div className="px-2.5 py-3 text-center text-[11px] font-medium text-slate-400">
+                {emptyText || 'No options found'}
+              </div>
+            ) : (
+              filtered.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => {
+                    onChange(opt.value);
+                    setOpen(false);
+                    setQ('');
+                  }}
+                  className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold transition ${
+                    value === opt.value
+                      ? 'bg-indigo-50 text-indigo-700'
+                      : 'text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <span className="flex min-w-0 items-center gap-1.5 truncate">
+                    {opt.emoji && <span className="shrink-0">{opt.emoji}</span>}
+                    <span className="truncate">{opt.label}</span>
+                  </span>
+                  {value === opt.value && <Check className="h-3.5 w-3.5 shrink-0 text-indigo-600" />}
+                </button>
+              ))
+            )}
           </div>
         </div>
       )}
@@ -226,10 +213,30 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
   const qc = useQueryClient();
   const { isApprovedInvestor, investorDiscountPercent } = useAuth();
   const { lang } = useLang();
+  const { showToast } = useToast();
   const bn = lang === 'bn';
 
   const [search, setSearch] = useState('');
   const [detailProduct, setDetailProduct] = useState<CatalogProduct | null>(null);
+  const [quickSelectGroup, setQuickSelectGroup] = useState<ProductGroup | null>(null);
+  const [cartOpen, setCartOpen] = useState(false);
+
+  useEffect(() => {
+    if (!quickSelectGroup && !cartOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (quickSelectGroup) setQuickSelectGroup(null);
+        else if (cartOpen) setCartOpen(false);
+      }
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [quickSelectGroup, cartOpen]);
   const [pendingProductId, setPendingProductId] = useState<number | null>(() => {
     const m = window.location.pathname.match(/^\/product\/(\d+)/);
     return m ? Number(m[1]) : null;
@@ -305,6 +312,7 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
         }),
       });
       setReviewComment('');
+      showToast(bn ? 'রিভিউ সফলভাবে জমা হয়েছে!' : 'Review saved successfully!', { tone: 'success' });
       await qc.invalidateQueries({ queryKey: ['product-reviews', detailProduct.product_id] });
     } catch (err) {
       setReviewErr(
@@ -367,7 +375,6 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
   const [note, setNote] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PayMethod>('cash');
   const [paymentRef, setPaymentRef] = useState('');
-  const [cartOpen, setCartOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const orderSuccessTimerRef = useRef<number | null>(null);
@@ -470,6 +477,38 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
       return 0;
     });
 
+  // Group variable products into 1 clean storefront card per product_id
+  const productGroups: ProductGroup[] = (() => {
+    const map = new Map<number, CatalogProduct[]>();
+    for (const p of visibleProducts) {
+      const list = map.get(p.product_id) ?? [];
+      list.push(p);
+      map.set(p.product_id, list);
+    }
+    const groups: ProductGroup[] = [];
+    for (const [productId, variants] of map.entries()) {
+      const sorted = [...variants].sort((a, b) => {
+        const aIn = a.enable_stock === 0 || a.stock_qty > 0 ? 1 : 0;
+        const bIn = b.enable_stock === 0 || b.stock_qty > 0 ? 1 : 0;
+        if (aIn !== bIn) return bIn - aIn;
+        return a.price - b.price;
+      });
+      const prices = variants.map((v) => v.price);
+      const totalStock = variants.reduce((s, v) => s + (v.enable_stock === 1 ? Math.max(0, v.stock_qty) : 999999), 0);
+      const allOutOfStock = variants.every((v) => v.enable_stock === 1 && v.stock_qty <= 0);
+      groups.push({
+        product_id: productId,
+        primary: sorted[0],
+        variants,
+        minPrice: Math.min(...prices),
+        maxPrice: Math.max(...prices),
+        totalStock,
+        allOutOfStock,
+      });
+    }
+    return groups;
+  })();
+
   useEffect(() => {
     if (!pendingProductId) return;
     const match = products.find((p) => p.product_id === pendingProductId);
@@ -552,9 +591,10 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
   }, [products, isLoading]);
   const allCategories = data?.categories ?? [];
   const mainCategories = allCategories.filter((c) => !c.parent_id || c.parent_id === 0);
+  const allSubCategories = allCategories.filter((c) => (c.parent_id ?? 0) > 0);
   const subCategories = categoryId
-    ? allCategories.filter((c) => c.parent_id === Number(categoryId))
-    : [];
+    ? allSubCategories.filter((c) => c.parent_id === Number(categoryId))
+    : allSubCategories;
 
   const getCartQty = (variationId: number) =>
     cart.find((c) => c.variation_id === variationId)?.qty ?? 0;
@@ -695,14 +735,11 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
                 className="max-h-72 w-full object-contain"
               />
             ) : (
-              (() => {
-                const vis = getProductVisual(detailProduct.name, detailProduct.category_name);
-                return (
-                  <div className={`flex h-36 w-36 items-center justify-center rounded-3xl text-7xl ${vis.bg}`}>
-                    {vis.emoji}
-                  </div>
-                );
-              })()
+              <ProductPlaceholderIcon
+                name={detailProduct.name}
+                category={detailProduct.category_name}
+                size="lg"
+              />
             )}
           </div>
 
@@ -719,9 +756,10 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
                   SKU: {detailProduct.sku}
                 </span>
                 <span
-                  className={`rounded-lg px-2.5 py-1 font-semibold ${
-                    isOut ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-700'
-                  }`}
+                  className={`rounded-lg px-2.5 py-1 font-semibold ${getStockBadgeCls(
+                    isOut,
+                    !isOut && detailProduct.enable_stock === 1 && detailProduct.stock_qty <= 10
+                  )}`}
                 >
                   {isOut
                     ? bn
@@ -792,6 +830,7 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
                 <div className="flex items-center gap-2 rounded-xl bg-indigo-50 p-1.5 ring-1 ring-indigo-200">
                   <button
                     type="button"
+                    aria-label="Decrease quantity"
                     onClick={() => updateQty(detailProduct.variation_id, -1)}
                     className="flex h-9 w-9 items-center justify-center rounded-lg bg-white text-indigo-700 shadow-2xs transition hover:bg-indigo-100"
                   >
@@ -802,6 +841,7 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
                   </span>
                   <button
                     type="button"
+                    aria-label="Increase quantity"
                     disabled={detailProduct.enable_stock === 1 && inCartQty >= detailProduct.stock_qty}
                     onClick={() => updateQty(detailProduct.variation_id, 1)}
                     className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-2xs transition hover:bg-indigo-700 disabled:opacity-40"
@@ -813,7 +853,14 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
                 <button
                   type="button"
                   disabled={isOut}
-                  onClick={() => addToCart(detailProduct)}
+                  onClick={() => {
+                    addToCart(detailProduct);
+                    showToast(bn ? 'কার্টে যোগ হয়েছে' : 'Added to cart', {
+                      tone: 'success',
+                      message: title,
+                      durationMs: 2000,
+                    });
+                  }}
                   className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-6 py-3 text-sm font-bold text-white transition hover:bg-indigo-600 disabled:opacity-50"
                 >
                   <Plus className="h-4 w-4" />
@@ -846,27 +893,30 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
           </div>
         </div>
 
-        {/* Reviews Section */}
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-6 shadow-2xs space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-extrabold text-slate-900">
+        {/* Reviews Section (Obsidian Summary + Elevated Cards) */}
+        <div className="ss-card-3d rounded-3xl p-5 sm:p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-base font-extrabold text-slate-900">
               {bn ? 'গ্রাহকদের রিভিউ ও রেটিং' : 'Customer Reviews & Ratings'}
             </h2>
             {(reviewsQuery.data?.total_reviews ?? 0) > 0 && (
-              <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-700 ring-1 ring-amber-200">
-                <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
-                <span>{reviewsQuery.data?.avg_rating}</span>
-                <span className="text-amber-600/75">
-                  ({reviewsQuery.data?.total_reviews})
+              <div className="ss-hero-3d inline-flex items-center gap-2.5 rounded-2xl px-4 py-2 text-white">
+                <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
+                <span className="text-sm font-extrabold tabular-nums">
+                  {Number(reviewsQuery.data?.avg_rating ?? 0).toFixed(1)}
+                </span>
+                <span className="text-[11px] font-semibold text-slate-300">
+                  ({reviewsQuery.data?.total_reviews}{' '}
+                  {bn ? 'টি রিভিউ' : reviewsQuery.data?.total_reviews === 1 ? 'review' : 'reviews'})
                 </span>
               </div>
             )}
           </div>
 
           {/* Add Review Form */}
-          <form onSubmit={handleReviewSubmit} className="rounded-xl bg-slate-50 p-4 space-y-3">
+          <form onSubmit={handleReviewSubmit} className="ss-stage-3d rounded-2xl border border-slate-200/70 p-4 space-y-3">
             {reviewErr && (
-              <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700">
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700">
                 {reviewErr}
               </div>
             )}
@@ -879,6 +929,7 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
                   <button
                     key={star}
                     type="button"
+                    aria-label={`Rate ${star} star${star > 1 ? 's' : ''}`}
                     onClick={() => setReviewRating(star)}
                     className="p-0.5 transition hover:scale-110"
                   >
@@ -895,20 +946,22 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
             </div>
 
             <textarea
+              id="product-review-comment"
+              name="comment"
               rows={2}
               value={reviewComment}
               onChange={(e) => setReviewComment(e.target.value)}
               placeholder={
                 bn ? 'পণ্যটি কেমন লেগেছে লিখুন (ঐচ্ছিক)...' : 'Write your review (optional)...'
               }
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-indigo-400 focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15"
             />
 
             <div className="flex justify-end">
               <button
                 type="submit"
                 disabled={reviewSubmitting}
-                className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white transition hover:bg-indigo-600 disabled:opacity-50"
+                className="ss-btn-dark-3d rounded-xl px-4 py-2 text-xs font-bold disabled:opacity-50"
               >
                 {reviewSubmitting
                   ? bn
@@ -963,14 +1016,53 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
             </div>
           )}
         </div>
+
+        {/* Sticky Mobile Add-to-Cart Footer (portaled to body so transform never traps it!) */}
+        {createPortal(
+          <div className="ss-dock-3d fixed inset-x-3 bottom-[98px] z-40 flex items-center justify-between gap-3 rounded-2xl px-4 py-3 text-white lg:hidden">
+            <div className="min-w-0">
+              <div className="truncate text-[11px] font-medium text-slate-300">
+                {title}
+                {formatVariationLabel(detailProduct.variation_name) ? ` · ${formatVariationLabel(detailProduct.variation_name)}` : ''}
+              </div>
+              <div className="text-base font-extrabold tabular-nums">{formatMoney(detailProduct.price)}</div>
+            </div>
+            {inCartQty > 0 ? (
+              <button
+                type="button"
+                onClick={() => closeProductDetail()}
+                className="shrink-0 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-bold text-white shadow-sm active:scale-95"
+              >
+                {bn ? `কার্টে আছে (${inCartQty})` : `In Cart (${inCartQty})`}
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={isOut}
+                onClick={() => {
+                  addToCart(detailProduct);
+                  showToast(bn ? 'কার্টে যোগ হয়েছে' : 'Added to cart', {
+                    tone: 'success',
+                    message: title,
+                    durationMs: 2000,
+                  });
+                }}
+                className="shrink-0 rounded-xl bg-indigo-500 px-4 py-2.5 text-xs font-bold text-white shadow-sm active:scale-95 disabled:opacity-50"
+              >
+                {isOut ? (bn ? 'স্টক শেষ' : 'Out') : (bn ? '+ কার্টে নিন' : '+ Add to Cart')}
+              </button>
+            )}
+          </div>,
+          document.body
+        )}
       </div>
     );
   }
 
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-      {/* Product Catalog */}
-      <div className="space-y-4 lg:col-span-8">
+    <div className="w-full space-y-4 pb-28 lg:pb-24">
+      {/* Full-Width Product Catalog */}
+      <div className="space-y-4">
         {feedback && (
           <div
             className={`flex items-center gap-2.5 rounded-2xl px-4 py-3 text-sm font-semibold shadow-xs ${
@@ -995,102 +1087,288 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
           </div>
         )}
 
-        {/* Unified Search & Category Dropdown + Quick Pills Card */}
-        <div className="space-y-2.5 rounded-3xl border border-slate-200/80 bg-white p-3.5 shadow-xs">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <div className="relative flex-1">
+        {/* 1. Dark-Obsidian 3D Storefront Hero Search Banner (dropdowns kept OUTSIDE overflow-hidden!) */}
+        <div className="ss-hero-3d rounded-3xl p-4 text-white sm:p-5">
+          <div className="pointer-events-none absolute -right-14 -top-14 h-44 w-44 rounded-full bg-indigo-500/30 blur-3xl" />
+          <div className="pointer-events-none absolute -bottom-16 left-1/4 h-36 w-36 rounded-full bg-emerald-400/20 blur-3xl" />
+
+          <div className="relative space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-extrabold tracking-tight text-white sm:text-lg">
+                  {bn ? 'সুনামশপ স্টোর' : 'SunamShop Store'}
+                </h2>
+                <p
+                  className={`text-[11px] font-medium text-indigo-200/90 ${
+                    bn ? 'tracking-normal' : ''
+                  }`}
+                >
+                  {bn ? 'পছন্দের পণ্য বেছে সহজেই অর্ডার করুন' : 'Browse fresh stock & order in seconds'}
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[10.5px] font-bold text-white backdrop-blur-md tabular-nums">
+                  {productGroups.length}{' '}
+                  {bn ? 'টি পণ্য' : productGroups.length === 1 ? 'product' : 'products'}
+                </span>
+                {totalItems > 0 && (
+                  <span className="rounded-full border border-emerald-400/35 bg-emerald-500/20 px-2.5 py-1 text-[10.5px] font-bold text-emerald-200 tabular-nums">
+                    {totalItems} {bn ? 'টি কার্টে' : 'in cart'}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="relative">
               <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
+                id="catalog-search-input"
+                name="search"
                 type="text"
+                aria-label={bn ? 'পণ্য খুঁজুন' : 'Search products'}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder={bn ? 'পণ্য খুঁজুন (নাম বা SKU)...' : 'Search products by name or SKU...'}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50/70 py-2.5 pl-10 pr-9 text-sm outline-none transition focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
+                placeholder={bn ? 'পণ্যের নাম বা SKU লিখে খুঁজুন...' : 'Search by product name or SKU...'}
+                className="w-full rounded-2xl border border-white/20 bg-white py-3 pl-10 pr-10 text-sm font-medium text-slate-900 shadow-lg outline-none transition placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-400/25"
               />
               {search && (
                 <button
                   type="button"
+                  aria-label="Clear search"
                   onClick={() => setSearch('')}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
               )}
             </div>
+          </div>
+        </div>
 
-            {mainCategories.length > 0 && (
+        {/* 2. Sibling Frosted Filter Bar (relative z-20 overflow-visible — dropdowns NEVER clip!) */}
+        <div className="ss-glass relative z-20 space-y-2.5 overflow-visible rounded-3xl border p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
+              <button
+                type="button"
+                onClick={() => setInStockOnly((prev) => !prev)}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-2xl border px-3 py-2 text-xs font-bold transition ${
+                  inStockOnly
+                    ? 'border-emerald-500 bg-emerald-600 text-white shadow-xs'
+                    : 'border-slate-200 bg-white text-slate-700 hover:border-emerald-300 hover:text-emerald-700'
+                }`}
+              >
+                {bn ? 'স্টকে আছে' : 'In Stock'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowWishlistOnly((prev) => !prev)}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-2xl border px-3 py-2 text-xs font-bold transition ${
+                  showWishlistOnly
+                    ? 'border-rose-500 bg-rose-600 text-white shadow-xs'
+                    : 'border-slate-200 bg-white text-slate-700 hover:border-rose-300 hover:text-rose-600'
+                }`}
+              >
+                <Heart className={`h-3.5 w-3.5 ${showWishlistOnly ? 'fill-white text-white' : ''}`} />
+                {bn ? 'পছন্দ' : 'Wishlist'}
+                {wishlist.length > 0 && (
+                  <span
+                    className={`rounded-full px-1.5 text-[10px] font-extrabold ${
+                      showWishlistOnly ? 'bg-white/25 text-white' : 'bg-rose-100 text-rose-700'
+                    }`}
+                  >
+                    {wishlist.length}
+                  </span>
+                )}
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 sm:flex-1 sm:justify-end">
+              <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
+                <CategorySelect
+                  value={categoryId}
+                  onChange={(val) => {
+                    setCategoryId(val);
+                    setSubCategoryId('');
+                  }}
+                  placeholder={bn ? 'সব ক্যাটাগরি' : 'All Categories'}
+                  searchPlaceholder={bn ? 'ক্যাটাগরি খুঁজুন...' : 'Search category...'}
+                  emptyText={bn ? 'কোনো ক্যাটাগরি পাওয়া যায়নি' : 'No categories found'}
+                  align="left"
+                  options={mainCategories.map((cat) => ({
+                    value: String(cat.id),
+                    label: formatBilingualName(cat.name, lang),
+                  }))}
+                />
+
+                <CategorySelect
+                  value={subCategoryId}
+                  onChange={(val) => {
+                    setSubCategoryId(val);
+                    if (val) {
+                      const picked = allSubCategories.find((s) => String(s.id) === val);
+                      if (picked?.parent_id && picked.parent_id > 0) {
+                        setCategoryId(String(picked.parent_id));
+                      }
+                    }
+                  }}
+                  placeholder={bn ? 'সব সাব-ক্যাটাগরি' : 'All Sub-Categories'}
+                  searchPlaceholder={bn ? 'সাব-ক্যাটাগরি খুঁজুন...' : 'Search sub-category...'}
+                  emptyText={
+                    categoryId
+                      ? bn
+                        ? 'এই ক্যাটাগরিতে সাব-ক্যাটাগরি নেই'
+                        : 'No sub-categories here'
+                      : bn
+                        ? 'কোনো সাব-ক্যাটাগরি নেই'
+                        : 'No sub-categories yet'
+                  }
+                  align="left"
+                  options={subCategories.map((sub) => ({
+                    value: String(sub.id),
+                    label: formatBilingualName(sub.name, lang),
+                  }))}
+                />
+              </div>
+
               <CategorySelect
-                value={categoryId}
-                onChange={(val) => {
-                  setCategoryId(val);
+                value={sortBy === 'default' ? '' : sortBy}
+                onChange={(val) =>
+                  setSortBy((val || 'default') as 'default' | 'price_asc' | 'price_desc' | 'name_asc' | 'stock_desc')
+                }
+                placeholder={bn ? 'সাজান: ডিফল্ট' : 'Sort: Default'}
+                searchPlaceholder={bn ? 'সর্টিং খুঁজুন...' : 'Search sort...'}
+                align="right"
+                options={[
+                  { value: 'price_asc', label: bn ? 'দাম: কম → বেশি' : 'Price: Low → High' },
+                  { value: 'price_desc', label: bn ? 'দাম: বেশি → কম' : 'Price: High → Low' },
+                  { value: 'name_asc', label: bn ? 'নাম: A → Z' : 'Name: A → Z' },
+                  { value: 'stock_desc', label: bn ? 'স্টক: বেশি → কম' : 'Stock: High → Low' },
+                ]}
+              />
+
+              {(search || categoryId || subCategoryId || showWishlistOnly || inStockOnly || sortBy !== 'default') && (
+                <button
+                  type="button"
+                  aria-label="Reset filters"
+                  onClick={() => {
+                    setSearch('');
+                    setCategoryId('');
+                    setSubCategoryId('');
+                    setShowWishlistOnly(false);
+                    setInStockOnly(false);
+                    setSortBy('default');
+                  }}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-2xl border border-slate-200 bg-slate-100 px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-200"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">{bn ? 'রিসেট' : 'Reset'}</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Horizontal Scrollable 3D Category Pills */}
+          {mainCategories.length > 0 && (
+            <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pt-0.5 pb-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setCategoryId('');
                   setSubCategoryId('');
                 }}
-                placeholder={bn ? 'সব ক্যাটাগরি' : 'All Categories'}
-                searchPlaceholder={bn ? 'ক্যাটাগরি খুঁজুন...' : 'Search category...'}
-                options={mainCategories.map((cat) => ({
-                  value: String(cat.id),
-                  label: formatBilingualName(cat.name, lang),
-                  emoji: getCategoryEmoji(cat.name),
-                }))}
-              />
-            )}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11px] font-bold transition ${
+                  categoryId === ''
+                    ? 'ss-nav-active text-white'
+                    : 'border border-slate-200 bg-white text-slate-600 hover:border-indigo-200 hover:text-indigo-700'
+                }`}
+              >
+                {bn ? 'সব' : 'All'}
+              </button>
+              {mainCategories.map((cat) => {
+                const active = categoryId === String(cat.id);
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => {
+                      setCategoryId(active ? '' : String(cat.id));
+                      setSubCategoryId('');
+                    }}
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11px] font-bold transition ${
+                      active
+                        ? 'ss-nav-active text-white'
+                        : 'border border-slate-200 bg-white text-slate-600 hover:border-indigo-200 hover:text-indigo-700'
+                    }`}
+                  >
+                    <CategoryIcon name={cat.name} className="h-3 w-3 shrink-0" />
+                    <span>{formatBilingualName(cat.name, lang)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
-            {subCategories.length > 0 && (
-              <CategorySelect
-                value={subCategoryId}
-                onChange={setSubCategoryId}
-                placeholder={bn ? 'সব সাব-ক্যাটাগরি' : 'All Sub-Categories'}
-                searchPlaceholder={bn ? 'সাব-ক্যাটাগরি খুঁজুন...' : 'Search sub-category...'}
-                accent
-                options={subCategories.map((sub) => ({
-                  value: String(sub.id),
-                  label: formatBilingualName(sub.name, lang),
-                }))}
-              />
-            )}
-            <button
-              type="button"
-              onClick={() => setShowWishlistOnly((prev) => !prev)}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
-                showWishlistOnly
-                  ? 'border-rose-300 bg-rose-50 text-rose-600'
-                  : 'border-slate-200 bg-white text-slate-600 hover:border-rose-200 hover:text-rose-600'
-              }`}
-            >
-              <Heart className={`h-3.5 w-3.5 ${showWishlistOnly ? 'fill-rose-500 text-rose-500' : ''}`} />
-              {bn ? 'পছন্দ' : 'Wishlist'}
-              {wishlist.length > 0 && (
-                <span className="rounded-full bg-rose-100 px-1.5 py-0.2 text-[10px] text-rose-700">
-                  {wishlist.length}
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setInStockOnly((prev) => !prev)}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
-                inStockOnly
-                  ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
-                  : 'border-slate-200 bg-white text-slate-600 hover:border-emerald-200 hover:text-emerald-700'
-              }`}
-            >
-              {bn ? 'শুধু স্টকে আছে' : 'In Stock'}
-            </button>
-            <CategorySelect
-              value={sortBy === 'default' ? '' : sortBy}
-              onChange={(val) =>
-                setSortBy((val || 'default') as 'default' | 'price_asc' | 'price_desc' | 'name_asc' | 'stock_desc')
-              }
-              placeholder={bn ? 'সাজান: ডিফল্ট' : 'Sort: Default'}
-              searchPlaceholder={bn ? 'সর্টিং খুঁজুন...' : 'Search sort...'}
-              options={[
-                { value: 'price_asc', label: bn ? 'দাম: কম → বেশি' : 'Price: Low → High' },
-                { value: 'price_desc', label: bn ? 'দাম: বেশি → কম' : 'Price: High → Low' },
-                { value: 'name_asc', label: bn ? 'নাম: A → Z' : 'Name: A → Z' },
-                { value: 'stock_desc', label: bn ? 'স্টক: বেশি → কম' : 'Stock: High → Low' },
-              ]}
-            />
-            {(search || categoryId || subCategoryId || showWishlistOnly || inStockOnly || sortBy !== 'default') && (
+          {/* Horizontal Sub-Category Pills (when selected category has sub-categories) */}
+          {categoryId && subCategories.length > 0 && (
+            <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto border-t border-slate-100 pt-2 pb-0.5">
+              <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider text-slate-400 pr-1">
+                {bn ? 'সাব:' : 'Sub:'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setSubCategoryId('')}
+                className={`inline-flex shrink-0 items-center rounded-full px-3 py-1 text-[10.5px] font-bold transition ${
+                  subCategoryId === ''
+                    ? 'bg-indigo-600 text-white shadow-2xs'
+                    : 'border border-indigo-100 bg-indigo-50/60 text-indigo-700 hover:bg-indigo-100'
+                }`}
+              >
+                {bn ? 'সব' : 'All'}
+              </button>
+              {subCategories.map((sub) => {
+                const active = subCategoryId === String(sub.id);
+                return (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => setSubCategoryId(active ? '' : String(sub.id))}
+                    className={`inline-flex shrink-0 items-center rounded-full px-3 py-1 text-[10.5px] font-bold transition ${
+                      active
+                        ? 'bg-indigo-600 text-white shadow-2xs'
+                        : 'border border-indigo-100 bg-indigo-50/60 text-indigo-700 hover:bg-indigo-100'
+                    }`}
+                  >
+                    {formatBilingualName(sub.name, lang)}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Product Grid (High-Density Full Width: 2 → 3 → 4 → 5 columns) */}
+        {isLoading ? (
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3.5 lg:grid-cols-4 xl:grid-cols-5">
+            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((i) => (
+              <div key={i} className="h-52 animate-pulse rounded-2xl bg-slate-200/70" />
+            ))}
+          </div>
+        ) : productGroups.length === 0 ? (
+          <div className="ss-fade-up rounded-3xl border border-slate-200/80 bg-white p-12 text-center">
+            <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
+              <Package className="h-7 w-7" />
+            </div>
+            <div className="text-sm font-bold text-slate-700">
+              {showWishlistOnly
+                ? bn
+                  ? 'আপনার পছন্দের তালিকায় এখনো কোনো পণ্য নেই।'
+                  : 'Your wishlist is empty.'
+                : bn
+                  ? 'কোনো পণ্য পাওয়া যায়নি।'
+                  : 'No matching products found.'}
+            </div>
+            {(search || categoryId || subCategoryId || showWishlistOnly || inStockOnly) && (
               <button
                 type="button"
                 onClick={() => {
@@ -1101,58 +1379,51 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
                   setInStockOnly(false);
                   setSortBy('default');
                 }}
-                className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+                className="mt-3 inline-flex items-center gap-1 rounded-xl bg-indigo-50 px-3.5 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-100"
               >
-                <X className="h-3.5 w-3.5" />
-                {bn ? 'রিসেট' : 'Reset'}
+                {bn ? 'সব ফিল্টার রিসেট করুন' : 'Clear all filters'}
               </button>
             )}
           </div>
-        </div>
-
-        {/* Product Grid */}
-        {isLoading ? (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {[1, 2, 3, 4, 5, 6].map((i) => (
-              <div key={i} className="h-36 animate-pulse rounded-3xl bg-slate-200/70" />
-            ))}
-          </div>
-        ) : visibleProducts.length === 0 ? (
-          <div className="rounded-3xl border border-slate-200/80 bg-white p-12 text-center">
-            <Package className="mx-auto mb-2 h-9 w-9 text-slate-300" />
-            <div className="text-sm font-semibold text-slate-500">
-              {showWishlistOnly
-                ? bn
-                  ? 'আপনার পছন্দের তালিকায় এখনো কোনো পণ্য নেই।'
-                  : 'Your wishlist is empty.'
-                : bn
-                  ? 'কোনো পণ্য পাওয়া যায়নি।'
-                  : 'No matching products found.'}
-            </div>
-          </div>
         ) : (
-          <div className="grid grid-cols-2 gap-2.5 sm:gap-3 md:grid-cols-3">
-            {visibleProducts.map((p) => {
-              const outOfStock = p.enable_stock === 1 && p.stock_qty <= 0;
-              const lowStock = p.enable_stock === 1 && p.stock_qty > 0 && p.stock_qty <= 10;
-              const inCartQty = getCartQty(p.variation_id);
+          <div className="ss-fade-up grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3.5 lg:grid-cols-4 xl:grid-cols-5">
+            {productGroups.map((group) => {
+              const p = group.primary;
+              const isMulti = group.variants.length > 1;
+              const outOfStock = group.allOutOfStock;
+              const lowStock =
+                !outOfStock &&
+                p.enable_stock === 1 &&
+                group.totalStock > 0 &&
+                group.totalStock <= 10;
+              const groupInCartQty = group.variants.reduce(
+                (s, v) => s + getCartQty(v.variation_id),
+                0
+              );
+              const singleInCartQty = getCartQty(p.variation_id);
+              const cardTitle = lang === 'en' && p.name_en ? p.name_en : p.name;
+              const priceLabel =
+                isMulti && group.minPrice !== group.maxPrice
+                  ? `${formatMoney(group.minPrice)} – ${formatMoney(group.maxPrice)}`
+                  : formatMoney(p.price);
 
               return (
                 <div
-                  key={p.variation_id}
-                  className={`group flex flex-col justify-between rounded-2xl border bg-white p-2.5 sm:p-3.5 shadow-xs transition-all duration-150 ${
-                    inCartQty > 0
-                      ? 'border-indigo-400 ring-2 ring-indigo-500/15 shadow-sm'
-                      : 'border-slate-200/80 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-sm'
+                  key={group.product_id}
+                  className={`group flex flex-col justify-between rounded-3xl p-2.5 sm:p-3.5 ss-card-3d ss-card-3d-hover ${
+                    groupInCartQty > 0
+                      ? 'ring-2 ring-indigo-500/45 border-indigo-400'
+                      : ''
                   }`}
                 >
                   <div>
                     <div className="flex items-center justify-between gap-1">
-                      <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-slate-500">
+                      <span className="truncate rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-slate-500">
                         {p.sku}
                       </span>
                       <button
                         type="button"
+                        aria-label={bn ? 'পছন্দের তালিকায় রাখুন' : 'Toggle wishlist'}
                         onClick={(e) => {
                           e.stopPropagation();
                           toggleWishlist(p.product_id);
@@ -1167,19 +1438,15 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
                         />
                       </button>
                       <span
-                        className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold ${
-                          outOfStock
-                            ? 'bg-rose-50 text-rose-600 ring-1 ring-rose-200'
-                            : lowStock
-                              ? 'bg-amber-50 text-amber-700 ring-1 ring-amber-200'
-                              : 'bg-emerald-50 text-emerald-700'
-                        }`}
+                        className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-bold ${getStockBadgeCls(outOfStock, lowStock)}`}
                       >
                         {outOfStock
                           ? bn
                             ? 'স্টক শেষ'
                             : 'Out'
-                          : `${p.stock_qty} ${p.unit_name ?? ''}`}
+                          : isMulti
+                            ? `${group.totalStock} ${p.unit_name ?? ''}`
+                            : `${p.stock_qty} ${p.unit_name ?? ''}`}
                       </span>
                     </div>
 
@@ -1188,66 +1455,93 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
                       onClick={() => openProductDetail(p)}
                       className="cursor-pointer"
                     >
-                      <div className="my-2.5 flex h-24 sm:h-28 items-center justify-center rounded-xl bg-white p-1">
+                      <div className="ss-stage-3d my-2.5 flex h-24 sm:h-28 items-center justify-center rounded-2xl p-2">
                         {p.image ? (
                           <img
                             src={p.image.startsWith('http') ? p.image : `${API_ORIGIN}${p.image.startsWith('/') ? '' : '/'}${p.image}`}
-                            alt={p.name}
+                            alt={cardTitle}
                             loading="lazy"
                             decoding="async"
                             className="h-full w-full object-contain transition-transform duration-200 group-hover:scale-105"
                           />
                         ) : (
-                          (() => {
-                            const vis = getProductVisual(p.name, p.category_name);
-                            return (
-                              <div
-                                className={`flex h-20 w-20 items-center justify-center rounded-2xl text-4xl ${vis.bg}`}
-                              >
-                                {vis.emoji}
-                              </div>
-                            );
-                          })()
+                          <ProductPlaceholderIcon
+                            name={p.name}
+                            category={p.category_name}
+                            size="md"
+                          />
                         )}
                       </div>
 
                       <div className="text-center">
                         <h4 className="line-clamp-2 min-h-[2.4em] text-xs sm:text-[13px] font-bold leading-snug text-slate-900 group-hover:text-indigo-700 transition-colors">
-                          {lang === 'en' && p.name_en ? p.name_en : p.name}
+                          {cardTitle}
                         </h4>
-                        {formatVariationLabel(p.variation_name) && (
-                          <div className="mt-0.5 inline-block rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">
-                            {formatVariationLabel(p.variation_name)}
+                        {isMulti ? (
+                          <div className="mt-1 inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+                            {bn
+                              ? `${group.variants.length}টি অপশন`
+                              : `${group.variants.length} options`}
                           </div>
+                        ) : (
+                          formatVariationLabel(p.variation_name) && (
+                            <div className="mt-0.5 inline-block rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">
+                              {formatVariationLabel(p.variation_name)}
+                            </div>
+                          )
                         )}
                         {p.category_name && (
                           <div className="mt-0.5 truncate text-[10px] font-medium text-slate-400">
                             {formatBilingualName(p.category_name, lang)}
                           </div>
                         )}
-                        <div className="mt-1.5 text-sm sm:text-base font-extrabold tabular-nums text-indigo-700">
-                          {formatMoney(p.price)}
+                        <div className="mt-1.5 text-[13px] sm:text-[15px] font-extrabold tabular-nums text-indigo-700">
+                          {priceLabel}
                         </div>
                       </div>
                     </div>
                   </div>
 
                   <div className="mt-2.5 pt-2 border-t border-slate-100">
-                    {inCartQty > 0 ? (
+                    {isMulti ? (
+                      <button
+                        type="button"
+                        disabled={outOfStock}
+                        onClick={() => setQuickSelectGroup(group)}
+                        className={`flex w-full items-center justify-center gap-1.5 rounded-2xl py-2 text-xs font-bold ${
+                          outOfStock
+                            ? 'cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-500'
+                            : groupInCartQty > 0
+                              ? 'ss-btn-3d'
+                              : 'ss-btn-dark-3d'
+                        }`}
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        {groupInCartQty > 0
+                          ? bn
+                            ? `কার্টে ${groupInCartQty}টি · বদলান`
+                            : `${groupInCartQty} in cart · Options`
+                          : bn
+                            ? 'সাইজ / অপশন নিন'
+                            : 'Select Option'}
+                      </button>
+                    ) : singleInCartQty > 0 ? (
                       <div className="flex items-center justify-between gap-1 rounded-xl bg-indigo-50 p-1 ring-1 ring-indigo-200">
                         <button
                           type="button"
+                          aria-label="Decrease quantity"
                           onClick={() => updateQty(p.variation_id, -1)}
                           className="flex h-7 w-7 items-center justify-center rounded-lg bg-white text-indigo-700 shadow-2xs transition hover:bg-indigo-100"
                         >
                           <Minus className="h-3.5 w-3.5" />
                         </button>
                         <span className="text-xs font-extrabold tabular-nums text-indigo-900">
-                          {inCartQty}
+                          {singleInCartQty}
                         </span>
                         <button
                           type="button"
-                          disabled={p.enable_stock === 1 && inCartQty >= p.stock_qty}
+                          aria-label="Increase quantity"
+                          disabled={p.enable_stock === 1 && singleInCartQty >= p.stock_qty}
                           onClick={() => addToCart(p)}
                           className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-2xs transition hover:bg-indigo-700 disabled:opacity-40"
                         >
@@ -1258,8 +1552,19 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
                       <button
                         type="button"
                         disabled={outOfStock}
-                        onClick={() => addToCart(p)}
-                        className="flex w-full items-center justify-center gap-1 rounded-xl bg-slate-900 py-2 text-xs font-bold text-white shadow-2xs transition hover:bg-indigo-600 active:scale-95 disabled:bg-slate-200 disabled:text-slate-400"
+                        onClick={() => {
+                          addToCart(p);
+                          showToast(bn ? 'কার্টে যোগ হয়েছে' : 'Added to cart', {
+                            tone: 'success',
+                            message: cardTitle,
+                            durationMs: 1800,
+                          });
+                        }}
+                        className={`flex w-full items-center justify-center gap-1 rounded-2xl py-2 text-xs font-bold ${
+                          outOfStock
+                            ? 'cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-500'
+                            : 'ss-btn-dark-3d'
+                        }`}
                       >
                         <Plus className="h-3.5 w-3.5" />
                         {bn ? 'যোগ করুন' : 'Add'}
@@ -1273,311 +1578,461 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
         )}
       </div>
 
-      {/* Desktop Sticky Cart Panel */}
-      <div className="hidden lg:col-span-4 lg:block">
-        <div className="sticky top-24 rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs">
-          <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
-            <div className="flex items-center gap-2">
-              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
-                <ShoppingCart className="h-4 w-4" />
-              </div>
-              <span className="text-sm font-extrabold text-slate-900">
-                {bn ? 'অর্ডার কার্ট' : 'Order Cart'}
-              </span>
-            </div>
-            <span className="rounded-full bg-indigo-600 px-2.5 py-0.5 text-[11px] font-bold text-white tabular-nums">
-              {totalItems}
-            </span>
-          </div>
-
-          {cart.length === 0 ? (
-            <div className="py-12 text-center">
-              <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-300">
-                <ShoppingBag className="h-6 w-6" />
-              </div>
-              <div className="text-sm font-bold text-slate-600">
-                {bn ? 'আপনার কার্ট খালি' : 'Your cart is empty'}
-              </div>
-              <div className="mt-1 text-xs text-slate-400">
-                {bn ? 'বাম পাশের তালিকা থেকে পণ্য যোগ করুন' : 'Tap "+ Add" on any product to start'}
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              <div className="max-h-60 space-y-2.5 overflow-y-auto pr-1">
-                {cart.map((c) => (
-                  <div
-                    key={c.variation_id}
-                    className="flex items-center justify-between gap-2 rounded-2xl border border-slate-100 bg-slate-50/70 p-2.5 text-xs"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate font-bold text-slate-900">
-                        {lang === 'en' && c.name_en ? c.name_en : c.name}
-                        {formatVariationLabel(c.variation_name) && (
-                          <span className="ml-1 text-[10px] font-semibold text-indigo-600">
-                            ({formatVariationLabel(c.variation_name)})
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-[11px] font-semibold text-slate-500 tabular-nums">
-                        {formatMoney(c.price)} × {c.qty} ={' '}
-                        <span className="text-indigo-700">{formatMoney(c.price * c.qty)}</span>
-                      </div>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => updateQty(c.variation_id, -1)}
-                        className="flex h-6 w-6 items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-100"
-                      >
-                        <Minus className="h-3 w-3" />
-                      </button>
-                      <span className="w-5 text-center font-bold tabular-nums">{c.qty}</span>
-                      <button
-                        type="button"
-                        onClick={() => updateQty(c.variation_id, 1)}
-                        className="flex h-6 w-6 items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-100"
-                      >
-                        <Plus className="h-3 w-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => updateQty(c.variation_id, -c.qty)}
-                        className="ml-0.5 rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {/* Payment Method Tiles */}
-              <div className="space-y-2 border-t border-slate-100 pt-3">
-                <div className="text-[11px] font-bold text-slate-600">
-                  {bn ? 'পেমেন্ট মাধ্যম' : 'Payment Method'}
-                </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {paymentOptions.map(([val, label]) => (
-                    <button
-                      key={val}
-                      type="button"
-                      onClick={() => setPaymentMethod(val)}
-                      className={`rounded-xl border px-2 py-2 text-[11px] font-bold transition ${
-                        paymentMethod === val
-                          ? 'border-indigo-600 bg-indigo-50 text-indigo-700 ring-2 ring-indigo-500/10'
-                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                {paymentMethod !== 'cash' && (
-                  <input
-                    type="text"
-                    value={paymentRef}
-                    onChange={(e) => setPaymentRef(e.target.value)}
-                    placeholder={bn ? 'TxID / রেফারেন্স (ঐচ্ছিক)' : 'TxID / Reference (optional)'}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs outline-none focus:border-indigo-500 focus:bg-white"
-                  />
-                )}
-                <div className="relative">
-                  <MapPin className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
-                  <input
-                    type="text"
-                    value={address}
-                    onChange={(e) => setAddress(e.target.value)}
-                    placeholder={bn ? 'ডেলিভারি ঠিকানা (ঐচ্ছিক)' : 'Delivery address (optional)'}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-8 pr-3 text-xs outline-none focus:border-indigo-500 focus:bg-white"
-                  />
-                </div>
-                <input
-                  type="text"
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder={bn ? 'অর্ডার নোট (ঐচ্ছিক)' : 'Order note (optional)'}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs outline-none focus:border-indigo-500 focus:bg-white"
-                />
-              </div>
-
-              {/* Totals Breakdown */}
-              <div className="space-y-1.5 rounded-2xl bg-slate-50 p-3.5 text-xs">
-                <div className="flex items-center justify-between text-slate-500">
-                  <span>{bn ? 'সাবটোটাল' : 'Subtotal'}</span>
-                  <span className="font-semibold tabular-nums">{formatMoney(cartTotal)}</span>
-                </div>
-                {invDiscAmt > 0 && (
-                  <div className="flex items-center justify-between font-bold text-emerald-700">
-                    <span>
-                      {bn ? `ইনভেস্টর ছাড় (${invDiscPct}%)` : `Investor Discount (${invDiscPct}%)`}
-                    </span>
-                    <span className="tabular-nums">-{formatMoney(invDiscAmt)}</span>
-                  </div>
-                )}
-                <div className="flex items-center justify-between border-t border-slate-200 pt-2">
-                  <span className="text-sm font-bold text-slate-700">
-                    {bn ? 'সর্বমোট' : 'Total'}
-                  </span>
-                  <span className="text-lg font-extrabold tabular-nums text-indigo-700">
-                    {formatMoney(netPayable)}
-                  </span>
-                </div>
-              </div>
-
+      {/* Persistent Floating Bottom Order Cart Bar (ALL screens — Desktop & Mobile!) */}
+      {createPortal(
+        <>
+          {/* Persistent Obsidian Bottom Cart Dock */}
+          <div className="fixed inset-x-3 bottom-[98px] z-[80] lg:bottom-5 lg:left-[calc(16rem+2rem)] lg:right-8">
+            <div className="ss-dock-3d flex items-center justify-between gap-3 rounded-2xl px-4 py-2.5 text-white sm:px-5 sm:py-3">
               <button
                 type="button"
-                disabled={submitting}
-                onClick={handlePlaceOrder}
-                className="w-full rounded-2xl bg-indigo-600 py-3 text-sm font-bold text-white shadow-md shadow-indigo-600/20 transition hover:bg-indigo-700 active:scale-[0.99] disabled:opacity-60"
+                onClick={() => setCartOpen(true)}
+                className="flex min-w-0 flex-1 items-center gap-3 text-left"
               >
-                {submitting
-                  ? bn
-                    ? 'অর্ডার হচ্ছে...'
-                    : 'Placing Order...'
-                  : bn
-                    ? 'অর্ডার কনফার্ম করুন'
-                    : 'Place Order'}
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
+                <div
+                  className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ring-1 transition ${
+                    totalItems > 0
+                      ? 'bg-indigo-500/25 text-indigo-200 ring-indigo-400/40'
+                      : 'bg-white/10 text-slate-300 ring-white/15'
+                  }`}
+                >
+                  <ShoppingCart className="h-4.5 w-4.5" />
+                  {totalItems > 0 && (
+                    <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-indigo-500 px-1 text-[10px] font-extrabold text-white ring-2 ring-slate-900 tabular-nums">
+                      {totalItems}
+                    </span>
+                  )}
+                </div>
 
-      {/* Mobile Floating Cart Bar & Bottom Sheet (APK Friendly) */}
-      {cart.length > 0 && (
-        <div className="fixed inset-x-3 bottom-20 z-30 lg:hidden">
-          {cartOpen && (
-            <div className="mb-2 rounded-3xl bg-white p-4 shadow-2xl ring-1 ring-slate-200">
-              <div className="mb-3 flex items-center justify-between text-sm font-extrabold">
-                <span>
-                  {bn ? `আপনার কার্ট (${totalItems})` : `Your Cart (${totalItems})`}
-                </span>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 whitespace-nowrap">
+                    <span className="text-xs font-extrabold text-white sm:text-sm">
+                      {bn ? 'অর্ডার কার্ট' : 'Order Cart'}
+                    </span>
+                    <span className="hidden text-[11px] font-semibold text-slate-300 tabular-nums sm:inline">
+                      · {totalItems}{' '}
+                      {bn ? 'টি পণ্য' : totalItems === 1 ? 'item' : 'items'}
+                    </span>
+                    {invDiscAmt > 0 && (
+                      <span className="hidden rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300 ring-1 ring-emerald-400/30 sm:inline-block">
+                        Investor -{invDiscPct}%
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] font-medium text-slate-400 sm:hidden tabular-nums">
+                    {totalItems} {bn ? 'টি পণ্য' : totalItems === 1 ? 'item' : 'items'}
+                    {invDiscAmt > 0 ? ` · -${invDiscPct}%` : ''}
+                  </div>
+                  <div className="hidden truncate text-[11px] font-medium text-slate-400 sm:block">
+                    {cart.length === 0
+                      ? bn
+                        ? 'পণ্য যোগ করতে "+ যোগ করুন" বাটনে ট্যাপ করুন'
+                        : 'Tap "+ Add" on any product to start your order'
+                      : bn
+                        ? 'কার্ট দেখতে বা অর্ডার কনফার্ম করতে ক্লিক করুন'
+                        : 'Click to review items, payment & place order'}
+                  </div>
+                </div>
+              </button>
+
+              <div className="flex shrink-0 items-center gap-2.5 sm:gap-3.5">
+                <div className="text-right">
+                  <div className="hidden text-[10px] font-semibold uppercase tracking-wider text-slate-400 sm:block">
+                    {bn ? 'সর্বমোট' : 'Total'}
+                  </div>
+                  <div className="text-sm font-extrabold text-white tabular-nums sm:text-lg">
+                    {formatMoney(netPayable)}
+                  </div>
+                </div>
+
                 <button
                   type="button"
-                  onClick={() => setCartOpen(false)}
-                  className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600"
+                  onClick={() => setCartOpen(true)}
+                  className={`shrink-0 rounded-xl px-3.5 py-2.5 text-xs font-bold transition active:scale-95 sm:px-5 ${
+                    cart.length > 0
+                      ? 'ss-btn-3d'
+                      : 'border border-white/15 bg-white/10 text-slate-200 hover:bg-white/20'
+                  }`}
                 >
-                  {bn ? 'বন্ধ করুন' : 'Close'}
+                  {cart.length > 0 ? (
+                    <>
+                      <span className="sm:hidden">{bn ? 'দেখুন →' : 'Cart →'}</span>
+                      <span className="hidden sm:inline">{bn ? 'কার্ট দেখুন →' : 'Review Order →'}</span>
+                    </>
+                  ) : (
+                    bn ? 'কার্ট' : 'Open Cart'
+                  )}
                 </button>
               </div>
-              <div className="max-h-40 space-y-2 overflow-y-auto text-xs">
-                {cart.map((c) => (
-                  <div key={c.variation_id} className="flex items-center justify-between gap-2">
-                    <span className="truncate font-semibold text-slate-800">
-                      {lang === 'en' && c.name_en ? c.name_en : c.name}
-                      {formatVariationLabel(c.variation_name) && (
-                        <span className="ml-1 text-[10px] font-semibold text-indigo-600">
-                          ({formatVariationLabel(c.variation_name)})
-                        </span>
-                      )}
-                    </span>
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => updateQty(c.variation_id, -1)}
-                        className="flex h-6 w-6 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 font-bold text-slate-700"
-                      >
-                        -
-                      </button>
-                      <span className="w-5 text-center font-bold tabular-nums">{c.qty}</span>
-                      <button
-                        type="button"
-                        onClick={() => updateQty(c.variation_id, 1)}
-                        className="flex h-6 w-6 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 font-bold text-slate-700"
-                      >
-                        +
-                      </button>
-                      <span className="ml-1 font-bold tabular-nums text-indigo-700">
-                        {formatMoney(c.price * c.qty)}
-                      </span>
+            </div>
+          </div>
+
+          {/* Slide-Over Cart Drawer (Desktop Right Drawer / Mobile Bottom Sheet) */}
+          {cartOpen && (
+            <div
+              className="fixed inset-0 z-[100] flex items-end justify-center bg-slate-950/60 backdrop-blur-xs sm:items-center sm:justify-end sm:p-4"
+              onClick={() => setCartOpen(false)}
+            >
+              <div
+                className="ss-sheet-up flex max-h-[86vh] w-full flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:h-full sm:max-h-[calc(100vh-2rem)] sm:max-w-md sm:rounded-3xl"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {/* Drawer Obsidian Header */}
+                <div className="ss-sidebar-dark px-5 pb-4 pt-2.5 text-white sm:pt-4">
+                  <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/30 sm:hidden" />
+                  <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/12 text-indigo-200 ring-1 ring-white/15">
+                      <ShoppingCart className="h-4 w-4" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-extrabold text-white">
+                        {bn ? 'অর্ডার কার্ট' : 'Order Cart'}
+                      </h3>
+                      <div className="text-[11px] font-medium text-indigo-200/85 tabular-nums">
+                        {totalItems}{' '}
+                        {bn ? 'টি পণ্য' : totalItems === 1 ? 'item' : 'items'} ·{' '}
+                        {formatMoney(netPayable)}
+                      </div>
                     </div>
                   </div>
-                ))}
-              </div>
-              <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">
-                <div className="grid grid-cols-2 gap-1.5">
-                  {paymentOptions.map(([val, label]) => (
-                    <button
-                      key={val}
-                      type="button"
-                      onClick={() => setPaymentMethod(val)}
-                      className={`rounded-xl border px-2 py-1.5 text-[11px] font-bold ${
-                        paymentMethod === val
-                          ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
-                          : 'border-slate-200 bg-white text-slate-600'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
+                  <button
+                    type="button"
+                    aria-label="Close cart"
+                    onClick={() => setCartOpen(false)}
+                    className="rounded-xl bg-white/10 p-1.5 text-slate-200 hover:bg-white/20 hover:text-white"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                  </div>
                 </div>
-                {paymentMethod !== 'cash' && (
-                  <input
-                    type="text"
-                    value={paymentRef}
-                    onChange={(e) => setPaymentRef(e.target.value)}
-                    placeholder={bn ? 'TxID / রেফারেন্স (ঐচ্ছিক)' : 'TxID / Reference (optional)'}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
-                  />
+
+                {cart.length === 0 ? (
+                  <div className="flex flex-1 flex-col items-center justify-center p-10 text-center">
+                    <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-slate-300">
+                      <ShoppingBag className="h-7 w-7" />
+                    </div>
+                    <div className="text-sm font-bold text-slate-700">
+                      {bn ? 'আপনার কার্ট খালি' : 'Your cart is empty'}
+                    </div>
+                    <p className="mt-1 max-w-xs text-xs text-slate-400">
+                      {bn
+                        ? 'পণ্যের তালিকা থেকে পছন্দমতো পণ্য "+ যোগ করুন" বাটনে ক্লিক করে কার্টে নিন।'
+                        : 'Tap "+ Add" on any product in the store to start building your order.'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setCartOpen(false)}
+                      className="ss-btn-dark-3d mt-5 rounded-xl px-5 py-2.5 text-xs font-bold"
+                    >
+                      {bn ? 'পণ্য দেখুন' : 'Browse Products'}
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                          {bn ? 'নির্বাচিত পণ্য' : 'Selected Items'}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={submitting}
+                          onClick={() => setCart([])}
+                          className="text-[11px] font-bold text-rose-600 hover:underline disabled:opacity-40"
+                        >
+                          {bn ? 'সব মুছুন' : 'Clear all'}
+                        </button>
+                      </div>
+
+                      <div className="space-y-2.5">
+                        {cart.map((c) => (
+                          <div
+                            key={c.variation_id}
+                            className="flex items-center justify-between gap-2 rounded-2xl border border-slate-100 bg-slate-50/80 p-2.5 text-xs"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate font-bold text-slate-900">
+                                {lang === 'en' && c.name_en ? c.name_en : c.name}
+                                {formatVariationLabel(c.variation_name) && (
+                                  <span className="ml-1 text-[10px] font-semibold text-indigo-600">
+                                    ({formatVariationLabel(c.variation_name)})
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                                {formatMoney(c.price)} × {c.qty} ={' '}
+                                <span className="text-indigo-700">{formatMoney(c.price * c.qty)}</span>
+                              </div>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1">
+                              <button
+                                type="button"
+                                aria-label={`Decrease quantity for ${c.name}`}
+                                disabled={submitting}
+                                onClick={() => updateQty(c.variation_id, -1)}
+                                className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40"
+                              >
+                                <Minus className="h-3 w-3" />
+                              </button>
+                              <span className="w-6 text-center font-bold tabular-nums">{c.qty}</span>
+                              <button
+                                type="button"
+                                aria-label={`Increase quantity for ${c.name}`}
+                                disabled={submitting || (c.enable_stock === 1 && c.qty >= c.stock_qty)}
+                                onClick={() => updateQty(c.variation_id, 1)}
+                                className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40"
+                              >
+                                <Plus className="h-3 w-3" />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Remove ${c.name} from cart`}
+                                disabled={submitting}
+                                onClick={() => updateQty(c.variation_id, -c.qty)}
+                                className="ml-0.5 rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Payment Method Tiles */}
+                      <div className="space-y-2 border-t border-slate-100 pt-3">
+                        <div className="text-[11px] font-bold text-slate-600">
+                          {bn ? 'পেমেন্ট মাধ্যম' : 'Payment Method'}
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {paymentOptions.map(([val, label]) => (
+                            <button
+                              key={val}
+                              type="button"
+                              onClick={() => setPaymentMethod(val)}
+                              className={`rounded-xl border px-2 py-2 text-[11px] font-bold transition ${
+                                paymentMethod === val
+                                  ? 'border-indigo-600 bg-indigo-50 text-indigo-700 ring-2 ring-indigo-500/10'
+                                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                        {paymentMethod !== 'cash' && (
+                          <input
+                            id="cart-drawer-payref"
+                            name="payment_ref"
+                            type="text"
+                            aria-label="Payment reference"
+                            value={paymentRef}
+                            onChange={(e) => setPaymentRef(e.target.value)}
+                            placeholder={bn ? 'TxID / রেফারেন্স (ঐচ্ছিক)' : 'TxID / Reference (optional)'}
+                            className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs outline-none focus:border-indigo-500 focus:bg-white"
+                          />
+                        )}
+                        <div className="relative">
+                          <MapPin className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
+                          <input
+                            id="cart-drawer-address"
+                            name="delivery_address"
+                            type="text"
+                            aria-label="Delivery address"
+                            value={address}
+                            onChange={(e) => setAddress(e.target.value)}
+                            placeholder={bn ? 'ডেলিভারি ঠিকানা (ঐচ্ছিক)' : 'Delivery address (optional)'}
+                            className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-8 pr-3 text-xs outline-none focus:border-indigo-500 focus:bg-white"
+                          />
+                        </div>
+                        <input
+                          id="cart-drawer-note"
+                          name="note"
+                          type="text"
+                          aria-label="Order note"
+                          value={note}
+                          onChange={(e) => setNote(e.target.value)}
+                          placeholder={bn ? 'অর্ডার নোট (ঐচ্ছিক)' : 'Order note (optional)'}
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs outline-none focus:border-indigo-500 focus:bg-white"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Sticky Drawer Footer: Totals & Place Order */}
+                    <div className="space-y-3 border-t border-slate-100 bg-white p-4 sm:p-5">
+                      <div className="space-y-1.5 rounded-2xl bg-slate-50 p-3.5 text-xs">
+                        <div className="flex items-center justify-between text-slate-500">
+                          <span>{bn ? 'সাবটোটাল' : 'Subtotal'}</span>
+                          <span className="font-semibold tabular-nums">{formatMoney(cartTotal)}</span>
+                        </div>
+                        {invDiscAmt > 0 && (
+                          <div className="flex items-center justify-between font-bold text-emerald-700">
+                            <span>
+                              {bn ? `ইনভেস্টর ছাড় (${invDiscPct}%)` : `Investor Discount (${invDiscPct}%)`}
+                            </span>
+                            <span className="tabular-nums">-{formatMoney(invDiscAmt)}</span>
+                          </div>
+                        )}
+                        <div className="flex items-center justify-between border-t border-slate-200 pt-2">
+                          <span className="text-sm font-bold text-slate-700">
+                            {bn ? 'সর্বমোট' : 'Total'}
+                          </span>
+                          <span className="text-lg font-extrabold tabular-nums text-indigo-700">
+                            {formatMoney(netPayable)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={handlePlaceOrder}
+                        className="ss-btn-3d w-full rounded-2xl py-3 text-sm font-bold disabled:opacity-60"
+                      >
+                        {submitting
+                          ? bn
+                            ? 'অর্ডার হচ্ছে...'
+                            : 'Placing Order...'
+                          : bn
+                            ? 'অর্ডার কনফার্ম করুন'
+                            : 'Place Order'}
+                      </button>
+                    </div>
+                  </>
                 )}
-                <input
-                  type="text"
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  placeholder={bn ? 'ডেলিভারি ঠিকানা (ঐচ্ছিক)' : 'Delivery address (optional)'}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
-                />
-                <input
-                  type="text"
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder={bn ? 'অর্ডার নোট (ঐচ্ছিক)' : 'Order note (optional)'}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
-                />
               </div>
             </div>
           )}
-
-          <div className="flex items-center justify-between rounded-2xl bg-slate-950 px-4 py-3 text-white shadow-xl">
-            <button
-              type="button"
-              onClick={() => setCartOpen((o) => !o)}
-              className="text-left"
-            >
-              <div className="text-[10px] font-medium text-slate-400">
-                {totalItems} {bn ? 'টি পণ্য' : 'items'}
-                {invDiscAmt > 0 ? ` · Investor -${invDiscPct}%` : ''}
-              </div>
-              <div className="text-base font-extrabold tabular-nums">{formatMoney(netPayable)}</div>
-            </button>
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={() => {
-                if (!cartOpen) {
-                  setCartOpen(true);
-                  return;
-                }
-                void handlePlaceOrder();
-              }}
-              className="rounded-xl bg-indigo-500 px-4 py-2.5 text-xs font-bold text-white shadow-sm active:scale-95 disabled:opacity-60"
-            >
-              {submitting
-                ? bn
-                  ? 'হচ্ছে...'
-                  : 'Placing...'
-                : !cartOpen
-                  ? bn
-                    ? 'কার্ট দেখুন →'
-                    : 'Review Cart →'
-                  : bn
-                    ? 'অর্ডার করুন →'
-                    : 'Place Order →'}
-            </button>
-          </div>
-        </div>
+        </>,
+        document.body
       )}
+
+      {/* 6. Full-Viewport Portal Quick-Select Variation Modal (z-[100] + Escape) */}
+      {quickSelectGroup &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[100] flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+            onClick={() => setQuickSelectGroup(null)}
+          >
+            <div
+              className="ss-sheet-up w-full max-w-md overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="mx-auto mt-2.5 h-1 w-10 rounded-full bg-slate-200 sm:hidden" />
+              <div className="ss-sidebar-dark flex items-start justify-between gap-3 px-5 py-4 text-white">
+                <div>
+                  <h3 className="text-base font-extrabold text-white">
+                    {lang === 'en' && quickSelectGroup.primary.name_en
+                      ? quickSelectGroup.primary.name_en
+                      : quickSelectGroup.primary.name}
+                  </h3>
+                  <p className="mt-0.5 text-xs text-indigo-200/85">
+                    {bn ? 'পছন্দের সাইজ বা অপশন বেছে নিন' : 'Choose your preferred option'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close options"
+                  onClick={() => setQuickSelectGroup(null)}
+                  className="rounded-xl bg-white/10 p-1.5 text-slate-200 hover:bg-white/20 hover:text-white"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              <div className="max-h-[60vh] space-y-2.5 overflow-y-auto p-4">
+                {quickSelectGroup.variants.map((v) => {
+                  const vLabel = formatVariationLabel(v.variation_name) ?? v.sku;
+                  const vOut = v.enable_stock === 1 && v.stock_qty <= 0;
+                  const vLow = !vOut && v.enable_stock === 1 && v.stock_qty <= 10;
+                  const vQty = getCartQty(v.variation_id);
+                  return (
+                    <div
+                      key={v.variation_id}
+                      className={`flex items-center justify-between gap-3 rounded-2xl border p-3 ${
+                        vQty > 0
+                          ? 'border-indigo-300 bg-indigo-50/40'
+                          : 'border-slate-200 bg-white'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-extrabold text-slate-900">{vLabel}</span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${getStockBadgeCls(vOut, vLow)}`}
+                          >
+                            {vOut
+                              ? bn
+                                ? 'স্টক শেষ'
+                                : 'Out'
+                              : `${v.stock_qty} ${v.unit_name ?? ''}`}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 text-sm font-extrabold tabular-nums text-indigo-700">
+                          {formatMoney(v.price)}
+                        </div>
+                      </div>
+
+                      {vQty > 0 ? (
+                        <div className="flex items-center gap-1.5 rounded-xl bg-white p-1 ring-1 ring-indigo-200">
+                          <button
+                            type="button"
+                            aria-label="Decrease quantity"
+                            onClick={() => updateQty(v.variation_id, -1)}
+                            className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-50 text-indigo-700 hover:bg-indigo-100"
+                          >
+                            <Minus className="h-3.5 w-3.5" />
+                          </button>
+                          <span className="w-5 text-center text-xs font-extrabold tabular-nums text-indigo-900">
+                            {vQty}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label="Increase quantity"
+                            disabled={v.enable_stock === 1 && vQty >= v.stock_qty}
+                            onClick={() => addToCart(v)}
+                            className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-40"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={vOut}
+                          onClick={() => {
+                            addToCart(v);
+                            showToast(bn ? 'কার্টে যোগ হয়েছে' : 'Added to cart', {
+                              tone: 'success',
+                              message: `${v.name} · ${vLabel}`,
+                              durationMs: 1800,
+                            });
+                          }}
+                          className={`rounded-xl px-3.5 py-2 text-xs font-bold ${
+                            vOut
+                              ? 'cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-500'
+                              : 'ss-btn-dark-3d'
+                          }`}
+                        >
+                          {bn ? '+ যোগ' : '+ Add'}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="border-t border-slate-100 p-4">
+                <button
+                  type="button"
+                  onClick={() => setQuickSelectGroup(null)}
+                  className="ss-btn-3d w-full rounded-2xl py-2.5 text-sm font-bold"
+                >
+                  {bn ? 'সম্পন্ন' : 'Done'}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

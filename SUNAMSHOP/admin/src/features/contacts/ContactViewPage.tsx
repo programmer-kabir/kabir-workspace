@@ -3,7 +3,7 @@ import { useLocation, useNavigate, useParams, useSearchParams } from 'react-rout
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { BookOpen, CreditCard, FileText } from 'lucide-react';
-import { apiRequest } from '../../lib/api';
+import { ApiError, apiRequest } from '../../lib/api';
 import { useDataTableState } from '../../components/ui/DataTableToolbar';
 import { ReceiptPrintModal, type PrintableSaleDetail } from '../../components/print/ReceiptPrintModal';
 import type { ContactRow } from './ContactsListPage';
@@ -41,7 +41,7 @@ export function ContactViewPage() {
   const txTable = useDataTableState(25);
   const payTable = useDataTableState(25);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['admin-contact-view', id],
     queryFn: () =>
       apiRequest<{
@@ -129,6 +129,47 @@ export function ContactViewPage() {
     return (
       <div className="bg-white rounded-2xl border border-slate-500/15 p-10 text-center text-xs opacity-60">
         {isBn ? 'কন্টাক্ট তথ্য লোড হচ্ছে...' : 'Loading contact profile...'}
+      </div>
+    );
+  }
+
+  if (isError) {
+    const status = error instanceof ApiError ? error.status : undefined;
+    const isAuthError = status === 401;
+    const message =
+      error instanceof Error
+        ? error.message
+        : isBn
+          ? 'কন্টাক্ট তথ্য লোড করা যায়নি।'
+          : 'Failed to load contact profile.';
+    return (
+      <div className="bg-white rounded-2xl border border-rose-500/20 p-10 text-center space-y-3">
+        <div className="text-xs text-rose-600 font-semibold">
+          {isAuthError
+            ? isBn
+              ? 'সেশন শেষ হয়ে গেছে (401 Unauthorized)। অনুগ্রহ করে পুনরায় লগইন করুন।'
+              : 'Session expired (401 Unauthorized). Please sign in again.'
+            : `${status ? `(${status}) ` : ''}${message}`}
+        </div>
+        <div className="flex items-center justify-center gap-2">
+          {isAuthError ? (
+            <button
+              type="button"
+              onClick={() => navigate('/login', { replace: true })}
+              className="px-4 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
+            >
+              {isBn ? 'লগইন পেজে যান' : 'Go to Login'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void refetch()}
+              className="px-4 py-1.5 rounded-lg border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer"
+            >
+              {isBn ? 'আবার চেষ্টা করুন' : 'Retry'}
+            </button>
+          )}
+        </div>
       </div>
     );
   }

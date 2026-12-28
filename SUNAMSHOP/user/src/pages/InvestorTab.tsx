@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, BadgeCheck, FileImage, Landmark, ShieldCheck, X } from 'lucide-react';
+import { AlertTriangle, Award, BadgeCheck, CreditCard, Download, FileImage, FileText, Landmark, Loader2, ShieldCheck, X } from 'lucide-react';
 import { API_BASE, formatDate, formatMoney, getUserToken, userApi } from '../lib/api';
 import { formatPayMethod, useLang } from '../lib/i18n';
+import { useToast } from '../lib/toast';
 
 interface InvestorPayment {
   id: number;
@@ -47,8 +48,45 @@ interface InvestorResponse {
 
 export function InvestorTab() {
   const { t, lang } = useLang();
+  const { showToast } = useToast();
+  const bn = lang === 'bn';
   const [slipUrl, setSlipUrl] = useState<string | null>(null);
   const [slipLoading, setSlipLoading] = useState(false);
+  const [docBusy, setDocBusy] = useState<string | null>(null);
+
+  const downloadInvestorDoc = async (key: string, urlPath: string, filename: string) => {
+    setDocBusy(key);
+    try {
+      const token = getUserToken();
+      const res = await fetch(`${API_BASE}${urlPath}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => null);
+        throw new Error(errJson?.error || errJson?.message || 'Document not available yet.');
+      }
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(objUrl), 4000);
+      showToast(bn ? 'ডকুমেন্ট ডাউনলোড শুরু হয়েছে' : 'Document download started', {
+        tone: 'success',
+        message: filename,
+      });
+    } catch (err) {
+      showToast(bn ? 'ডাউনলোড করা যায়নি' : 'Download failed', {
+        tone: 'error',
+        message: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setDocBusy(null);
+    }
+  };
 
   const { data, isLoading } = useQuery({
     queryKey: ['portal-investor'],
@@ -80,7 +118,16 @@ export function InvestorTab() {
   };
 
   if (isLoading) {
-    return <div className="py-12 text-center text-sm text-slate-500">Loading investor profile...</div>;
+    return (
+      <div className="space-y-4">
+        <div className="h-44 animate-pulse rounded-3xl bg-slate-200/80" />
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div className="h-40 animate-pulse rounded-2xl bg-slate-200/70" />
+          <div className="h-40 animate-pulse rounded-2xl bg-slate-200/70" />
+        </div>
+        <div className="h-48 animate-pulse rounded-2xl bg-slate-200/70" />
+      </div>
+    );
   }
 
   const inv = data?.investor;
@@ -115,17 +162,22 @@ export function InvestorTab() {
         </div>
       )}
 
-      {/* Digital Member Card Banner */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 p-5 text-white shadow-xl sm:p-6">
-        <div className="pointer-events-none absolute -right-10 -top-10 h-44 w-44 rounded-full bg-indigo-500/20 blur-2xl" />
+      {/* 3D Metallic Digital Member Card Banner */}
+      <div className="ss-metal-wrap">
+      <div className="ss-metal-card rounded-3xl p-6 text-white sm:p-7">
+        <div className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-indigo-400/25 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-12 -left-10 h-40 w-40 rounded-full bg-emerald-400/20 blur-3xl" />
         <div className="relative flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <div className="text-[10px] font-semibold uppercase tracking-widest text-indigo-300">
-              SunamShop Investor Member Card
+            <div className="mb-3 flex items-center gap-3">
+              <div className="ss-chip-gold h-7 w-10 rounded-lg border border-amber-200/80" />
+              <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-indigo-200">
+                SunamShop Investor Member Card
+              </div>
             </div>
-            <div className="mt-1 text-xl font-extrabold">{inv.full_name}</div>
+            <div className="text-2xl font-extrabold tracking-tight">{inv.full_name}</div>
             <div className="mt-1 text-xs text-slate-300">
-              {inv.phone} · Slot: {inv.slot_code || `#${inv.id}`}
+              {inv.phone} · Slot: <span className="font-mono font-bold text-white">{inv.slot_code || `#${inv.id}`}</span>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2 sm:flex-col sm:items-end">
@@ -166,9 +218,10 @@ export function InvestorTab() {
           </div>
         </div>
       </div>
+      </div>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <div className="rounded-2xl bg-white p-5 shadow-xs ring-1 ring-slate-200/80">
+        <div className="ss-card-3d rounded-3xl p-5">
           <div className="mb-3 flex items-center justify-between">
             <div className="flex items-center gap-2 font-bold text-slate-800">
               <BadgeCheck className="h-4 w-4 text-indigo-600" />
@@ -198,7 +251,7 @@ export function InvestorTab() {
           </dl>
         </div>
 
-        <div className="rounded-2xl bg-white p-5 shadow-xs ring-1 ring-slate-200/80">
+        <div className="ss-card-3d rounded-3xl p-5">
           <div className="mb-3 flex items-center gap-2 font-bold text-slate-800">
             <ShieldCheck className="h-4 w-4 text-emerald-600" />
             <span>{t('kycNominee')}</span>
@@ -227,8 +280,110 @@ export function InvestorTab() {
         </div>
       </div>
 
+      {/* Official Digital Documents (Bearer Auth Downloads) */}
+      {inv.status === 'approved' && (
+        <div className="ss-card-3d rounded-3xl p-5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-bold text-slate-800">
+              <FileText className="h-4 w-4 text-indigo-600" />
+              <span>{bn ? 'অফিশিয়াল ডকুমেন্ট ডাউনলোড' : 'Official Investor Documents'}</span>
+            </div>
+            {inv.kyc_pending && (
+              <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold text-amber-800 ring-1 ring-amber-200">
+                {bn ? 'KYC সম্পূর্ণ হলে সব সক্রিয় হবে' : 'Complete KYC to unlock all'}
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <button
+              type="button"
+              disabled={docBusy !== null}
+              onClick={() =>
+                void downloadInvestorDoc(
+                  'card-png',
+                  '/documents/card.php?format=png',
+                  `Sunamshop-Card-${inv.slot_code || inv.id}.png`
+                )
+              }
+              className="flex flex-col items-center gap-1.5 rounded-2xl border border-slate-200 bg-slate-50/70 p-3 text-center transition hover:border-indigo-300 hover:bg-indigo-50/50 disabled:opacity-50"
+            >
+              {docBusy === 'card-png' ? (
+                <Loader2 className="h-5 w-5 animate-spin text-indigo-600" />
+              ) : (
+                <CreditCard className="h-5 w-5 text-indigo-600" />
+              )}
+              <span className="text-xs font-bold text-slate-800">{bn ? 'মেম্বারশিপ কার্ড' : 'Member Card'}</span>
+              <span className="text-[10px] font-semibold text-slate-400">PNG Image</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={docBusy !== null}
+              onClick={() =>
+                void downloadInvestorDoc(
+                  'card-pdf',
+                  '/documents/card.php?format=pdf',
+                  `Sunamshop-Card-${inv.slot_code || inv.id}.pdf`
+                )
+              }
+              className="flex flex-col items-center gap-1.5 rounded-2xl border border-slate-200 bg-slate-50/70 p-3 text-center transition hover:border-indigo-300 hover:bg-indigo-50/50 disabled:opacity-50"
+            >
+              {docBusy === 'card-pdf' ? (
+                <Loader2 className="h-5 w-5 animate-spin text-indigo-600" />
+              ) : (
+                <Download className="h-5 w-5 text-indigo-600" />
+              )}
+              <span className="text-xs font-bold text-slate-800">{bn ? 'কার্ড (PDF)' : 'Card (PDF)'}</span>
+              <span className="text-[10px] font-semibold text-slate-400">Print Ready</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={docBusy !== null || Boolean(inv.kyc_pending)}
+              onClick={() =>
+                void downloadInvestorDoc(
+                  'cert',
+                  '/documents/certificate.php',
+                  `Sunamshop-Certificate-${inv.slot_code || inv.id}.pdf`
+                )
+              }
+              className="flex flex-col items-center gap-1.5 rounded-2xl border border-slate-200 bg-slate-50/70 p-3 text-center transition hover:border-emerald-300 hover:bg-emerald-50/50 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              {docBusy === 'cert' ? (
+                <Loader2 className="h-5 w-5 animate-spin text-emerald-600" />
+              ) : (
+                <Award className="h-5 w-5 text-emerald-600" />
+              )}
+              <span className="text-xs font-bold text-slate-800">{bn ? 'সার্টিফিকেট' : 'Certificate'}</span>
+              <span className="text-[10px] font-semibold text-slate-400">A4 PDF</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={docBusy !== null || Boolean(inv.kyc_pending)}
+              onClick={() =>
+                void downloadInvestorDoc(
+                  'contract',
+                  `/documents/contract.php?lang=${lang}`,
+                  `Sunamshop-Agreement-${inv.slot_code || inv.id}-${lang}.pdf`
+                )
+              }
+              className="flex flex-col items-center gap-1.5 rounded-2xl border border-slate-200 bg-slate-50/70 p-3 text-center transition hover:border-violet-300 hover:bg-violet-50/50 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              {docBusy === 'contract' ? (
+                <Loader2 className="h-5 w-5 animate-spin text-violet-600" />
+              ) : (
+                <FileText className="h-5 w-5 text-violet-600" />
+              )}
+              <span className="text-xs font-bold text-slate-800">{bn ? 'চুক্তিপত্র' : 'Agreement'}</span>
+              <span className="text-[10px] font-semibold text-slate-400">{bn ? 'বাংলা PDF' : 'English PDF'}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Investor Payments (Mobile cards + Desktop table) */}
-      <div className="overflow-hidden rounded-2xl bg-white shadow-xs ring-1 ring-slate-200/80">
+      <div className="ss-card-3d overflow-hidden rounded-3xl">
         <div className="border-b border-slate-100 px-4 py-3.5 text-sm font-bold text-slate-800 sm:px-5">
           {t('investorPaymentsTitle')} ({payments.length})
         </div>

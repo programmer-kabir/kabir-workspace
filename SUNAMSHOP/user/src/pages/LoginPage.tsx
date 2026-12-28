@@ -48,10 +48,10 @@ export function LoginPage() {
   };
 
   return (
-    <div className="relative flex min-h-screen flex-col items-center justify-between overflow-hidden bg-[#F4F6FB] px-4 pt-5 pb-5 sm:justify-center sm:p-6 lg:p-10">
-      {/* Subtle Ambient Light Accents */}
-      <div className="pointer-events-none fixed -left-24 -top-24 h-80 w-80 rounded-full bg-indigo-400/15 blur-3xl" />
-      <div className="pointer-events-none fixed -bottom-24 -right-24 h-80 w-80 rounded-full bg-emerald-400/15 blur-3xl" />
+    <div className="ss-canvas relative flex min-h-screen flex-col items-center justify-between overflow-hidden px-4 pt-5 pb-5 sm:justify-center sm:p-6 lg:p-10">
+      {/* Subtle Ambient 3D Light Orbs */}
+      <div className="ss-float-slow pointer-events-none fixed -left-24 -top-24 h-96 w-96 rounded-full bg-indigo-400/20 blur-3xl" />
+      <div className="ss-float-slow pointer-events-none fixed -bottom-24 -right-24 h-96 w-96 rounded-full bg-emerald-400/18 blur-3xl" />
 
       {/* Top Floating Language Switch */}
       <div className="relative z-10 mb-4 flex w-full max-w-5xl items-center justify-between lg:mb-6">
@@ -105,82 +105,89 @@ export function LoginPage() {
         </div>
       </div>
 
-      {/* Main Clean Split Card */}
-      <div className="relative z-10 my-auto grid w-full max-w-5xl overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-xl shadow-slate-900/5 sm:my-0 lg:grid-cols-12">
-        {/* Left Feature Showcase (Desktop) */}
-        <div className="hidden flex-col justify-between bg-gradient-to-br from-slate-50 via-indigo-50/60 to-emerald-50/40 p-10 lg:col-span-6 lg:flex">
+      {/* Main Luxury 3D Split Card */}
+      <div className="ss-card-3d relative z-10 my-auto grid w-full max-w-5xl overflow-hidden rounded-[32px] sm:my-0 lg:grid-cols-12">
+        {/* Left Deep-Obsidian 3D Showcase (Desktop) */}
+        <div className="ss-sidebar-dark hidden flex-col justify-between p-10 text-white lg:col-span-6 lg:flex">
           <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-[11px] font-bold text-indigo-700 shadow-2xs ring-1 ring-indigo-100">
-              <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[11px] font-bold text-indigo-200 backdrop-blur-md">
+              <Sparkles className="h-3.5 w-3.5 text-amber-300" />
               {bn ? 'কাস্টমার ও ইনভেস্টর পোর্টাল' : 'Customer & Investor Hub'}
             </span>
 
-            <h1 className="mt-5 text-3xl font-extrabold leading-tight tracking-tight text-slate-900">
+            <h1 className="mt-5 text-3xl font-extrabold leading-tight tracking-tight text-white">
               {bn ? (
                 <>
                   এক অ্যাকাউন্টেই আপনার{' '}
-                  <span className="text-indigo-600">কেনাকাটা ও শেয়ারের</span> সব হিসাব
+                  <span className="bg-gradient-to-r from-indigo-300 via-sky-300 to-emerald-300 bg-clip-text text-transparent">
+                    কেনাকাটা ও শেয়ারের
+                  </span>{' '}
+                  সব হিসাব
                 </>
               ) : (
                 <>
-                  Manage your <span className="text-indigo-600">orders & share</span> in one place
+                  Manage your{' '}
+                  <span className="bg-gradient-to-r from-indigo-300 via-sky-300 to-emerald-300 bg-clip-text text-transparent">
+                    orders & share
+                  </span>{' '}
+                  in one place
                 </>
               )}
             </h1>
-            <p className="mt-3 text-sm leading-relaxed text-slate-600">
+            <p className="mt-3 text-sm leading-relaxed text-slate-300">
               {bn
                 ? 'ইনভয়েস, বকেয়া, অনলাইন অর্ডার এবং ১০০-ফ্যামিলি শেয়ারের লাইভ আপডেট—সবকিছু সহজে দেখুন আপনার মোবাইল থেকেই।'
                 : 'Track invoices, dues, online orders, and 100-family share details cleanly from your phone or desktop.'}
             </p>
           </div>
 
-          {/* Sleek Mini Feature Preview Cards */}
+          {/* Sleek 3D Glass Feature Cards */}
           <div className="mt-8 space-y-3">
-            <div className="flex items-center gap-3.5 rounded-2xl border border-white bg-white/90 p-3.5 shadow-xs">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+            <div className="flex items-center gap-3.5 rounded-2xl border border-white/12 bg-white/8 p-3.5 backdrop-blur-md transition hover:bg-white/12">
+              <div className="ss-icon-3d flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-blue-600 text-white">
                 <ShoppingBag className="h-5 w-5" />
               </div>
               <div>
-                <div className="text-xs font-bold text-slate-900">
+                <div className="text-xs font-bold text-white">
                   {bn ? 'অনলাইন অর্ডার ও ইনভয়েস' : 'Online Orders & Invoices'}
                 </div>
-                <div className="text-[11px] text-slate-500">
+                <div className="text-[11px] text-slate-300/85">
                   {bn ? 'প্রতিটি পণ্যের দর, ছাড় ও প্রিন্ট রসিদ' : 'Itemized bills, discounts & printable receipts'}
                 </div>
               </div>
             </div>
 
-            <div className="flex items-center gap-3.5 rounded-2xl border border-white bg-white/90 p-3.5 shadow-xs">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
+            <div className="flex items-center gap-3.5 rounded-2xl border border-white/12 bg-white/8 p-3.5 backdrop-blur-md transition hover:bg-white/12">
+              <div className="ss-icon-3d flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-rose-500 to-pink-600 text-white">
                 <CreditCard className="h-5 w-5" />
               </div>
               <div>
-                <div className="text-xs font-bold text-slate-900">
+                <div className="text-xs font-bold text-white">
                   {bn ? 'লাইভ বকেয়া ও পেমেন্ট লেজার' : 'Live Due & Payment Ledger'}
                 </div>
-                <div className="text-[11px] text-slate-500">
+                <div className="text-[11px] text-slate-300/85">
                   {bn ? 'ক্যাশ, বিকাশ, নগদ ও ব্যাংকের সব হিসাব' : 'Cash, bKash, Nagad & bank history'}
                 </div>
               </div>
             </div>
 
-            <div className="flex items-center gap-3.5 rounded-2xl border border-white bg-white/90 p-3.5 shadow-xs">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+            <div className="flex items-center gap-3.5 rounded-2xl border border-white/12 bg-white/8 p-3.5 backdrop-blur-md transition hover:bg-white/12">
+              <div className="ss-icon-3d flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white">
                 <Landmark className="h-5 w-5" />
               </div>
               <div>
-                <div className="text-xs font-bold text-slate-900">
+                <div className="text-xs font-bold text-white">
                   {bn ? 'ইনভেস্টর স্লট ও লভ্যাংশ ট্র্যাকিং' : 'Investor Slot & Dividend Tracking'}
                 </div>
-                <div className="text-[11px] text-slate-500">
+                <div className="text-[11px] text-slate-300/85">
                   {bn ? 'আপনার শেয়ার, লভ্যাংশ ও শপার বোনাস লাইভ দেখুন' : 'Track your slot, dividends & shopper bonus live'}
                 </div>
               </div>
             </div>
           </div>
 
-          <div className="mt-8 flex items-center gap-2 text-[11px] font-medium text-slate-500">
-            <ShieldCheck className="h-4 w-4 text-emerald-600" />
+          <div className="mt-8 flex items-center gap-2 text-[11px] font-medium text-slate-400">
+            <ShieldCheck className="h-4 w-4 text-emerald-400" />
             {bn ? 'সুনামশপ • নিরাপদ ও যাচাইকৃত ডিজিটাল পোর্টাল' : 'SunamShop • Verified digital portal'}
           </div>
         </div>
@@ -204,12 +211,14 @@ export function LoginPage() {
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="mb-1.5 block text-xs font-bold text-slate-700">
+              <label htmlFor="portal-login-id" className="mb-1.5 block text-xs font-bold text-slate-700">
                 {bn ? 'মোবাইল নম্বর / ইউজারনেম / ইমেইল' : 'Phone / Username / Email'}
               </label>
               <div className="relative">
                 <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
+                  id="portal-login-id"
+                  name="login"
                   type="text"
                   required
                   autoComplete="username"
@@ -222,12 +231,14 @@ export function LoginPage() {
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-bold text-slate-700">
+              <label htmlFor="portal-login-password" className="mb-1.5 block text-xs font-bold text-slate-700">
                 {bn ? 'পাসওয়ার্ড' : 'Password'}
               </label>
               <div className="relative">
                 <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
+                  id="portal-login-password"
+                  name="password"
                   type={showPass ? 'text' : 'password'}
                   required
                   autoComplete="current-password"
@@ -256,7 +267,7 @@ export function LoginPage() {
             <button
               type="submit"
               disabled={submitting}
-              className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-indigo-600 py-3.5 text-sm font-bold text-white shadow-md shadow-indigo-600/20 transition hover:bg-indigo-700 active:scale-[0.99] disabled:opacity-60"
+              className="ss-btn-3d mt-2 inline-flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-sm font-bold disabled:opacity-60"
             >
               {submitting ? (
                 <>
