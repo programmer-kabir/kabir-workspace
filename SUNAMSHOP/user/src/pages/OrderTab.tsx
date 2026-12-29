@@ -2179,16 +2179,20 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
                                 <input
                                   type="number"
                                   min="0"
-                                  max={rcInfo.balance}
-                                  step="0.01"
+                                  max={Math.floor(rcInfo.balance)}
+                                  step="1"
                                   value={rcInput}
                                   onChange={(e) => setRcInput(e.target.value)}
-                                  placeholder={bn ? `কত ক্রেডিট ব্যবহার করবেন (সর্বনিম্ন ${rcInfo.min_redeem_credits})` : `Credits to use (min ${rcInfo.min_redeem_credits})`}
+                                  placeholder={bn ? `কত ক্রেডিট ব্যবহার করবেন (সর্বনিম্ন ${Math.floor(rcInfo.min_redeem_credits)})` : `Credits to use (min ${Math.floor(rcInfo.min_redeem_credits)})`}
                                   className="w-full rounded-xl border border-amber-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-amber-500"
                                 />
                                 <button
                                   type="button"
-                                  onClick={() => setAppliedRcCredits(Math.max(0, Number(rcInput || 0)))}
+                                  onClick={() => {
+                                    const whole = Math.max(0, Math.floor(Number(rcInput || 0)));
+                                    setRcInput(whole > 0 ? String(whole) : '');
+                                    setAppliedRcCredits(whole);
+                                  }}
                                   className="shrink-0 rounded-xl bg-amber-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-700"
                                 >
                                   {bn ? 'ব্যবহার' : 'Apply'}
@@ -2198,12 +2202,13 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    setRcInput(String(rcInfo.balance));
-                                    setAppliedRcCredits(rcInfo.balance);
+                                    const whole = Math.max(0, Math.floor(rcInfo.balance));
+                                    setRcInput(String(whole));
+                                    setAppliedRcCredits(whole);
                                   }}
                                   className="font-bold text-amber-800 underline hover:text-amber-950"
                                 >
-                                  {bn ? `সব ব্যবহার করুন (${rcInfo.balance} cr)` : `Use all (${rcInfo.balance} cr)`}
+                                  {bn ? `সব ব্যবহার করুন (${Math.floor(rcInfo.balance)} cr)` : `Use all (${Math.floor(rcInfo.balance)} cr)`}
                                 </button>
                                 {appliedRcCredits > 0 && (
                                   <button

@@ -124,9 +124,9 @@ export function RewardCreditsTab({ isBn }: { isBn: boolean }) {
           action: 'save_settings',
           enabled,
           earn_per_amount: Number(earnPer || 100),
-          earn_credits: Number(earnCredits || 1),
+          earn_credits: Math.max(1, Math.floor(Number(earnCredits || 1))),
           credit_value_taka: Number(valueTaka || 1),
-          min_redeem_credits: Number(minRedeem || 0),
+          min_redeem_credits: Math.max(0, Math.floor(Number(minRedeem || 0))),
           max_redeem_percent: Number(maxPct || 100),
           earn_trigger: trigger,
           expiry_days: expiryDays.trim() !== '' ? Number(expiryDays) : null,
@@ -175,7 +175,7 @@ export function RewardCreditsTab({ isBn }: { isBn: boolean }) {
           action: 'adjust',
           contact_id: adjustTarget.id,
           mode: adjustMode,
-          credits: Number(adjustAmt || 0),
+          credits: Math.max(0, Math.floor(Number(adjustAmt || 0))),
           note: adjustNote.trim(),
         }),
       });
@@ -196,7 +196,7 @@ export function RewardCreditsTab({ isBn }: { isBn: boolean }) {
 
   const summary = data?.summary ?? { eligible_customers: 0, total_balance: 0, total_earned: 0, total_redeemed: 0 };
   const sampleSpend = 500;
-  const sampleEarn = Math.floor(sampleSpend / Math.max(0.01, Number(earnPer || 100))) * Math.max(0.01, Number(earnCredits || 1));
+  const sampleEarn = Math.floor(sampleSpend / Math.max(0.01, Number(earnPer || 100))) * Math.max(1, Math.floor(Number(earnCredits || 1)));
   const sampleVal = sampleEarn * Math.max(0.01, Number(valueTaka || 1));
 
   return (
@@ -284,7 +284,7 @@ export function RewardCreditsTab({ isBn }: { isBn: boolean }) {
               <label className="mb-1 block text-xs font-bold text-slate-700">
                 {isBn ? 'কত Credit পাবে' : 'Credits Earned'}
               </label>
-              <input type="number" min="0.01" step="0.01" value={earnCredits} onChange={(e) => setEarnCredits(e.target.value)}
+              <input type="number" min="1" step="1" value={earnCredits} onChange={(e) => setEarnCredits(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-indigo-500" />
             </div>
             <div>
@@ -298,7 +298,7 @@ export function RewardCreditsTab({ isBn }: { isBn: boolean }) {
               <label className="mb-1 block text-xs font-bold text-slate-700">
                 {isBn ? 'ন্যূনতম রিডিম (Credit)' : 'Min Redeem (Cr)'}
               </label>
-              <input type="number" min="0" step="0.01" value={minRedeem} onChange={(e) => setMinRedeem(e.target.value)}
+              <input type="number" min="0" step="1" value={minRedeem} onChange={(e) => setMinRedeem(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-indigo-500" />
             </div>
           </div>
@@ -494,7 +494,7 @@ export function RewardCreditsTab({ isBn }: { isBn: boolean }) {
           </div>
           <div>
             <label className="mb-1 block font-bold text-slate-700">{isBn ? 'পরিমাণ (Credit) *' : 'Credits *'}</label>
-            <input type="number" min="0.01" step="0.01" required value={adjustAmt} onChange={(e) => setAdjustAmt(e.target.value)}
+            <input type="number" min="1" step="1" required value={adjustAmt} onChange={(e) => setAdjustAmt(e.target.value)}
               className="w-full rounded-xl border border-slate-200 px-3 py-2 outline-none focus:border-indigo-500" />
           </div>
           <div>
@@ -543,7 +543,9 @@ export function RewardCreditsTab({ isBn }: { isBn: boolean }) {
                       </td>
                       <td className="py-2 text-slate-600">
                         {r.note || '—'}
-                        {r.invoice_no && <span className="ml-1 font-mono text-[10px] text-indigo-600">#{r.invoice_no}</span>}
+                        {r.invoice_no && !(r.note ?? '').includes(r.invoice_no) && (
+                          <span className="ml-1 font-mono text-[10px] text-indigo-600">#{r.invoice_no}</span>
+                        )}
                       </td>
                       <td className={`py-2 text-right font-extrabold tabular-nums ${val >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
                         {val >= 0 ? `+${val}` : val}

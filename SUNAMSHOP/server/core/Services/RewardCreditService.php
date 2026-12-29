@@ -20,9 +20,9 @@ final class RewardCreditService
         return [
             'enabled'                    => false,
             'earn_per_amount'            => 100.0,
-            'earn_credits'               => 1.0,
+            'earn_credits'               => 1,
             'credit_value_taka'          => 1.0,
-            'min_redeem_credits'         => 1.0,
+            'min_redeem_credits'         => 1,
             'max_redeem_percent'         => 100.0,
             'earn_trigger'               => 'paid_or_delivered', // 'paid_or_delivered' | 'on_final'
             'expiry_days'                => null,                // null = never expires
@@ -81,9 +81,9 @@ final class RewardCreditService
             return [
                 'enabled'                    => !empty($s['enabled']),
                 'earn_per_amount'            => max(0.01, round((float) ($s['earn_per_amount'] ?? $d['earn_per_amount']), 2)),
-                'earn_credits'               => max(0.01, round((float) ($s['earn_credits'] ?? $d['earn_credits']), 2)),
+                'earn_credits'               => max(1, (int) floor((float) ($s['earn_credits'] ?? $d['earn_credits']) + 0.0001)),
                 'credit_value_taka'          => max(0.01, round((float) ($s['credit_value_taka'] ?? $d['credit_value_taka']), 2)),
-                'min_redeem_credits'         => max(0.0, round((float) ($s['min_redeem_credits'] ?? $d['min_redeem_credits']), 2)),
+                'min_redeem_credits'         => max(0, (int) floor((float) ($s['min_redeem_credits'] ?? $d['min_redeem_credits']) + 0.0001)),
                 'max_redeem_percent'         => max(1.0, min(100.0, round((float) ($s['max_redeem_percent'] ?? $d['max_redeem_percent']), 2))),
                 'earn_trigger'               => $trigger,
                 'expiry_days'                => $expDays,
@@ -111,9 +111,9 @@ final class RewardCreditService
         $clean = [
             'enabled'                    => !empty($input['enabled']),
             'earn_per_amount'            => max(0.01, round((float) ($input['earn_per_amount'] ?? 100), 2)),
-            'earn_credits'               => max(0.01, round((float) ($input['earn_credits'] ?? 1), 2)),
+            'earn_credits'               => max(1, (int) floor((float) ($input['earn_credits'] ?? 1) + 0.0001)),
             'credit_value_taka'          => max(0.01, round((float) ($input['credit_value_taka'] ?? 1), 2)),
-            'min_redeem_credits'         => max(0.0, round((float) ($input['min_redeem_credits'] ?? 1), 2)),
+            'min_redeem_credits'         => max(0, (int) floor((float) ($input['min_redeem_credits'] ?? 1) + 0.0001)),
             'max_redeem_percent'         => max(1.0, min(100.0, round((float) ($input['max_redeem_percent'] ?? 100), 2))),
             'earn_trigger'               => $trigger,
             'expiry_days'                => $expDays,
@@ -144,21 +144,22 @@ final class RewardCreditService
     }
 
     /**
-     * Pure calculation helper: credits earned from a net eligible taka amount.
+     * Pure calculation helper: whole-integer credits earned from a net eligible taka amount.
+     * Example (100 Tk = 1 cr): 99 -> 0, 100 -> 1, 199 -> 1, 200 -> 2.
      */
     public static function calculateEarnCredits(float $eligibleTaka, array $settings): float
     {
         if (empty($settings['enabled']) || $eligibleTaka <= 0) {
             return 0.0;
         }
-        $per = max(0.01, (float) ($settings['earn_per_amount'] ?? 100));
-        $rate = max(0.01, (float) ($settings['earn_credits'] ?? 1));
-        $steps = floor(($eligibleTaka + 0.0001) / $per);
-        return round(max(0.0, $steps * $rate), 2);
+        $per   = max(0.01, (float) ($settings['earn_per_amount'] ?? 100));
+        $rate  = max(1, (int) floor((float) ($settings['earn_credits'] ?? 1) + 0.0001));
+        $steps = (int) floor(($eligibleTaka + 0.0001) / $per);
+        return (float) max(0, $steps * $rate);
     }
 
     /**
-     * Pure calculation helper: compute capped redeemable credits & taka discount.
+     * Pure calculation helper: compute capped whole-integer redeemable credits & taka discount.
      */
     public static function computeRedemption(
         float $requestedCredits,
@@ -167,7 +168,7 @@ final class RewardCreditService
         array $settings,
         bool $hasCoupon = false
     ): array {
-        $req = max(0.0, round($requestedCredits, 2));
+        $req = max(0, (int) floor($requestedCredits + 0.0001));
         if ($req <= 0) {
             return ['credits' => 0.0, 'taka' => 0.0, 'error' => null];
         }
@@ -177,12 +178,13 @@ final class RewardCreditService
         if ($hasCoupon && empty($settings['allow_stack_with_coupon'])) {
             return ['credits' => 0.0, 'taka' => 0.0, 'error' => 'Reward credits cannot be combined with a coupon code.'];
         }
-        $minCredits = max(0.0, (float) ($settings['min_redeem_credits'] ?? 1));
-        if ($minCredits > 0 && $req + 0.0001 < $minCredits) {
+        $minCredits = max(0, (int) floor((float) ($settings['min_redeem_credits'] ?? 1) + 0.0001));
+        if ($minCredits > 0 && $req < $minCredits) {
             return ['credits' => 0.0, 'taka' => 0.0, 'error' => "Minimum {$minCredits} credit(s) required to redeem."];
         }
-        if ($req > $availableBalance + 0.0001) {
-            return ['credits' => 0.0, 'taka' => 0.0, 'error' => "Insufficient reward credits (Available: {$availableBalance})."];
+        $availWhole = max(0, (int) floor($availableBalance + 0.0001));
+        if ($req > $availWhole) {
+            return ['credits' => 0.0, 'taka' => 0.0, 'error' => "Insufficient whole reward credits (Available: {$availWhole})."];
         }
         $valPerCredit = max(0.01, (float) ($settings['credit_value_taka'] ?? 1));
         $maxPct       = max(1.0, min(100.0, (float) ($settings['max_redeem_percent'] ?? 100)));
@@ -190,12 +192,12 @@ final class RewardCreditService
         $desiredTaka  = round($req * $valPerCredit, 2);
 
         if ($desiredTaka > $maxTaka + 0.009) {
-            $cappedCredits = floor(($maxTaka / $valPerCredit) * 100) / 100;
+            $cappedCredits = max(0, (int) floor(($maxTaka / $valPerCredit) + 0.0001));
             $cappedTaka    = round($cappedCredits * $valPerCredit, 2);
-            return ['credits' => $cappedCredits, 'taka' => $cappedTaka, 'error' => null];
+            return ['credits' => (float) $cappedCredits, 'taka' => $cappedTaka, 'error' => null];
         }
 
-        return ['credits' => $req, 'taka' => $desiredTaka, 'error' => null];
+        return ['credits' => (float) $req, 'taka' => $desiredTaka, 'error' => null];
     }
 
     /**
@@ -370,8 +372,10 @@ final class RewardCreditService
         if (!self::tablesReady($db)) {
             return null;
         }
-        $credits = round($signedCredits, 2);
-        if (abs($credits) < 0.01) {
+        $credits = (float) ($signedCredits < 0
+            ? -(int) floor(abs($signedCredits) + 0.0001)
+            : (int) floor($signedCredits + 0.0001));
+        if (abs($credits) < 1.0) {
             return null;
         }
         if ($idempotencyKey !== null) {
@@ -391,12 +395,12 @@ final class RewardCreditService
 
         $curBal = (float) ($c['reward_credit_balance'] ?? 0);
         if ($credits < 0) {
-            $actualDeduct = min($curBal, abs($credits));
-            if ($actualDeduct < 0.01) {
+            $actualDeduct = min((int) floor($curBal + 0.0001), (int) abs($credits));
+            if ($actualDeduct < 1) {
                 return null;
             }
-            $credits = -$actualDeduct;
-            self::consumeFifoLots($db, $businessId, $contactId, $actualDeduct);
+            $credits = -(float) $actualDeduct;
+            self::consumeFifoLots($db, $businessId, $contactId, (float) $actualDeduct);
         }
         $newBal    = max(0.0, round($curBal + $credits, 2));
         $remInit   = ($credits > 0 && in_array($entryType, ['earn', 'manual_add', 'refund_redeem'], true)) ? $credits : 0.0;
@@ -588,8 +592,11 @@ final class RewardCreditService
     }
 
     /**
-     * Proportionally reverses earned credits on a partial or full sell return.
-     * Uses returnTxId in idempotency_key so multiple partial returns NEVER collide.
+     * Reverses earned credits using the SAME whole-integer floor rule on partial/full returns.
+     * Example (100 Tk = 1 cr):
+     *   - Sale 380 Tk earned 3 cr; return 212 Tk leaves 168 Tk eligible (deserves 1 cr) -> reverses 2 cr (NOT 1.68).
+     *   - Sale 199 Tk earned 1 cr; return 50 Tk leaves 149 Tk eligible (deserves 1 cr) -> reverses 0 cr.
+     * Uses returnTxId in idempotency_key so multiple partial returns NEVER collide or double-reverse.
      */
     public static function reverseEarnedForReturn(
         PDO $db,
@@ -603,26 +610,62 @@ final class RewardCreditService
             return 0.0;
         }
         $stmt = $db->prepare(
-            'SELECT id, contact_id, invoice_no, total_before_tax, reward_credits_earned
+            'SELECT id, contact_id, invoice_no, total_before_tax, discount_type, discount_amount,
+                    shipping_charges, investor_discount_amount, reward_credit_discount, reward_credits_earned
              FROM transactions WHERE id = :pid AND business_id = :biz LIMIT 1 FOR UPDATE'
         );
         $stmt->execute([':pid' => $parentSaleId, ':biz' => $businessId]);
         $parent = $stmt->fetch(PDO::FETCH_ASSOC);
-        if (!$parent || (float) ($parent['reward_credits_earned'] ?? 0) <= 0) {
+        $origEarned = $parent ? (int) floor((float) ($parent['reward_credits_earned'] ?? 0) + 0.0001) : 0;
+        if (!$parent || $origEarned <= 0) {
             return 0.0;
         }
-        $ratio = min(1.0, $returnSubtotal / max(0.01, (float) $parent['total_before_tax']));
-        $toRev = round((float) $parent['reward_credits_earned'] * $ratio, 2);
-        if ($toRev < 0.01) {
-            return 0.0;
-        }
+
         $settings = self::getSettings($db, $businessId);
+        $subTotal = (float) ($parent['total_before_tax'] ?? 0);
+        $dAmt = (float) ($parent['discount_amount'] ?? 0);
+        $discTotal = ($parent['discount_type'] ?? 'fixed') === 'percentage'
+            ? $subTotal * (min(100.0, $dAmt) / 100.0)
+            : $dAmt;
+        $invDisc = (float) ($parent['investor_discount_amount'] ?? 0);
+        $rcDisc  = (float) ($parent['reward_credit_discount'] ?? 0);
+        $ship    = $settings['exclude_delivery_from_earn'] ? 0.0 : (float) ($parent['shipping_charges'] ?? 0);
+        $origEarnBase = max(0.0, round($subTotal - $discTotal - $invDisc - $rcDisc + $ship, 2));
+
+        // Total returned subtotal across all sell_return rows for this parent (includes current return)
+        $retSumStmt = $db->prepare(
+            "SELECT COALESCE(SUM(total_before_tax), 0)
+             FROM transactions
+             WHERE business_id = :biz AND return_parent_id = :pid AND type = 'sell_return'"
+        );
+        $retSumStmt->execute([':biz' => $businessId, ':pid' => $parentSaleId]);
+        $totalReturned = max($returnSubtotal, (float) $retSumStmt->fetchColumn());
+
+        $remainingBase = max(0.0, round($origEarnBase - $totalReturned, 2));
+        $calcSettings  = $settings;
+        $calcSettings['enabled'] = true;
+        $shouldHaveEarned = (int) floor(self::calculateEarnCredits($remainingBase, $calcSettings) + 0.0001);
+
+        // Sum prior reversals so repeated partial returns stay strictly accurate and never double-reverse
+        $revStmt = $db->prepare(
+            "SELECT COALESCE(SUM(ABS(credits)), 0)
+             FROM reward_credit_ledger
+             WHERE business_id = :biz AND transaction_id = :pid AND entry_type = 'reverse_earn'"
+        );
+        $revStmt->execute([':biz' => $businessId, ':pid' => $parentSaleId]);
+        $alreadyReversed = (int) round((float) $revStmt->fetchColumn());
+
+        $targetTotalReverse = max(0, $origEarned - $shouldHaveEarned);
+        $toRev = max(0, $targetTotalReverse - $alreadyReversed);
+        if ($toRev < 1) {
+            return 0.0;
+        }
         $res = self::applyLedgerEntry(
             $db,
             $businessId,
             (int) $parent['contact_id'],
             'reverse_earn',
-            -$toRev,
+            -(float) $toRev,
             round($toRev * (float) $settings['credit_value_taka'], 2),
             $parentSaleId,
             "reverse_earn:ret:{$returnTxId}",
@@ -634,7 +677,7 @@ final class RewardCreditService
     }
 
     /**
-     * Refunds redeemed reward credits back to the customer wallet on a sell return
+     * Refunds redeemed whole-integer reward credits back to the customer wallet on a sell return
      * (when the cashier reduces the cash refund by the credit offset).
      * Decrements parent transactions.reward_credits_redeemed / reward_credit_discount
      * so repeated partial returns or later deletes NEVER double-refund credits.
@@ -660,26 +703,27 @@ final class RewardCreditService
             return ['credits' => 0.0, 'taka' => 0.0];
         }
 
-        $remainingCred = max(0.0, (float) ($parent['reward_credits_redeemed'] ?? 0));
+        $remainingCred = max(0, (int) floor((float) ($parent['reward_credits_redeemed'] ?? 0) + 0.0001));
         $remainingDisc = max(0.0, (float) ($parent['reward_credit_discount'] ?? 0));
-        if ($remainingCred <= 0.009 || $remainingDisc <= 0.009) {
+        if ($remainingCred < 1 || $remainingDisc <= 0.009) {
             return ['credits' => 0.0, 'taka' => 0.0];
         }
 
         $settings   = self::getSettings($db, $businessId);
         $valPerCr   = max(0.01, (float) ($settings['credit_value_taka'] ?? 1));
-        $refundTaka = round(min($offsetTaka, $remainingDisc), 2);
-        $refundCred = round(min($remainingCred, $refundTaka / $valPerCr), 2);
-        if ($refundCred < 0.01) {
+        $maxTaka    = round(min($offsetTaka, $remainingDisc), 2);
+        $refundCred = max(0, (int) floor(min($remainingCred, ($maxTaka + 0.0001) / $valPerCr)));
+        if ($refundCred < 1) {
             return ['credits' => 0.0, 'taka' => 0.0];
         }
+        $refundTaka = round(min($remainingDisc, $refundCred * $valPerCr), 2);
 
         $res = self::applyLedgerEntry(
             $db,
             $businessId,
             (int) $parent['contact_id'],
             'refund_redeem',
-            $refundCred,
+            (float) $refundCred,
             $refundTaka,
             $parentSaleId,
             "refund_redeem:ret:{$returnTxId}",
@@ -691,18 +735,18 @@ final class RewardCreditService
             return ['credits' => 0.0, 'taka' => 0.0];
         }
 
-        $newRemCred = max(0.0, round($remainingCred - $refundCred, 2));
+        $newRemCred = max(0, $remainingCred - $refundCred);
         $newRemDisc = max(0.0, round($remainingDisc - $refundTaka, 2));
         $db->prepare(
             'UPDATE transactions
              SET reward_credits_redeemed = :rc, reward_credit_discount = :rd
              WHERE id = :pid'
         )->execute([
-            ':rc'  => $newRemCred,
+            ':rc'  => (float) $newRemCred,
             ':rd'  => $newRemDisc,
             ':pid' => $parentSaleId,
         ]);
 
-        return ['credits' => $refundCred, 'taka' => $refundTaka];
+        return ['credits' => (float) $refundCred, 'taka' => $refundTaka];
     }
 }

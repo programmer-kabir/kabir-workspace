@@ -219,16 +219,20 @@ export function AdminCouponBxgyPanel({
             <input
               type="number"
               min="0"
-              max={rcInfo.balance}
-              step="0.01"
+              max={Math.floor(rcInfo.balance)}
+              step="1"
               value={rcInput}
               onChange={(e) => setRcInput(e.target.value)}
-              placeholder={`Use credits (min ${rcInfo.min_redeem_credits})`}
+              placeholder={`Use credits (min ${Math.floor(rcInfo.min_redeem_credits)})`}
               className="w-full rounded-lg border border-amber-200 bg-white px-2 py-1 text-[11px] outline-none focus:border-amber-500"
             />
             <button
               type="button"
-              onClick={() => onApplyRc(Math.max(0, Number(rcInput || 0)))}
+              onClick={() => {
+                const whole = Math.max(0, Math.floor(Number(rcInput || 0)));
+                setRcInput(whole > 0 ? String(whole) : '');
+                onApplyRc(whole);
+              }}
               className="shrink-0 rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-amber-700"
             >
               Use
@@ -236,8 +240,9 @@ export function AdminCouponBxgyPanel({
             <button
               type="button"
               onClick={() => {
-                setRcInput(String(rcInfo.balance));
-                onApplyRc(rcInfo.balance);
+                const whole = Math.max(0, Math.floor(rcInfo.balance));
+                setRcInput(String(whole));
+                onApplyRc(whole);
               }}
               className="shrink-0 rounded-lg border border-amber-300 bg-white px-2 py-1 text-[10.5px] font-bold text-amber-800 hover:bg-amber-100"
             >

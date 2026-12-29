@@ -96,9 +96,15 @@ if ($method === 'GET') {
                    INNER JOIN roles r ON r.id = ur.role_id AND r.name = 'investor'
                    WHERE inv.user_id = c.user_id AND inv.status = 'approved'
                )) AS eligible_customers,
-            (SELECT COALESCE(SUM(reward_credit_balance), 0) FROM contacts WHERE business_id = :b2 AND is_default = 0) AS total_balance,
-            (SELECT COALESCE(SUM(CASE WHEN entry_type IN ('earn', 'reverse_earn') THEN credits ELSE 0 END), 0) FROM reward_credit_ledger WHERE business_id = :b3) AS total_earned,
-            (SELECT COALESCE(SUM(CASE WHEN entry_type = 'redeem' THEN ABS(credits) WHEN entry_type = 'refund_redeem' THEN -credits ELSE 0 END), 0) FROM reward_credit_ledger WHERE business_id = :b4) AS total_redeemed"
+            (SELECT COALESCE(SUM(reward_credit_balance), 0) FROM contacts WHERE business_id = :b2 AND type IN ('customer','both') AND is_default = 0) AS total_balance,
+            (SELECT COALESCE(SUM(CASE WHEN l.entry_type IN ('earn', 'reverse_earn') THEN l.credits ELSE 0 END), 0)
+             FROM reward_credit_ledger l
+             INNER JOIN contacts c ON c.id = l.contact_id AND c.business_id = l.business_id
+             WHERE l.business_id = :b3 AND c.type IN ('customer','both') AND c.is_default = 0) AS total_earned,
+            (SELECT COALESCE(SUM(CASE WHEN l.entry_type = 'redeem' THEN ABS(l.credits) WHEN l.entry_type = 'refund_redeem' THEN -l.credits ELSE 0 END), 0)
+             FROM reward_credit_ledger l
+             INNER JOIN contacts c ON c.id = l.contact_id AND c.business_id = l.business_id
+             WHERE l.business_id = :b4 AND c.type IN ('customer','both') AND c.is_default = 0) AS total_redeemed"
     );
     $sumStmt->execute([':b1' => $businessId, ':b2' => $businessId, ':b3' => $businessId, ':b4' => $businessId]);
     $sum = $sumStmt->fetch(PDO::FETCH_ASSOC) ?: [];
@@ -153,12 +159,16 @@ if ($method === 'POST' || $method === 'PUT') {
     if ($action === 'adjust') {
         $contactId = (int) ($input['contact_id'] ?? 0);
         $mode      = ($input['mode'] ?? 'add') === 'deduct' ? 'deduct' : 'add';
-        $amount    = round(max(0.0, (float) ($input['credits'] ?? 0)), 2);
+        $rawAmt    = (float) ($input['credits'] ?? 0);
         $note      = trim((string) ($input['note'] ?? ''));
 
-        if ($contactId <= 0 || $amount <= 0) {
-            Response::error('Customer and positive credit amount are required.', 422);
+        if ($contactId <= 0 || $rawAmt < 1) {
+            Response::error('Customer and a whole positive credit amount (min 1) are required.', 422);
         }
+        if (abs($rawAmt - round($rawAmt)) > 0.0001) {
+            Response::error('Reward credits must be a whole number (no decimals).', 422);
+        }
+        $amount = (int) round($rawAmt);
         if ($note === '') {
             Response::error('A reason / note is required for manual adjustments.', 422);
         }
