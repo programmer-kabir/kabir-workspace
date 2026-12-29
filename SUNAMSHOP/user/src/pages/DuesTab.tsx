@@ -119,8 +119,15 @@ export function DuesTab() {
   const sharePayments = data?.investor_payments ?? [];
   const netDue = Number(s?.net_due ?? 0);
   const totalPurchases = Number(s?.total_purchases ?? 0);
+  const totalReturns = Number(s?.total_returns ?? 0);
   const totalPaid = Number(s?.total_paid ?? 0);
-  const paidPct = totalPurchases > 0 ? Math.min(100, Math.round((totalPaid / totalPurchases) * 100)) : null;
+  const netPayable = Math.max(0, totalPurchases - totalReturns);
+  const paidPct =
+    netPayable > 0
+      ? Math.min(100, Math.round((totalPaid / netPayable) * 100))
+      : totalPurchases > 0
+        ? 100
+        : null;
 
   const unifiedPayments = [
     ...shopPayments.map((p) => {

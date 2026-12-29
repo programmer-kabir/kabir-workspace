@@ -40,13 +40,13 @@ $where  = "tp.business_id = :biz AND LOWER(tp.method) NOT IN ('advance', 'return
 $params = [':biz' => $businessId];
 
 if ($accountId > 0) {
-    $where .= ' AND tp.account_id = :aid';
+    $where .= ' AND COALESCE(tp.account_id, atx_l.account_id) = :aid';
     $params[':aid'] = $accountId;
 }
 if ($linkStatus === 'linked') {
-    $where .= ' AND tp.account_id IS NOT NULL';
+    $where .= ' AND COALESCE(tp.account_id, atx_l.account_id) IS NOT NULL';
 } elseif ($linkStatus === 'unlinked') {
-    $where .= ' AND tp.account_id IS NULL';
+    $where .= ' AND COALESCE(tp.account_id, atx_l.account_id) IS NULL';
 }
 if ($locationId > 0) {
     $where .= ' AND t.location_id = :lid';
@@ -68,13 +68,19 @@ if ($endDate !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $endDate) === 1) {
 $cNameExpr = UserModel::nameExpr('cu');
 $stmt = $pdo->prepare(
     "SELECT tp.id AS payment_id, tp.transaction_id, tp.contact_id, tp.amount, tp.method,
-            tp.account_id, tp.payment_ref_no, tp.paid_on, tp.note, tp.is_return,
+            COALESCE(tp.account_id, atx_l.account_id) AS account_id, tp.payment_ref_no, tp.paid_on, tp.note, tp.is_return,
             pa.name AS account_name, pa.account_number,
             t.type AS tx_type, t.invoice_no, t.ref_no,
             bl.name AS location_name,
             {$cNameExpr} AS contact_name, c.type AS contact_type
      FROM transaction_payments tp
-     LEFT JOIN payment_accounts pa ON pa.id = tp.account_id AND pa.business_id = tp.business_id
+     LEFT JOIN (
+         SELECT transaction_payment_id, MAX(account_id) AS account_id
+         FROM account_transactions
+         WHERE transaction_payment_id IS NOT NULL
+         GROUP BY transaction_payment_id
+     ) atx_l ON atx_l.transaction_payment_id = tp.id
+     LEFT JOIN payment_accounts pa ON pa.id = COALESCE(tp.account_id, atx_l.account_id) AND pa.business_id = tp.business_id
      LEFT JOIN transactions t ON t.id = tp.transaction_id
      LEFT JOIN business_locations bl ON bl.id = t.location_id
      LEFT JOIN contacts c ON c.id = tp.contact_id

@@ -170,6 +170,11 @@ export function PaymentAccountReportPage() {
                           className="px-2 py-1 rounded-lg border border-slate-300 bg-white text-[11px]"
                         >
                           <option value="">{isBn ? '— আনলিংকড —' : '— Unlinked —'}</option>
+                          {r.account_id && !accounts.some((a) => Number(a.id) === Number(r.account_id)) && (
+                            <option value={String(r.account_id)}>
+                              {r.account_name || `Account #${r.account_id}`}
+                            </option>
+                          )}
                           {accounts.map((a) => (
                             <option key={a.id} value={String(a.id)}>
                               {a.name}{a.is_closed ? ' (Closed)' : ''}

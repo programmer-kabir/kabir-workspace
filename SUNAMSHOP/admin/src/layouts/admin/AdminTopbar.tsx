@@ -70,14 +70,14 @@ export function AdminTopbar({
         backgroundColor: 'var(--ss-topbar-bg)',
         color: 'var(--ss-topbar-text)',
       }}
-      className="no-print h-16 border-b border-slate-500/15 px-4 sm:px-6 flex items-center justify-between gap-4 shadow-2xs sticky top-0 z-30"
+      className="no-print h-16 border-b border-slate-500/15 px-3 sm:px-4 xl:px-6 flex items-center justify-between gap-2 sm:gap-3 shadow-2xs sticky top-0 z-30 min-w-0 max-w-full"
     >
-      <div className="flex items-center gap-3 min-w-0 flex-1">
+      <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
         <button
           type="button"
           onClick={onOpenMobileMenu}
           aria-label="Open menu"
-          className="lg:hidden p-2 rounded-xl hover:bg-slate-500/10"
+          className="lg:hidden p-2 rounded-xl hover:bg-slate-500/10 shrink-0"
         >
           <Menu className="w-5 h-5" />
         </button>
@@ -90,47 +90,50 @@ export function AdminTopbar({
         />
       </div>
 
-      <div className="flex items-center gap-2 shrink-0">
-        <div className="hidden md:flex items-center gap-1.5">
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className="hidden lg:flex items-center gap-1.5">
           {hasPerm('expense.manage') && (
             <Link
               to="/expenses/create"
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs font-semibold transition-colors"
+              className="inline-flex items-center gap-1 px-2.5 xl:px-3 py-1.5 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs font-semibold whitespace-nowrap transition-colors"
             >
-              <Plus className="w-3.5 h-3.5" />
-              <span>{t('nav.expenses')}</span>
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden xl:inline">{t('nav.expenses')}</span>
+              <span className="xl:hidden">{isBn ? 'খরচ' : 'Exp'}</span>
             </Link>
           )}
           {hasPerm('purchase.create') && (
             <Link
               to="/purchases/create"
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold transition-colors"
+              className="inline-flex items-center gap-1 px-2.5 xl:px-3 py-1.5 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold whitespace-nowrap transition-colors"
             >
-              <Plus className="w-3.5 h-3.5" />
-              <span>{t('nav.purchases')}</span>
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden xl:inline">{t('nav.purchases')}</span>
+              <span className="xl:hidden">{isBn ? 'ক্রয়' : 'Pur'}</span>
             </Link>
           )}
           {hasPerm('pos.create') && (
             <Link
               to="/pos/create"
               style={{ backgroundColor: 'var(--ss-accent)' }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg hover:brightness-110 text-white text-xs font-semibold shadow-xs transition-all"
+              className="inline-flex items-center gap-1.5 px-2.5 xl:px-3.5 py-1.5 rounded-lg hover:brightness-110 text-white text-xs font-semibold whitespace-nowrap shadow-xs transition-all"
             >
-              <MonitorSmartphone className="w-3.5 h-3.5" />
-              <span>{t('nav.create_invoice')}</span>
+              <MonitorSmartphone className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden 2xl:inline">{t('nav.create_invoice')}</span>
+              <span className="2xl:hidden">POS</span>
             </Link>
           )}
           {pathname.startsWith('/pos') && (
             <Link
               to="/pos/create?close_register=1"
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-xs"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold whitespace-nowrap shadow-xs"
             >
               {t('nav.close_register')}
             </Link>
           )}
         </div>
 
-        <div className="hidden md:block h-5 w-px bg-slate-200 mx-0.5" />
+        <div className="hidden lg:block h-5 w-px bg-slate-200 mx-0.5" />
 
         <span className="hidden 2xl:inline-flex items-center gap-1.5 text-xs bg-slate-100/90 text-slate-700 border border-slate-200/80 px-2.5 py-1.5 rounded-lg font-medium">
           <Calendar className="w-3.5 h-3.5 text-slate-500" />
@@ -140,7 +143,7 @@ export function AdminTopbar({
         {isDevMode && (
           <div
             title="Switch API Server (Dev Only)"
-            className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100/90 p-0.5 text-[11px] font-bold"
+            className="hidden sm:inline-flex items-center rounded-lg border border-slate-200 bg-slate-100/90 p-0.5 text-[11px] font-bold"
           >
             <button
               type="button"
@@ -183,7 +186,7 @@ export function AdminTopbar({
           to="/user-guides"
           title={isBn ? 'ইউজার গাইড' : 'User Guides'}
           aria-label={isBn ? 'ইউজার গাইড' : 'User Guides'}
-          className="p-2 rounded-lg border border-indigo-200 bg-indigo-50/90 hover:bg-indigo-100 text-indigo-700 transition-colors"
+          className="hidden sm:inline-flex p-2 rounded-lg border border-indigo-200 bg-indigo-50/90 hover:bg-indigo-100 text-indigo-700 transition-colors"
         >
           <BookOpen className="w-4 h-4" />
         </Link>
@@ -193,14 +196,14 @@ export function AdminTopbar({
           onClick={() => setShortcutsOpen(true)}
           title="Keyboard Shortcuts"
           aria-label="Keyboard Shortcuts"
-          className="p-2 rounded-lg border border-slate-200 bg-slate-50/90 hover:bg-slate-100 text-slate-700 transition-colors"
+          className="hidden md:inline-flex p-2 rounded-lg border border-slate-200 bg-slate-50/90 hover:bg-slate-100 text-slate-700 transition-colors"
         >
           <Keyboard className="w-4 h-4" />
         </button>
 
         <ShortcutSettingsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 
-        <div className="relative">
+        <div className="relative hidden sm:block">
           <button
             type="button"
             onClick={() => setPaletteOpen((p) => !p)}
@@ -238,7 +241,7 @@ export function AdminTopbar({
           ) : (
             <User className="w-4 h-4" />
           )}
-          <span className="hidden xl:inline max-w-[90px] truncate font-semibold">
+          <span className="hidden 2xl:inline max-w-[90px] truncate font-semibold">
             {userFirstName ?? 'Admin'}
           </span>
         </Link>
@@ -247,10 +250,11 @@ export function AdminTopbar({
           type="button"
           onClick={onLogout}
           title={t('nav.sign_out')}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50/80 hover:bg-rose-100 text-rose-600 text-xs font-semibold transition-colors"
+          aria-label={t('nav.sign_out')}
+          className="inline-flex items-center gap-1.5 px-2 xl:px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50/80 hover:bg-rose-100 text-rose-600 text-xs font-semibold whitespace-nowrap transition-colors"
         >
-          <LogOut className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">{t('nav.sign_out')}</span>
+          <LogOut className="w-3.5 h-3.5 shrink-0" />
+          <span className="hidden xl:inline">{t('nav.sign_out')}</span>
         </button>
       </div>
     </header>

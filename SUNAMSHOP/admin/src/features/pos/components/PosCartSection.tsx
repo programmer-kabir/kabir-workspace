@@ -1,4 +1,5 @@
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import { Search, Trash2, UserPlus } from 'lucide-react';
 import { Can } from '../../../lib/permissions';
 import { formatBDT } from '../../../lib/formatters';
@@ -31,14 +32,16 @@ export function PosCartSection({
   cart,
   setCart,
 }: PosCartSectionProps) {
+  const { i18n } = useTranslation();
+  const isBn = i18n.language === 'bn';
   return (
     <div className="space-y-3.5">
       <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
         <div className="sm:col-span-5 flex gap-1.5 items-center">
           <div className="flex-1 min-w-0">
             <SelectField
-              ariaLabel="কাস্টমার নির্বাচন"
-              placeholder="কাস্টমার নির্বাচন করুন"
+              ariaLabel={isBn ? 'কাস্টমার নির্বাচন' : 'Select Customer'}
+              placeholder={isBn ? 'কাস্টমার নির্বাচন করুন' : 'Select Customer'}
               value={contactId > 0 ? String(contactId) : ''}
               onChange={(val) => setContactId(Number(val || 0))}
               searchable={true}
@@ -79,11 +82,11 @@ export function PosCartSection({
         <table className="w-full text-xs text-left">
           <thead className="bg-slate-500/8 border-b border-slate-500/15 sticky top-0 backdrop-blur-xs">
             <tr>
-              <th className="py-2.5 px-3 font-semibold">পণ্য</th>
-              <th className="py-2.5 px-2 w-28 font-semibold">পরিমাণ</th>
-              <th className="py-2.5 px-2 w-24 font-semibold">একক মূল্য</th>
-              <th className="py-2.5 px-2 w-24 font-semibold">ডিসকাউন্ট</th>
-              <th className="py-2.5 px-3 text-right font-semibold">সাবটোটাল</th>
+              <th className="py-2.5 px-3 font-semibold">{isBn ? 'পণ্য' : 'Product'}</th>
+              <th className="py-2.5 px-2 w-28 font-semibold">{isBn ? 'পরিমাণ' : 'Qty'}</th>
+              <th className="py-2.5 px-2 w-24 font-semibold">{isBn ? 'একক মূল্য' : 'Unit Price'}</th>
+              <th className="py-2.5 px-2 w-24 font-semibold">{isBn ? 'ডিসকাউন্ট' : 'Discount'}</th>
+              <th className="py-2.5 px-3 text-right font-semibold">{isBn ? 'সাবটোটাল' : 'Subtotal'}</th>
               <th className="py-2.5 px-2 w-8"></th>
             </tr>
           </thead>
@@ -91,7 +94,9 @@ export function PosCartSection({
             {cart.length === 0 ? (
               <tr>
                 <td colSpan={6} className="py-12 text-center opacity-50">
-                  ডান পাশের তালিকা থেকে বা বারকোড স্ক্যান করে পণ্য যোগ করুন
+                  {isBn
+                    ? 'ডান পাশের তালিকা থেকে বা বারকোড স্ক্যান করে পণ্য যোগ করুন'
+                    : 'Select a product from the right panel or scan a barcode'}
                 </td>
               </tr>
             ) : (

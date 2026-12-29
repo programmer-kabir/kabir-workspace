@@ -174,8 +174,14 @@ export function OverviewTab({
   const advanceAmt = Number(cs?.advance_balance ?? 0);
   const savingsAmt = Number(cs?.total_investor_savings ?? 0);
   const totalReturns = Number(cs?.total_returns ?? 0);
+  const netPayable = Math.max(0, totalBilled - totalReturns);
   const pendingOrdersCount = Number(cs?.pending_orders_count ?? 0);
-  const paidPct = totalBilled > 0 ? Math.min(100, Math.round((totalPaid / totalBilled) * 100)) : null;
+  const paidPct =
+    netPayable > 0
+      ? Math.min(100, Math.round((totalPaid / netPayable) * 100))
+      : totalBilled > 0
+        ? 100
+        : null;
 
   const shareValue = Number(inv?.per_slot_amount ?? 20000);
   const verifiedPaid = Number(inv?.verified_paid ?? 0);

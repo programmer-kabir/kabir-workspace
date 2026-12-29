@@ -1,4 +1,5 @@
 import { useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { History, List, Lock, PauseCircle, PlusCircle, RefreshCw, RotateCcw, ScanBarcode } from 'lucide-react';
 import { Can } from '../../../lib/permissions';
 import { SelectField } from '../../../components/ui/SelectField';
@@ -33,13 +34,15 @@ export function PosTopBar({
   onOpenCloseRegister,
 }: PosTopBarProps) {
   const navigate = useNavigate();
+  const { i18n } = useTranslation();
+  const isBn = i18n.language === 'bn';
 
   return (
     <div className="bg-white rounded-2xl border border-slate-500/15 px-4 py-3 shadow-2xs flex flex-wrap items-center justify-between gap-3">
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <div className="w-40">
           <SelectField
-            ariaLabel="শাখা নির্বাচন"
+            ariaLabel={isBn ? 'শাখা নির্বাচন' : 'Select Branch'}
             size="sm"
             value={locationId}
             onChange={(val) => setLocationId(Number(val))}
@@ -52,12 +55,12 @@ export function PosTopBar({
 
         <div className="w-44">
           <SelectField
-            ariaLabel="প্রাইস গ্রুপ"
+            ariaLabel={isBn ? 'প্রাইস গ্রুপ' : 'Price Group'}
             size="sm"
             value={priceGroupId}
             onChange={(val) => setPriceGroupId(Number(val))}
             options={[
-              { value: '0', label: 'ডিফল্ট বিক্রয়মূল্য' },
+              { value: '0', label: isBn ? 'ডিফল্ট বিক্রয়মূল্য' : 'Default Selling Price' },
               ...priceGroups.map((pg) => ({
                 value: String(pg.id),
                 label: pg.name,

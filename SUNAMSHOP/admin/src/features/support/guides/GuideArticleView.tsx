@@ -19,9 +19,10 @@ function highlightText(text: string, query: string): React.ReactNode {
 }
 
 function renderInline(text: string, query: string): React.ReactNode {
-  const tokens = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g);
+  const tokens = text.split(/(\*\*(?:`[^`]+`|[^*])+\*\*|`[^`]+`|\*(?:`[^`]+`|[^*])+\*)/g);
   return tokens.map((tok, idx) => {
-    if (tok.startsWith('**') && tok.endsWith('**')) {
+    if (!tok) return null;
+    if (tok.startsWith('**') && tok.endsWith('**') && tok.length > 4) {
       const inner = tok.slice(2, -2);
       return (
         <strong key={idx} className="font-bold text-slate-900">
@@ -29,7 +30,7 @@ function renderInline(text: string, query: string): React.ReactNode {
         </strong>
       );
     }
-    if (tok.startsWith('`') && tok.endsWith('`')) {
+    if (tok.startsWith('`') && tok.endsWith('`') && tok.length > 2) {
       return (
         <code
           key={idx}
@@ -42,7 +43,7 @@ function renderInline(text: string, query: string): React.ReactNode {
     if (tok.startsWith('*') && tok.endsWith('*') && tok.length > 2) {
       return (
         <em key={idx} className="italic text-slate-600">
-          {highlightText(tok.slice(1, -1), query)}
+          {renderInline(tok.slice(1, -1), query)}
         </em>
       );
     }
