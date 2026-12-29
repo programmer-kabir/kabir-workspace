@@ -19,9 +19,9 @@ $stmt = $pdo->prepare(
             i.created_at, i.approved_at, i.rejected_at,
             k.nid_number, k.nominee_name, k.nominee_relation, k.nominee_nid_phone,
             k.verification_hash,
-            (k.nid_front != "") AS has_nid_front,
-            (k.nid_back != "") AS has_nid_back,
-            (k.signature_file != "") AS has_signature
+            COALESCE(k.nid_front != "", 0) AS has_nid_front,
+            COALESCE(k.nid_back != "", 0) AS has_nid_back,
+            COALESCE(k.signature_file != "", 0) AS has_signature
      FROM investors i
      INNER JOIN users u ON u.id = i.user_id
      LEFT JOIN investor_kyc k ON k.investor_id = i.id
@@ -64,8 +64,64 @@ foreach ($payments as &$p) {
 }
 unset($p);
 
+$dividends = [];
+$dividendSummary = [
+    'total_earned'   => 0.0,
+    'total_paid'     => 0.0,
+    'total_pending'  => 0.0,
+    'payout_count'   => 0,
+    'last_payout_at' => null,
+];
+try {
+    $divStmt = $pdo->prepare(
+        "SELECT p.id, p.distribution_id, d.start_date, d.end_date, d.phase,
+                d.fixed_pct, d.shopper_pct, p.shopping_amount,
+                p.fixed_amount, p.shopper_bonus, p.total_amount,
+                p.status, p.paid_at, p.created_at
+         FROM investor_profit_payouts p
+         INNER JOIN investor_profit_distributions d ON d.id = p.distribution_id
+         WHERE p.investor_id = :iid
+         ORDER BY d.end_date DESC, p.id DESC
+         LIMIT 60"
+    );
+    $divStmt->execute([':iid' => (int) $investor['id']]);
+    $dividends = $divStmt->fetchAll(PDO::FETCH_ASSOC);
+
+    foreach ($dividends as &$dv) {
+        $dv['id']              = (int) $dv['id'];
+        $dv['distribution_id'] = (int) $dv['distribution_id'];
+        $dv['phase']           = (int) $dv['phase'];
+        $dv['fixed_pct']       = (float) $dv['fixed_pct'];
+        $dv['shopper_pct']     = (float) $dv['shopper_pct'];
+        $dv['shopping_amount'] = round((float) $dv['shopping_amount'], 2);
+        $dv['fixed_amount']    = round((float) $dv['fixed_amount'], 2);
+        $dv['shopper_bonus']   = round((float) $dv['shopper_bonus'], 2);
+        $dv['total_amount']    = round((float) $dv['total_amount'], 2);
+
+        $dividendSummary['total_earned'] += $dv['total_amount'];
+        $dividendSummary['payout_count']++;
+        if (($dv['status'] ?? '') === 'paid') {
+            $dividendSummary['total_paid'] += $dv['total_amount'];
+            if ($dividendSummary['last_payout_at'] === null && !empty($dv['paid_at'])) {
+                $dividendSummary['last_payout_at'] = $dv['paid_at'];
+            }
+        } else {
+            $dividendSummary['total_pending'] += $dv['total_amount'];
+        }
+    }
+    unset($dv);
+
+    $dividendSummary['total_earned']  = round($dividendSummary['total_earned'], 2);
+    $dividendSummary['total_paid']    = round($dividendSummary['total_paid'], 2);
+    $dividendSummary['total_pending'] = round($dividendSummary['total_pending'], 2);
+} catch (Throwable) {
+    $dividends = [];
+}
+
 Response::json([
-    'investor'        => $investor,
-    'payments'        => $payments,
-    'per_slot_amount' => $perSlotAmount,
+    'investor'         => $investor,
+    'payments'         => $payments,
+    'dividends'        => $dividends,
+    'dividend_summary' => $dividendSummary,
+    'per_slot_amount'  => $perSlotAmount,
 ]);

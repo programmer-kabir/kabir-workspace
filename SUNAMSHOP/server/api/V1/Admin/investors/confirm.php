@@ -45,6 +45,19 @@ try {
             Response::error('অনুমোদিত (Approved) স্লট সরাসরি ডিলিট করা যাবে না।', 409);
         }
 
+        $filesToRemove = [];
+        $kycFileStmt = $pdo->prepare('SELECT nid_front, nid_back, signature_file FROM investor_kyc WHERE investor_id = :id LIMIT 1');
+        $kycFileStmt->execute([':id' => $investorId]);
+        $kf = $kycFileStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+        if (!empty($kf['nid_front'])) $filesToRemove[] = $kycDir . DIRECTORY_SEPARATOR . basename((string) $kf['nid_front']);
+        if (!empty($kf['nid_back']))  $filesToRemove[] = $kycDir . DIRECTORY_SEPARATOR . basename((string) $kf['nid_back']);
+        if (!empty($kf['signature_file'])) $filesToRemove[] = InvestorService::signaturesPath() . DIRECTORY_SEPARATOR . basename((string) $kf['signature_file']);
+        $slipStmt = $pdo->prepare('SELECT slip_file FROM investor_payments WHERE investor_id = :id AND slip_file IS NOT NULL AND slip_file <> ""');
+        $slipStmt->execute([':id' => $investorId]);
+        foreach ($slipStmt->fetchAll(PDO::FETCH_COLUMN) as $sf) {
+            if (is_string($sf) && $sf !== '') $filesToRemove[] = $kycDir . DIRECTORY_SEPARATOR . basename($sf);
+        }
+
         $pdo->prepare('DELETE FROM investor_kyc WHERE investor_id = :id')->execute([':id' => $investorId]);
         $pdo->prepare('DELETE FROM investor_notes WHERE investor_id = :id')->execute([':id' => $investorId]);
         $pdo->prepare('DELETE FROM investor_payments WHERE investor_id = :id')->execute([':id' => $investorId]);
@@ -67,6 +80,7 @@ try {
             'full_name'  => $investor['full_name'],
         ]);
         $pdo->commit();
+        InvestorService::cleanupFiles($filesToRemove);
 
         Response::json(['message' => 'রেকর্ডটি সফলভাবে ডিলিট হয়েছে।']);
     }
@@ -96,6 +110,13 @@ try {
         if ($investor['status'] !== 'approved') {
             $pdo->rollBack();
             Response::error('শুধুমাত্র Approved স্লটই Waitlist-এ ফেরত পাঠানো যাবে।', 409);
+        }
+
+        $payOutChk = $pdo->prepare('SELECT COUNT(*) FROM investor_profit_payouts WHERE investor_id = :id');
+        $payOutChk->execute([':id' => $investorId]);
+        if ((int) $payOutChk->fetchColumn() > 0) {
+            $pdo->rollBack();
+            Response::error('এই ইনভেস্টরের নামে ইতিমধ্যে মুনাফা বণ্টনের (Profit Payout) রেকর্ড রয়েছে; তাই স্লটটি সরাসরি Waitlist-এ ফেরত পাঠানো যাবে না।', 409);
         }
 
         $oldSlotCode = (string) ($investor['slot_code'] ?? '');
@@ -155,9 +176,15 @@ try {
         }
 
         InvestorService::lockAndSyncSlotState($pdo);
-        $invStmt = $pdo->prepare('SELECT * FROM investors WHERE id = :id FOR UPDATE');
+        $invStmt = $pdo->prepare(
+            'SELECT i.*, k.nid_front, k.nid_back, u.profile_photo AS investor_photo, u.password AS existing_password
+             FROM investors i
+             LEFT JOIN investor_kyc k ON k.investor_id = i.id
+             LEFT JOIN users u ON u.id = i.user_id
+             WHERE i.id = :id FOR UPDATE'
+        );
         $invStmt->execute([':id' => $investorId]);
-        $investor = $invStmt->fetch();
+        $investor = $invStmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$investor) {
             $pdo->rollBack();
@@ -206,9 +233,15 @@ try {
 
     if ($action === 'approve_pending') {
         $state = InvestorService::lockAndSyncSlotState($pdo);
-        $invStmt = $pdo->prepare('SELECT * FROM investors WHERE id = :id FOR UPDATE');
+        $invStmt = $pdo->prepare(
+            'SELECT i.*, k.nid_front, k.nid_back, u.profile_photo AS investor_photo, u.password AS existing_password
+             FROM investors i
+             LEFT JOIN investor_kyc k ON k.investor_id = i.id
+             LEFT JOIN users u ON u.id = i.user_id
+             WHERE i.id = :id FOR UPDATE'
+        );
         $invStmt->execute([':id' => $investorId]);
-        $investor = $invStmt->fetch();
+        $investor = $invStmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$investor) {
             $pdo->rollBack();
@@ -230,7 +263,12 @@ try {
 
         $slotNumber = InvestorService::allocateNextSlotNumber($pdo, $state['total_slots']);
         $slotCode = InvestorService::formatSlotCode($slotNumber);
-        $verificationHash = bin2hex(random_bytes(32));
+        $existingHashStmt = $pdo->prepare('SELECT verification_hash FROM investor_kyc WHERE investor_id = :iid LIMIT 1');
+        $existingHashStmt->execute([':iid' => $investorId]);
+        $existingHash = trim((string) ($existingHashStmt->fetchColumn() ?: ''));
+        $verificationHash = preg_match('/^[a-f0-9]{64}$/', $existingHash) === 1
+            ? $existingHash
+            : bin2hex(random_bytes(32));
 
         $pdo->prepare(
             "UPDATE investors
@@ -368,9 +406,15 @@ try {
         }
 
         $state = InvestorService::lockAndSyncSlotState($pdo);
-        $invStmt = $pdo->prepare('SELECT * FROM investors WHERE id = :id FOR UPDATE');
+        $invStmt = $pdo->prepare(
+            'SELECT i.*, k.nid_front, k.nid_back, u.profile_photo AS investor_photo, u.password AS existing_password
+             FROM investors i
+             LEFT JOIN investor_kyc k ON k.investor_id = i.id
+             LEFT JOIN users u ON u.id = i.user_id
+             WHERE i.id = :id FOR UPDATE'
+        );
         $invStmt->execute([':id' => $investorId]);
-        $investor = $invStmt->fetch();
+        $investor = $invStmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$investor) {
             $pdo->rollBack();
@@ -427,11 +471,17 @@ try {
 
         $slotNumber = InvestorService::allocateNextSlotNumber($pdo, $state['total_slots']);
         $slotCode = InvestorService::formatSlotCode($slotNumber);
-        $verificationHash = bin2hex(random_bytes(32));
+        $existingHashStmt = $pdo->prepare('SELECT verification_hash FROM investor_kyc WHERE investor_id = :iid LIMIT 1');
+        $existingHashStmt->execute([':iid' => $investorId]);
+        $existingHash = trim((string) ($existingHashStmt->fetchColumn() ?: ''));
+        $verificationHash = preg_match('/^[a-f0-9]{64}$/', $existingHash) === 1
+            ? $existingHash
+            : bin2hex(random_bytes(32));
         $perSlotAmount = (float) $state['settings']['per_slot_amount'];
 
-        $issuedPin = $passwordInput !== '' ? $passwordInput : '123456';
-        $passwordHash = password_hash($issuedPin, PASSWORD_DEFAULT);
+        $hasExistingUser = !empty($investor['user_id']) && !empty($investor['existing_password']);
+        $issuedPin = $passwordInput !== '' ? $passwordInput : ($hasExistingUser ? '' : '123456');
+        $newPasswordHash = $issuedPin !== '' ? password_hash($issuedPin, PASSWORD_DEFAULT) : null;
 
         $userId = !empty($investor['user_id'])
             ? (int) $investor['user_id']
@@ -439,26 +489,43 @@ try {
                 'full_name'     => $fullName,
                 'phone'         => $phone,
                 'email'         => $email,
-                'password_hash' => $passwordHash,
+                'password_hash' => $newPasswordHash ?? password_hash('123456', PASSWORD_DEFAULT),
                 'profile_photo' => $investorPhotoFile,
             ]);
 
-        $pdo->prepare(
-            "UPDATE users
-             SET first_name = :fn,
-                 phone = :ph,
-                 email = :em,
-                 password = :pw,
-                 profile_photo = COALESCE(NULLIF(:photo, ''), profile_photo)
-             WHERE id = :uid"
-        )->execute([
-            ':fn'    => $fullName,
-            ':ph'    => $phone,
-            ':em'    => $email,
-            ':pw'    => $passwordHash,
-            ':photo' => $investorPhotoFile,
-            ':uid'   => $userId,
-        ]);
+        if ($newPasswordHash !== null) {
+            $pdo->prepare(
+                "UPDATE users
+                 SET first_name = :fn,
+                     phone = :ph,
+                     email = :em,
+                     password = :pw,
+                     profile_photo = COALESCE(NULLIF(:photo, ''), profile_photo)
+                 WHERE id = :uid"
+            )->execute([
+                ':fn'    => $fullName,
+                ':ph'    => $phone,
+                ':em'    => $email,
+                ':pw'    => $newPasswordHash,
+                ':photo' => $investorPhotoFile,
+                ':uid'   => $userId,
+            ]);
+        } else {
+            $pdo->prepare(
+                "UPDATE users
+                 SET first_name = :fn,
+                     phone = :ph,
+                     email = :em,
+                     profile_photo = COALESCE(NULLIF(:photo, ''), profile_photo)
+                 WHERE id = :uid"
+            )->execute([
+                ':fn'    => $fullName,
+                ':ph'    => $phone,
+                ':em'    => $email,
+                ':photo' => $investorPhotoFile,
+                ':uid'   => $userId,
+            ]);
+        }
 
         $pdo->prepare(
             "UPDATE investors
@@ -554,7 +621,7 @@ try {
 
         Response::json([
             'slot_code'      => $slotCode,
-            'access_pin'     => $issuedPin,
+            'access_pin'     => $issuedPin !== '' ? $issuedPin : null,
             'verify_url'     => InvestorService::buildVerifyUrl($slotCode, $verificationHash),
             'investor_name'  => $fullName,
             'investor_phone' => $phone,

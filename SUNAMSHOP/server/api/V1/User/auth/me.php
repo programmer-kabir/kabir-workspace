@@ -14,7 +14,12 @@ $cStmt = $pdo->prepare('SELECT id FROM contacts WHERE user_id = :uid LIMIT 1');
 $cStmt->execute([':uid' => $userId]);
 $contactId = (int) ($cStmt->fetchColumn() ?: 0) ?: null;
 
-$iStmt = $pdo->prepare('SELECT id, status FROM investors WHERE user_id = :uid LIMIT 1');
+$iStmt = $pdo->prepare(
+    "SELECT id, status FROM investors
+     WHERE user_id = :uid
+     ORDER BY FIELD(status, 'approved', 'pending', 'rejected', 'expired', 'lead'), id DESC
+     LIMIT 1"
+);
 $iStmt->execute([':uid' => $userId]);
 $invRow = $iStmt->fetch(PDO::FETCH_ASSOC);
 $investorId = $invRow ? (int) $invRow['id'] : null;

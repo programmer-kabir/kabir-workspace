@@ -72,6 +72,14 @@ if ($method === 'POST') {
     }
 
     if ($action === 'mark_callback_done') {
+        $chk = $pdo->prepare('SELECT id FROM investors WHERE id = :id LIMIT 1');
+        $chk->execute([':id' => $investorId]);
+        if (!$chk->fetchColumn()) {
+            Response::error('ইনভেস্টর বা লিড পাওয়া যায়নি।', 404);
+        }
+        $pdo->prepare('UPDATE investor_notes SET callback_at = NULL WHERE investor_id = :id AND callback_at IS NOT NULL')
+            ->execute([':id' => $investorId]);
+        InvestorService::writeAuditLog($pdo, $adminId, 'crm_callback_done', $investorId);
         Response::json(['message' => 'কল-ব্যাক সম্পন্ন হিসেবে চিহ্নিত হয়েছে।']);
     }
 

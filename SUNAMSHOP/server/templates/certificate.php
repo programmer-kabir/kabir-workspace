@@ -130,10 +130,14 @@
 
     <div class="recipient-name"><?= e($investor['full_name']) ?></div>
 
+    <?php
+      $certShareAmt = (float) ($investor['setting_per_slot_amount'] ?? $investor['paid_amount'] ?? 20000);
+      $certTotalSlots = max(1, (int) ($investor['setting_total_slots'] ?? 100));
+    ?>
     <div class="desc">
       এই মর্মে প্রত্যয়ন করা যাচ্ছে যে, পিতা/স্বামী <strong><?= e($investor['guardian_name']) ?></strong> (এনআইডি: <strong><?= e($investor['nid_number']) ?></strong>, মোবাইল: <strong><?= e($investor['phone']) ?></strong>)
-      সাপ্লাইলিংক বাংলাদেশ লিমিটেডের উদ্যোগে পরিচালিত <strong>Sunamshop.com</strong> প্রজেক্ট ফান্ডে <strong>৳ ২০,০০০ (বিশ হাজার টাকা)</strong> বিনিয়োগ করে ১০০টি ফাউন্ডার পরিবারের একজন সম্মানিত অংশীদার হিসেবে নিবন্ধিত হয়েছেন।
-      তিনি শর্তাবলি অনুযায়ী কোম্পানির অনুমোদিত মুনাফা অংশীদারিত্ব ও শপার বোনাস নীতিমালায় অংশগ্রহণ করবেন।
+      সাপ্লাইলিংক বাংলাদেশ লিমিটেডের উদ্যোগে পরিচালিত <strong>Sunamshop.com</strong> প্রজেক্ট ফান্ডে <strong>৳ <?= e(number_format($certShareAmt, 0)) ?></strong> বিনিয়োগ করে <?= e((string) $certTotalSlots) ?>টি ফাউন্ডার পরিবারের একজন সম্মানিত অংশীদার হিসেবে নিবন্ধিত হয়েছেন।
+      তিনি শর্তাবলি অনুযায়ী কোম্পানির অনুমোদিত ফেজ-ভিত্তিক মুনাফা অংশীদারিত্ব (৮০:২০ / ৬০:৪০) ও শপার বোনাস নীতিমালায় অংশগ্রহণ করবেন।
     </div>
 
     <table class="details-table">

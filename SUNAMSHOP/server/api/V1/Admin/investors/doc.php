@@ -22,8 +22,14 @@ $filename = '';
 $baseDir = InvestorService::kycDocsPath();
 
 if ($docType === 'slip') {
-    $stmt = $pdo->prepare('SELECT slip_file FROM investor_payments WHERE investor_id = :iid ORDER BY id DESC LIMIT 1');
-    $stmt->execute([':iid' => $investorId]);
+    $paymentId = (int) ($_GET['payment_id'] ?? 0);
+    if ($paymentId > 0) {
+        $stmt = $pdo->prepare('SELECT slip_file FROM investor_payments WHERE id = :pid AND investor_id = :iid LIMIT 1');
+        $stmt->execute([':pid' => $paymentId, ':iid' => $investorId]);
+    } else {
+        $stmt = $pdo->prepare('SELECT slip_file FROM investor_payments WHERE investor_id = :iid ORDER BY id DESC LIMIT 1');
+        $stmt->execute([':iid' => $investorId]);
+    }
     $filename = (string) ($stmt->fetchColumn() ?: '');
 } else {
     $col = match ($docType) {
@@ -65,13 +71,20 @@ if (
 
 $finfo = new finfo(FILEINFO_MIME_TYPE);
 $mime = $finfo->file($realTarget) ?: 'application/octet-stream';
-if (!in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true)) {
+$extMap = [
+    'image/jpeg'      => 'jpg',
+    'image/png'       => 'png',
+    'image/webp'      => 'webp',
+    'application/pdf' => 'pdf',
+];
+if (!isset($extMap[$mime])) {
     Response::error('Unsupported file type.', 403);
 }
 
+$downloadExt = $extMap[$mime];
 header('Content-Type: ' . $mime);
 header('Content-Length: ' . (string) filesize($realTarget));
-header('Content-Disposition: inline; filename="' . $docType . '-' . $investorId . '"');
+header('Content-Disposition: inline; filename="' . $docType . '-' . $investorId . '.' . $downloadExt . '"');
 header('X-Content-Type-Options: nosniff');
 header('Cache-Control: private, no-store');
 readfile($realTarget);

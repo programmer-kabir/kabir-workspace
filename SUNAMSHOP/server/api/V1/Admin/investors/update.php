@@ -216,6 +216,20 @@ try {
     $finalTxId = $transactionId !== '' ? $transactionId : (string) ($investor['old_transaction_id'] ?? '');
 
     if (!empty($investor['payment_id'])) {
+        if ($investor['status'] === 'approved' && trim($finalTxId) === '') {
+            $pdo->rollBack();
+            Response::error('অনুমোদিত ইনভেস্টরের ট্রানজেকশন আইডি খালি রাখা যাবে না।', 422);
+        }
+        if (trim($finalTxId) !== '') {
+            $txDupStmt = $pdo->prepare(
+                'SELECT id FROM investor_payments WHERE active_tx_id = UPPER(TRIM(:tx)) AND id != :pid LIMIT 1'
+            );
+            $txDupStmt->execute([':tx' => $finalTxId, ':pid' => (int) $investor['payment_id']]);
+            if ($txDupStmt->fetchColumn()) {
+                $pdo->rollBack();
+                Response::error('এই ট্রানজেকশন আইডি ইতিমধ্যে অন্য একটি পেমেন্টে ব্যবহৃত হয়েছে।', 409);
+            }
+        }
         $pdo->prepare(
             "UPDATE investor_payments
              SET payment_method = :pm,

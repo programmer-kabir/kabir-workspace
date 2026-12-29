@@ -108,11 +108,12 @@ final class MailService
         $fp = null;
         try {
             $remote = ($encryption === 'ssl' ? 'ssl://' : 'tcp://') . $host . ':' . $port;
+            $allowInsecureTls = strtolower((string) Config::get('SMTP_ALLOW_INSECURE_TLS', 'false')) === 'true';
             $ctx = stream_context_create([
                 'ssl' => [
-                    'verify_peer'       => false,
-                    'verify_peer_name'  => false,
-                    'allow_self_signed' => true,
+                    'verify_peer'       => !$allowInsecureTls,
+                    'verify_peer_name'  => !$allowInsecureTls,
+                    'allow_self_signed' => $allowInsecureTls,
                 ],
             ]);
             $errno = 0;

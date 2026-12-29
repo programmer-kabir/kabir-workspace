@@ -27,8 +27,12 @@ interface InvestorEntryFieldsProps {
   isBn: boolean;
   entryMode: EntryMode;
   form: EntryFormState;
+  bankName: string;
+  transactionId: string;
   aiScanning: boolean;
   onField: <K extends keyof EntryFormState>(key: K, val: EntryFormState[K]) => void;
+  onBankNameChange: (val: string) => void;
+  onTransactionIdChange: (val: string) => void;
   onAiPassport: (f: File) => void;
   onAiScan: (f: File) => void;
 }
@@ -37,8 +41,12 @@ export function InvestorEntryFields({
   isBn,
   entryMode,
   form,
+  bankName,
+  transactionId,
   aiScanning,
   onField,
+  onBankNameChange,
+  onTransactionIdChange,
   onAiPassport,
   onAiScan,
 }: InvestorEntryFieldsProps) {
@@ -218,23 +226,62 @@ export function InvestorEntryFields({
         )}
 
         {entryMode !== 'lead' && (
-          <div className={form.paymentMethod === 'cash' ? 'sm:col-span-2' : ''}>
-            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-              {isBn ? 'পেমেন্ট মাধ্যম *' : 'Payment Method *'}
-            </label>
-            <SelectField
-              value={form.paymentMethod}
-              onChange={(v) => onField('paymentMethod', v)}
-              searchable={false}
-              options={[
-                { value: 'cash', label: 'Cash (নগদ)' },
-                { value: 'bkash', label: 'bKash' },
-                { value: 'nagad', label: 'Nagad' },
-                { value: 'bank_transfer', label: 'Bank Transfer' },
-                { value: 'bank_deposit', label: 'Bank Deposit' },
-              ]}
-            />
-          </div>
+          <>
+            <div className={form.paymentMethod === 'cash' ? 'sm:col-span-2' : ''}>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                {isBn ? 'পেমেন্ট মাধ্যম *' : 'Payment Method *'}
+              </label>
+              <SelectField
+                value={form.paymentMethod}
+                onChange={(v) => onField('paymentMethod', v)}
+                searchable={false}
+                options={[
+                  { value: 'cash', label: 'Cash (নগদ)' },
+                  { value: 'bkash', label: 'bKash' },
+                  { value: 'nagad', label: 'Nagad' },
+                  { value: 'bank_transfer', label: 'Bank Transfer' },
+                  { value: 'bank_deposit', label: 'Bank Deposit' },
+                ]}
+              />
+            </div>
+
+            {form.paymentMethod !== 'cash' && (
+              <>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    {isBn ? 'ব্যাংক / অ্যাকাউন্টের নাম' : 'Bank / Account Name'}
+                  </label>
+                  <input
+                    value={bankName}
+                    onChange={(e) => onBankNameChange(e.target.value)}
+                    placeholder={
+                      form.paymentMethod === 'bkash' || form.paymentMethod === 'nagad'
+                        ? isBn
+                          ? 'যেমন: Merchant / Personal নম্বর'
+                          : 'e.g. Sender number / wallet'
+                        : isBn
+                          ? 'যেমন: Sonali Bank / Islami Bank'
+                          : 'e.g. Sonali Bank / Islami Bank'
+                    }
+                    className="w-full px-3 py-2 border border-slate-500/20 rounded-xl bg-white"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    {isBn
+                      ? 'ট্রানজেকশন আইডি / ব্যাংক রেফারেন্স'
+                      : 'Transaction ID / Bank Reference'}
+                  </label>
+                  <input
+                    value={transactionId}
+                    onChange={(e) => onTransactionIdChange(e.target.value)}
+                    placeholder={isBn ? 'খালি রাখলে অটো রেফারেন্স তৈরি হবে' : 'Auto-generated if left blank'}
+                    className="w-full px-3 py-2 border border-slate-500/20 rounded-xl bg-white font-mono"
+                  />
+                </div>
+              </>
+            )}
+          </>
         )}
 
         <div className="sm:col-span-2">
@@ -282,8 +329,6 @@ export function InvestorEntryFields({
                   }
                   file={form.slipFile}
                   onPick={(f) => onField('slipFile', f)}
-                  onAiScan={onAiScan}
-                  scanning={aiScanning}
                 />
               )}
             </>

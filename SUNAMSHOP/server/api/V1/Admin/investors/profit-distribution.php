@@ -170,7 +170,7 @@ function pdFetchActiveInvestors(PDO $pdo, int $businessId, string $startDate, st
                 SELECT SUM(
                     CASE
                         WHEN t.type = 'sell' AND t.status = 'final' THEN t.final_total
-                        WHEN t.type = 'sell_return' THEN -t.final_total
+                        WHEN t.type = 'sell_return' AND t.status = 'final' THEN -t.final_total
                         ELSE 0
                     END
                 )
@@ -185,7 +185,7 @@ function pdFetchActiveInvestors(PDO $pdo, int $businessId, string $startDate, st
             ), 0)) AS shopping_amount
          FROM investors i
          LEFT JOIN users u ON u.id = i.user_id
-         WHERE i.status IN ('approved', 'active', 'verified')
+         WHERE i.status = 'approved'
            AND i.slot_code IS NOT NULL
            AND i.slot_code <> ''
          ORDER BY i.slot_code ASC, i.id ASC"
@@ -418,12 +418,12 @@ if ($method === 'POST') {
             $breakdown = pdCalculateNetProfitBreakdown($db, $businessId, $startDate, $endDate);
             $netProfit = $breakdown['net_profit'];
             if ($netProfit <= 0) {
-                Response::error('Calculated net profit for this period must be greater than 0.', 422);
+                throw new RuntimeException('NO_PROFIT');
             }
 
             $investors = pdFetchActiveInvestors($db, $businessId, $startDate, $endDate);
             if (count($investors) === 0) {
-                Response::error('No active investor slots found.', 422);
+                throw new RuntimeException('NO_INVESTORS');
             }
 
             $phaseCfg = pdComputePhaseConfig($cumulative, $recoveryTarget);
@@ -495,6 +495,12 @@ if ($method === 'POST') {
         } catch (RuntimeException $e) {
             if ($e->getMessage() === 'OVERLAP_LOCKED') {
                 Response::error('An overlapping profit distribution period is already saved and locked.', 409);
+            }
+            if ($e->getMessage() === 'NO_PROFIT') {
+                Response::error('Calculated net profit for this period must be greater than 0.', 422);
+            }
+            if ($e->getMessage() === 'NO_INVESTORS') {
+                Response::error('No active investor slots found.', 422);
             }
             throw $e;
         }

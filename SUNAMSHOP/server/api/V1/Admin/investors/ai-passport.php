@@ -8,7 +8,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
 
 $authUser   = AuthMiddleware::requireAuth('admin');
 $businessId = (int) $authUser['business_id'];
-PermissionMiddleware::requireAnyPermission($authUser, ['investor.manage', 'investor.view', 'settings.manage']);
+PermissionMiddleware::requireAnyPermission($authUser, ['investor.manage', 'settings.manage']);
 
 $pdo  = Database::connection();
 $stmt = $pdo->prepare('SELECT provider, model_name, api_key, is_enabled FROM ai_settings WHERE business_id = :biz LIMIT 1');
@@ -32,6 +32,12 @@ if (!$ai || !(int) $ai['is_enabled'] || empty($keys)) {
 
 if (empty($_FILES['image']) || ($_FILES['image']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
     Response::error('Please upload a portrait photo first.', 422);
+}
+
+$maxBytes = 5 * 1024 * 1024;
+$size     = (int) ($_FILES['image']['size'] ?? 0);
+if ($size <= 0 || $size > $maxBytes) {
+    Response::error('Image size must be between 1 byte and 5 MB.', 422);
 }
 
 $tmpPath = $_FILES['image']['tmp_name'];
@@ -96,11 +102,11 @@ foreach ($keys as $idx => $apiKey) {
             ],
         ]);
 
-        $ch = curl_init("https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key=" . urlencode($apiKey));
+        $ch = curl_init("https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent");
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_POST           => true,
-            CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
+            CURLOPT_HTTPHEADER     => ['Content-Type: application/json', 'x-goog-api-key: ' . $apiKey],
             CURLOPT_POSTFIELDS     => $gcPayload,
             CURLOPT_TIMEOUT        => 60,
         ]);

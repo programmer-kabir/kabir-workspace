@@ -241,8 +241,12 @@ export function InvestorEntryModal({
           isBn={isBn}
           entryMode={entryMode}
           form={form}
+          bankName={bankName}
+          transactionId={transactionId}
           aiScanning={aiScanning}
           onField={setField}
+          onBankNameChange={setBankName}
+          onTransactionIdChange={setTransactionId}
           onAiPassport={(f) => void handleAiPassportPhoto(f)}
           onAiScan={(f) => void handleAiScanDoc(f)}
         />

@@ -851,12 +851,16 @@ final class InvestorService
                     p.amount AS paid_amount,
                     p.payment_method,
                     p.transaction_id,
-                    p.verified_at
+                    p.verified_at,
+                    s.per_slot_amount AS setting_per_slot_amount,
+                    s.total_slots AS setting_total_slots,
+                    s.target_amount AS setting_target_amount
              FROM investors i
              LEFT JOIN users inv_u ON inv_u.id = i.user_id
              LEFT JOIN investor_kyc k ON k.investor_id = i.id
              LEFT JOIN users u ON u.id = i.approved_by
              LEFT JOIN investor_payments p ON p.investor_id = i.id AND p.payment_status = 'verified'
+             LEFT JOIN investor_settings s ON s.id = 1
              WHERE i.id = :id AND i.status = 'approved'
              ORDER BY p.id DESC
              LIMIT 1"
@@ -932,8 +936,9 @@ final class InvestorService
         $displayName = mb_strimwidth((string) $investor['full_name'], 0, 32, '...');
         imagettftext($card, 22, 0, 48, 328, $white, $fontBold, self::gdReorderBengaliText($displayName));
 
-        imagettftext($card, 14, 0, 48, 382, $muted, $fontRegular, 'INVESTMENT & SHARE');
-        imagettftext($card, 18, 0, 48, 418, $white, $fontBold, 'BDT 20,000  •  0.6% Net Profit Share');
+        $perSlotVal = (float) ($investor['setting_per_slot_amount'] ?? $investor['paid_amount'] ?? 20000);
+        imagettftext($card, 14, 0, 48, 382, $muted, $fontRegular, 'INVESTMENT & PROFIT SHARE');
+        imagettftext($card, 17, 0, 48, 418, $white, $fontBold, 'BDT ' . number_format($perSlotVal, 0) . '  •  Phase 1 (80:20) / Phase 2 (60:40)');
 
         imagettftext($card, 14, 0, 48, 470, $muted, $fontRegular, 'MOBILE & STATUS');
         imagettftext($card, 16, 0, 48, 504, $emerald, $fontBold, (string) $investor['phone'] . '  •  VERIFIED & ACTIVE');
@@ -968,7 +973,7 @@ final class InvestorService
         $code = strtoupper(trim($code));
         $hash = strtolower(trim($hash));
 
-        if (preg_match('/^SSM-\d{3}$/', $code) !== 1 || preg_match('/^[a-f0-9]{64}$/', $hash) !== 1) {
+        if (preg_match('/^SSM-\d{3,4}$/', $code) !== 1 || preg_match('/^[a-f0-9]{64}$/', $hash) !== 1) {
             return null;
         }
 
@@ -1039,8 +1044,8 @@ final class InvestorService
                 'secondary_cta' => 'সুবিধা ও মূলধন হিসাব দেখুন',
                 'highlights'    => [
                     ['label' => 'প্রতি শেয়ার', 'value' => '৳ ২০,০০০'],
-                    ['label' => 'মুনাফা অংশ', 'value' => '০.৬% নিট'],
                     ['label' => 'লভ্যাংশ মডেল', 'value' => '৮০:২০ / ৬০:৪০'],
+                    ['label' => 'ফিক্সড পুল', 'value' => '৫০% নিট'],
                     ['label' => 'লক-ইন মেয়াদ', 'value' => '২ বছর'],
                 ],
             ],
@@ -1061,8 +1066,8 @@ final class InvestorService
                 'subtitle' => 'সুনামগঞ্জের ১০০টি পরিবার নিয়ে গড়ে ওঠা এই সুপার শপের প্রতিটি বিনিয়োগ অফিসিয়াল নন-জুডিশিয়াল স্ট্যাম্প চুক্তি এবং QR ভেরিফায়েড কার্ডের মাধ্যমে সংরক্ষিত থাকবে।',
                 'benefits' => [
                     [
-                        'title'       => 'নিট মুনাফার ৬০% বণ্টন (০.৬% প্রতি পরিবার)',
-                        'description' => 'সুপার শপের অর্জিত নিট মুনাফার ৬০% সমানভাবে ১০০টি ফাউন্ডার পরিবারের মধ্যে বণ্টন করা হবে।',
+                        'title'       => 'ফেজ-ভিত্তিক নিট মুনাফা বণ্টন (৮০:২০ / ৬০:৪০)',
+                        'description' => 'ধাপ ১-এ নিট মুনাফার ৮০% (৫০% ফিক্সড + ৩০% শপার বোনাস) এবং মূলধন রিকভারির পর ধাপ ২-এ ৬০% (৫০% ফিক্সড + ১০% শপার বোনাস) ফাউন্ডার পরিবারগুলোর মধ্যে বণ্টন করা হবে।',
                     ],
                     [
                         'title'       => 'স্বচ্ছ মুনাফা ও শপার বোনাস বণ্টন',

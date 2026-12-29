@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, Award, BadgeCheck, CreditCard, Download, FileImage, FileText, Landmark, Loader2, ShieldCheck, X } from 'lucide-react';
+import { AlertTriangle, Award, BadgeCheck, Coins, CreditCard, Download, FileImage, FileText, Landmark, Loader2, ShieldCheck, X } from 'lucide-react';
 import { API_BASE, formatDate, formatMoney, getUserToken, userApi } from '../lib/api';
 import { formatPayMethod, useLang } from '../lib/i18n';
 import { useToast } from '../lib/toast';
@@ -15,6 +15,31 @@ interface InvestorPayment {
   has_slip?: boolean;
   verified_at?: string | null;
   created_at: string;
+}
+
+interface InvestorDividend {
+  id: number;
+  distribution_id: number;
+  start_date: string;
+  end_date: string;
+  phase: number;
+  fixed_pct: number;
+  shopper_pct: number;
+  shopping_amount: number;
+  fixed_amount: number;
+  shopper_bonus: number;
+  total_amount: number;
+  status: string;
+  paid_at?: string | null;
+  created_at: string;
+}
+
+interface InvestorDividendSummary {
+  total_earned: number;
+  total_paid: number;
+  total_pending: number;
+  payout_count: number;
+  last_payout_at?: string | null;
 }
 
 interface InvestorResponse {
@@ -44,6 +69,8 @@ interface InvestorResponse {
     approved_at: string | null;
   } | null;
   payments: InvestorPayment[];
+  dividends?: InvestorDividend[];
+  dividend_summary?: InvestorDividendSummary;
 }
 
 export function InvestorTab() {
@@ -141,6 +168,14 @@ export function InvestorTab() {
   }
 
   const payments = data?.payments ?? [];
+  const dividends = data?.dividends ?? [];
+  const divSummary = data?.dividend_summary ?? {
+    total_earned: 0,
+    total_paid: 0,
+    total_pending: 0,
+    payout_count: 0,
+    last_payout_at: null,
+  };
   const shareValue = Number(inv.per_slot_amount ?? data?.per_slot_amount ?? 20000);
   const verifiedTotal = payments
     .filter((p) => p.payment_status === 'verified')
@@ -379,6 +414,133 @@ export function InvestorTab() {
               <span className="text-[10px] font-semibold text-slate-400">{bn ? 'বাংলা PDF' : 'English PDF'}</span>
             </button>
           </div>
+        </div>
+      )}
+
+      {/* Profit Dividends & Payout History */}
+      {inv.status === 'approved' && (
+        <div className="ss-card-3d overflow-hidden rounded-3xl">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3.5 sm:px-5">
+            <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
+              <Coins className="h-4 w-4 text-emerald-600" />
+              <span>{bn ? 'মাসিক লভ্যাংশ ও শপার বোনাস হিস্ট্রি' : 'Profit Dividends & Payout History'} ({dividends.length})</span>
+            </div>
+            {divSummary.last_payout_at && (
+              <span className="text-[11px] font-medium text-slate-500">
+                {bn ? 'সর্বশেষ পরিশোধ:' : 'Last Paid:'} {formatDate(divSummary.last_payout_at)}
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-3 gap-2 border-b border-slate-100 bg-slate-50/70 p-3 text-xs sm:gap-3 sm:p-4">
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-2.5 sm:p-3">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                {bn ? 'মোট অর্জিত লভ্যাংশ' : 'Total Earned'}
+              </div>
+              <div className="mt-0.5 text-sm font-extrabold tabular-nums text-slate-900 sm:text-base">
+                {formatMoney(divSummary.total_earned)}
+              </div>
+            </div>
+            <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/60 p-2.5 sm:p-3">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-emerald-700">
+                {bn ? 'পরিশোধিত' : 'Paid'}
+              </div>
+              <div className="mt-0.5 text-sm font-extrabold tabular-nums text-emerald-700 sm:text-base">
+                {formatMoney(divSummary.total_paid)}
+              </div>
+            </div>
+            <div className="rounded-2xl border border-amber-200/80 bg-amber-50/60 p-2.5 sm:p-3">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-amber-800">
+                {bn ? 'পেন্ডিং' : 'Pending'}
+              </div>
+              <div className="mt-0.5 text-sm font-extrabold tabular-nums text-amber-800 sm:text-base">
+                {formatMoney(divSummary.total_pending)}
+              </div>
+            </div>
+          </div>
+
+          {dividends.length > 0 ? (
+            <>
+              <div className="divide-y divide-slate-100 md:hidden">
+                {dividends.map((d) => {
+                  const isPaid = d.status === 'paid';
+                  return (
+                    <div key={d.id} className="space-y-1.5 p-4 text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="font-bold text-slate-900">
+                            {formatDate(d.start_date)} – {formatDate(d.end_date)}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {bn ? `ধাপ ${d.phase}` : `Phase ${d.phase}`} · {bn ? 'কেনাকাটা' : 'Shopping'}: {formatMoney(d.shopping_amount)}
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <div className="text-sm font-extrabold tabular-nums text-emerald-700">
+                            {formatMoney(d.total_amount)}
+                          </div>
+                          <span className={`inline-block rounded-full px-2 py-0.5 text-[9px] font-bold uppercase ${isPaid ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}`}>
+                            {isPaid ? (bn ? 'পরিশোধিত' : 'Paid') : (bn ? 'পেন্ডিং' : 'Pending')}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between text-[11px] text-slate-500 tabular-nums">
+                        <span>{bn ? 'ফিক্সড' : 'Fixed'}: {formatMoney(d.fixed_amount)} · {bn ? 'বোনাস' : 'Bonus'}: {formatMoney(d.shopper_bonus)}</span>
+                        {d.paid_at && <span>{formatDate(d.paid_at)}</span>}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="hidden overflow-x-auto md:block">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+                    <tr>
+                      <th className="px-4 py-2.5">{bn ? 'সময়কাল' : 'Period'}</th>
+                      <th className="px-4 py-2.5">{bn ? 'ধাপ' : 'Phase'}</th>
+                      <th className="px-4 py-2.5 text-right">{bn ? 'কেনাকাটা' : 'Shopping'}</th>
+                      <th className="px-4 py-2.5 text-right">{bn ? 'স্থায়ী অংশ' : 'Fixed Share'}</th>
+                      <th className="px-4 py-2.5 text-right">{bn ? 'শপার বোনাস' : 'Shopper Bonus'}</th>
+                      <th className="px-4 py-2.5 text-right">{bn ? 'মোট লভ্যাংশ' : 'Total'}</th>
+                      <th className="px-4 py-2.5 text-center">{bn ? 'অবস্থা' : 'Status'}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 tabular-nums">
+                    {dividends.map((d) => {
+                      const isPaid = d.status === 'paid';
+                      return (
+                        <tr key={d.id}>
+                          <td className="px-4 py-2.5 text-xs font-medium text-slate-700 whitespace-nowrap">
+                            {formatDate(d.start_date)} – {formatDate(d.end_date)}
+                          </td>
+                          <td className="px-4 py-2.5 text-xs text-slate-600">
+                            {bn ? `ধাপ ${d.phase}` : `Phase ${d.phase}`}
+                          </td>
+                          <td className="px-4 py-2.5 text-right text-slate-600">{formatMoney(d.shopping_amount)}</td>
+                          <td className="px-4 py-2.5 text-right text-slate-700">{formatMoney(d.fixed_amount)}</td>
+                          <td className="px-4 py-2.5 text-right text-indigo-700">{formatMoney(d.shopper_bonus)}</td>
+                          <td className="px-4 py-2.5 text-right font-extrabold text-emerald-700">{formatMoney(d.total_amount)}</td>
+                          <td className="px-4 py-2.5 text-center">
+                            <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${isPaid ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}`}>
+                              {isPaid ? (bn ? 'পরিশোধিত' : 'Paid') : (bn ? 'পেন্ডিং' : 'Pending')}
+                            </span>
+                            {d.paid_at && (
+                              <div className="mt-0.5 text-[10px] text-slate-400">{formatDate(d.paid_at)}</div>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          ) : (
+            <div className="p-6 text-center text-sm text-slate-500">
+              {bn ? 'এখনো কোনো লভ্যাংশ বণ্টন হয়নি।' : 'No profit dividends have been distributed yet.'}
+            </div>
+          )}
         </div>
       )}
 

@@ -8,7 +8,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
 
 $authUser   = AuthMiddleware::requireAuth('admin');
 $businessId = (int) $authUser['business_id'];
-PermissionMiddleware::requireAnyPermission($authUser, ['investor.manage', 'investor.view', 'settings.manage']);
+PermissionMiddleware::requireAnyPermission($authUser, ['investor.manage', 'settings.manage']);
 
 $pdo  = Database::connection();
 $stmt = $pdo->prepare('SELECT provider, model_name, api_key, is_enabled FROM ai_settings WHERE business_id = :biz LIMIT 1');
@@ -34,6 +34,12 @@ if (empty($_FILES['image']) || ($_FILES['image']['error'] ?? UPLOAD_ERR_NO_FILE)
     Response::error('Please upload an image file (NID, Passport, or Document).', 422);
 }
 
+$maxBytes = 5 * 1024 * 1024;
+$size     = (int) ($_FILES['image']['size'] ?? 0);
+if ($size <= 0 || $size > $maxBytes) {
+    Response::error('Image size must be between 1 byte and 5 MB.', 422);
+}
+
 $tmpPath = $_FILES['image']['tmp_name'];
 $finfo   = finfo_open(FILEINFO_MIME_TYPE);
 $mime    = $finfo ? finfo_file($finfo, $tmpPath) : 'image/jpeg';
@@ -46,7 +52,7 @@ if (!in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true)) {
 }
 
 $base64 = base64_encode((string) file_get_contents($tmpPath));
-$model  = preg_replace('/[^a-zA-Z0-9._-]/', '', (string) $ai['model_name']) ?: 'gemini-3.5-flash-lite';
+$model  = preg_replace('/[^a-zA-Z0-9._-]/', '', (string) $ai['model_name']) ?: 'gemini-2.5-flash';
 
 $prompt = "You are reading a Bangladeshi NID card, Passport, or identity document image (even if it is rotated or slightly tilted). "
         . "Extract these fields as JSON with exact keys: "
@@ -81,12 +87,12 @@ $keyUsed   = 0;
 
 // Try configured API keys in order; automatically fall back on quota/rate-limit/key errors
 foreach ($keys as $idx => $apiKey) {
-    $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key=" . urlencode($apiKey);
+    $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent";
     $ch  = curl_init($url);
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_POST           => true,
-        CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
+        CURLOPT_HTTPHEADER     => ['Content-Type: application/json', 'x-goog-api-key: ' . $apiKey],
         CURLOPT_POSTFIELDS     => $payload,
         CURLOPT_TIMEOUT        => 30,
     ]);

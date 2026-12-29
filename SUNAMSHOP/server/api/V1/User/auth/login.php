@@ -88,7 +88,12 @@ $cStmt = $pdo->prepare('SELECT id FROM contacts WHERE user_id = :uid LIMIT 1');
 $cStmt->execute([':uid' => (int) $user['id']]);
 $contactId = (int) ($cStmt->fetchColumn() ?: 0) ?: null;
 
-$iStmt = $pdo->prepare('SELECT id FROM investors WHERE user_id = :uid LIMIT 1');
+$iStmt = $pdo->prepare(
+    "SELECT id FROM investors
+     WHERE user_id = :uid
+     ORDER BY FIELD(status, 'approved', 'pending', 'rejected', 'expired', 'lead'), id DESC
+     LIMIT 1"
+);
 $iStmt->execute([':uid' => (int) $user['id']]);
 $investorId = (int) ($iStmt->fetchColumn() ?: 0) ?: null;
 $isApprovedInvestor = SalesService::isApprovedInvestorUser($pdo, (int) $user['id']);

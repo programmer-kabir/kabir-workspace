@@ -131,8 +131,11 @@
         <div class="lbl">INVESTOR NAME</div>
         <div class="name"><?= e($investor['full_name']) ?></div>
 
-        <div class="lbl">INVESTMENT &amp; SHARE</div>
-        <div class="share">BDT 20,000 &nbsp;&bull;&nbsp; 0.6% Net Profit Share</div>
+        <?php
+          $cardShareAmt = (float) ($investor['setting_per_slot_amount'] ?? $investor['paid_amount'] ?? 20000);
+        ?>
+        <div class="lbl">INVESTMENT &amp; PROFIT SHARE</div>
+        <div class="share">BDT <?= e(number_format($cardShareAmt, 0)) ?> &nbsp;&bull;&nbsp; Phase 1 (80:20) / Phase 2 (60:40)</div>
 
         <div class="lbl">MOBILE &amp; STATUS</div>
         <div class="status"><?= e($investor['phone']) ?> &nbsp;&bull;&nbsp; VERIFIED &amp; ACTIVE</div>

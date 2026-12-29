@@ -23,7 +23,7 @@ try {
          FROM investors i
          INNER JOIN users u ON u.id = i.user_id
          WHERE u.phone = :phone
-         ORDER BY FIELD(i.status, 'approved', 'pending', 'rejected', 'expired'), i.id DESC
+         ORDER BY FIELD(i.status, 'approved', 'pending', 'rejected', 'expired', 'lead'), i.id DESC
          LIMIT 1"
     );
     $stmt->execute([':phone' => $phone]);

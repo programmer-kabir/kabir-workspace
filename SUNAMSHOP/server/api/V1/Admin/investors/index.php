@@ -43,9 +43,22 @@ if ($method === 'GET') {
         SELECT
             i.id, i.user_id, i.slot_number, i.slot_code, COALESCE(u.first_name, CONCAT('Lead #', i.id)) AS full_name, i.guardian_name,
             u.phone, u.email, i.address,
-            NULL AS lead_note, NULL AS callback_at, 'none' AS callback_status,
-            NULL AS last_contacted_at, '' AS last_note_preview, 0 AS notes_count,
-            0 AS is_callback_overdue,
+            (SELECT n.note_text FROM investor_notes n WHERE n.investor_id = i.id ORDER BY n.id DESC LIMIT 1) AS lead_note,
+            (SELECT n.callback_at FROM investor_notes n WHERE n.investor_id = i.id AND n.callback_at IS NOT NULL ORDER BY n.id DESC LIMIT 1) AS callback_at,
+            CASE
+                WHEN EXISTS(SELECT 1 FROM investor_notes n WHERE n.investor_id = i.id AND n.callback_at IS NOT NULL) THEN 'scheduled'
+                ELSE 'none'
+            END AS callback_status,
+            (SELECT n.created_at FROM investor_notes n WHERE n.investor_id = i.id ORDER BY n.id DESC LIMIT 1) AS last_contacted_at,
+            COALESCE((SELECT LEFT(n.note_text, 120) FROM investor_notes n WHERE n.investor_id = i.id ORDER BY n.id DESC LIMIT 1), '') AS last_note_preview,
+            (SELECT COUNT(*) FROM investor_notes n WHERE n.investor_id = i.id) AS notes_count,
+            CASE
+                WHEN EXISTS(
+                    SELECT 1 FROM investor_notes n
+                    WHERE n.investor_id = i.id AND n.callback_at IS NOT NULL AND n.callback_at < NOW()
+                ) AND i.status IN ('lead', 'pending') THEN 1
+                ELSE 0
+            END AS is_callback_overdue,
             i.source, i.added_by_admin_id,
             TRIM(CONCAT(COALESCE(adm.first_name, ''), ' ', COALESCE(adm.last_name, ''))) AS added_by_name,
             TRIM(CONCAT(COALESCE(app.first_name, ''), ' ', COALESCE(app.last_name, ''))) AS approved_by_name,
@@ -140,10 +153,12 @@ if ($method === 'POST') {
         }
 
         try {
+            $pdo->beginTransaction();
             $userId = InvestorService::ensureInvestorUser($pdo, [
                 'full_name'     => $fullName,
                 'phone'         => $phone,
                 'email'         => $email,
+                'address'       => $address,
                 'password_hash' => password_hash('123456', PASSWORD_DEFAULT),
                 'profile_photo' => $investorPhotoFile,
             ]);
@@ -166,12 +181,13 @@ if ($method === 'POST') {
                 InvestorService::insertInvestorNote($pdo, $leadId, $adminId, 'note', 'none', $leadNote, null, false);
             }
             InvestorService::writeAuditLog($pdo, $adminId, 'admin_add_lead', $leadId, ['phone' => $phone]);
+            $pdo->commit();
 
             if ($email !== '') {
                 MailService::sendInvestorWaitlistWelcome($pdo, $email, $fullName, $phone, $leadId);
                 NotificationService::send(
                     $pdo,
-                    (int) ($authUser['business_id'] ?? 1),
+                    (int) ($user['business_id'] ?? 1),
                     'admin',
                     null,
                     'investor',
@@ -188,6 +204,9 @@ if ($method === 'POST') {
                 'message' => 'আগ্রহী পরিবারটি ওয়েটলিস্ট / লিড তালিকায় যুক্ত হয়েছে।',
             ], 201);
         } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
             InvestorService::cleanupFiles($storedFiles);
             if ($e instanceof PDOException && (string) $e->getCode() === '23000') {
                 Response::error('এই মোবাইল নম্বরটি ইতিমধ্যে তালিকায় রয়েছে।', 409);

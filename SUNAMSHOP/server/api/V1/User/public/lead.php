@@ -44,9 +44,11 @@ try {
         InvestorService::jsonError('এই মোবাইল নম্বর দিয়ে ইতিমধ্যে একটি অ্যাকাউন্ট রয়েছে। অনুগ্রহ করে অ্যাডমিনের সাথে যোগাযোগ করুন।', 409);
     }
 
+    $pdo->beginTransaction();
     $userId = InvestorService::ensureInvestorUser($pdo, [
         'full_name'   => $fullName,
         'phone'       => $phone,
+        'address'     => $address,
         'allow_login' => 0,
     ], false);
 
@@ -67,6 +69,7 @@ try {
         InvestorService::insertInvestorNote($pdo, $leadId, null, 'note', 'none', $leadNote);
     }
     InvestorService::writeAuditLog($pdo, null, 'public_lead_submitted', $leadId, ['phone' => $phone]);
+    $pdo->commit();
 
     InvestorService::jsonResponse([
         'ok'      => true,
@@ -74,12 +77,18 @@ try {
         'message' => 'ধন্যবাদ! আপনার তথ্য আমাদের কাছে পৌঁছেছে। অ্যাডমিন টিম শীঘ্রই কল করে বিস্তারিত জানাবেন ও কনফার্ম করবেন।',
     ], 201);
 } catch (PDOException $e) {
+    if (isset($pdo) && $pdo instanceof PDO && $pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
     if ((string) $e->getCode() === '23000') {
         InvestorService::jsonError('এই মোবাইল নম্বর দিয়ে ইতিমধ্যে আবেদন করা হয়েছে।', 409);
     }
     error_log('Public lead PDO error: ' . $e->getMessage());
     InvestorService::jsonError('তথ্য জমা দেওয়া যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।', 500);
 } catch (Throwable $e) {
+    if (isset($pdo) && $pdo instanceof PDO && $pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
     if ($e instanceof RuntimeException && (int) $e->getCode() === 409) {
         InvestorService::jsonError($e->getMessage(), 409);
     }
