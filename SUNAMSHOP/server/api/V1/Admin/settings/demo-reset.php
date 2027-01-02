@@ -36,7 +36,11 @@ $summary = Database::transaction(function (PDO $db) use ($businessId, $currentUs
         )->execute([':biz' => $businessId]);
         $db->prepare('DELETE FROM cash_registers WHERE business_id = :biz')->execute([':biz' => $businessId]);
 
-        // 2. Account ledger transactions & transaction payments
+        // 2. Master cashbook, account ledger transactions & transaction payments
+        if (class_exists('CashLedgerService') && CashLedgerService::tablesReady($db)) {
+            $db->prepare('DELETE FROM cash_ledger WHERE business_id = :biz')->execute([':biz' => $businessId]);
+            $db->prepare('DELETE FROM cash_closings WHERE business_id = :biz')->execute([':biz' => $businessId]);
+        }
         $db->prepare('DELETE FROM account_transactions WHERE business_id = :biz')->execute([':biz' => $businessId]);
         $db->prepare('UPDATE payment_accounts SET opening_balance = 0 WHERE business_id = :biz')->execute([':biz' => $businessId]);
         $db->prepare('DELETE FROM transaction_payments WHERE business_id = :biz')->execute([':biz' => $businessId]);

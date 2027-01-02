@@ -45,6 +45,9 @@ export function ProfitLossStatementSection({ isBn, summary: s }: ProfitLossState
             >
               {formatBDT(s?.gross_profit ?? 0)}
             </p>
+            <p className="text-[10px] text-slate-400 mt-0.5">
+              {isBn ? 'খরচ ও শিপিংয়ের আগে পণ্যের লাভ' : 'Before shipping & expenses'}
+            </p>
           </div>
           <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center shrink-0">
             <TrendingUp className="w-5 h-5" />
@@ -60,6 +63,9 @@ export function ProfitLossStatementSection({ isBn, summary: s }: ProfitLossState
               className={`text-xl font-bold mt-1 ss-num ${(s?.net_profit ?? 0) >= 0 ? 'text-indigo-600' : 'text-rose-600'}`}
             >
               {formatBDT(s?.net_profit ?? 0)}
+            </p>
+            <p className="text-[10px] text-slate-400 mt-0.5">
+              {isBn ? 'শিপিং যোগ ও খরচ বাদে আসল লাভ' : 'Final profit after shipping & expenses'}
             </p>
           </div>
           <div
@@ -79,6 +85,9 @@ export function ProfitLossStatementSection({ isBn, summary: s }: ProfitLossState
               {isBn ? 'মোট বিক্রয় (ট্যাক্স ছাড়া)' : 'Total Sell (Ex. Tax)'}
             </p>
             <p className="text-xl font-bold mt-1 text-sky-600 ss-num">{formatBDT(s?.total_sell ?? 0)}</p>
+            <p className="text-[10px] text-slate-400 mt-0.5">
+              {isBn ? 'রিটার্ন ও ছাড় বাদ দেওয়ার আগে' : 'Before returns & discounts'}
+            </p>
           </div>
           <div className="w-10 h-10 rounded-xl bg-sky-500/10 text-sky-600 flex items-center justify-center shrink-0">
             <ShoppingCart className="w-5 h-5" />
@@ -91,10 +100,59 @@ export function ProfitLossStatementSection({ isBn, summary: s }: ProfitLossState
               {isBn ? 'মোট খরচ' : 'Total Expense'}
             </p>
             <p className="text-xl font-bold mt-1 text-amber-600 ss-num">{formatBDT(s?.total_expense ?? 0)}</p>
+            <p className="text-[10px] text-slate-400 mt-0.5">
+              {isBn ? 'ভাড়া, বেতন ও ডেলিভারি খরচসহ' : 'Rent, salary, delivery cost, etc.'}
+            </p>
           </div>
           <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-600 flex items-center justify-center shrink-0">
             <Wallet className="w-5 h-5" />
           </div>
+        </div>
+      </div>
+
+      {/* Live Gross -> Net Formula Reconciliation Bar */}
+      <div className="bg-slate-50/90 rounded-2xl border border-slate-500/15 px-4 py-3 text-xs">
+        <div className="text-[10.5px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+          {isBn ? 'কিভাবে Gross থেকে Net Profit হলো (সহজ হিসাব)' : 'How Gross Profit Becomes Net Profit'}
+        </div>
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 ss-num">
+          <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 border border-emerald-200/80 px-2.5 py-1 font-bold text-emerald-700">
+            <span className="font-semibold opacity-80">{isBn ? 'Gross:' : 'Gross:'}</span>
+            {formatBDT(s?.gross_profit ?? 0)}
+          </span>
+          <span className="font-bold text-slate-400">+</span>
+          <span className="inline-flex items-center gap-1 rounded-lg bg-white border border-slate-200 px-2.5 py-1 font-semibold text-emerald-700">
+            <span className="text-slate-500">{isBn ? 'শিপিং আয়:' : 'Shipping:'}</span>
+            {formatBDT(s?.total_sell_shipping ?? 0)}
+          </span>
+          {(s?.total_recovered ?? 0) > 0 && (
+            <>
+              <span className="font-bold text-slate-400">+</span>
+              <span className="inline-flex items-center gap-1 rounded-lg bg-white border border-slate-200 px-2.5 py-1 font-semibold text-emerald-700">
+                <span className="text-slate-500">{isBn ? 'রিকভারি:' : 'Recovered:'}</span>
+                {formatBDT(s?.total_recovered ?? 0)}
+              </span>
+            </>
+          )}
+          {(s?.total_stock_adjustment ?? 0) > 0 && (
+            <>
+              <span className="font-bold text-slate-400">−</span>
+              <span className="inline-flex items-center gap-1 rounded-lg bg-white border border-slate-200 px-2.5 py-1 font-semibold text-rose-600">
+                <span className="text-slate-500">{isBn ? 'স্টক ক্ষতি:' : 'Stock Adj:'}</span>
+                {formatBDT(s?.total_stock_adjustment ?? 0)}
+              </span>
+            </>
+          )}
+          <span className="font-bold text-slate-400">−</span>
+          <span className="inline-flex items-center gap-1 rounded-lg bg-white border border-slate-200 px-2.5 py-1 font-semibold text-rose-600">
+            <span className="text-slate-500">{isBn ? 'খরচ:' : 'Expense:'}</span>
+            {formatBDT(s?.total_expense ?? 0)}
+          </span>
+          <span className="font-bold text-slate-500">=</span>
+          <span className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 border border-indigo-200/80 px-2.5 py-1 font-extrabold text-indigo-700">
+            <span>{isBn ? 'Net:' : 'Net:'}</span>
+            {formatBDT(s?.net_profit ?? 0)}
+          </span>
         </div>
       </div>
 
@@ -126,7 +184,7 @@ export function ProfitLossStatementSection({ isBn, summary: s }: ProfitLossState
           </div>
           <div className="flex justify-between py-2 border-b border-slate-500/10">
             <span className="opacity-75">
-              {isBn ? 'বিক্রয় ডিসকাউন্ট / ক্রয় ডিসকাউন্ট:' : 'Sell Discount / Purchase Discount:'}
+              {isBn ? 'বিক্রয় ডিসকাউন্ট (কুপন + রিওয়ার্ড) / ক্রয়:' : 'Sell Disc (Coupon + Reward) / Purchase:'}
             </span>
             <strong className="ss-num">
               {formatBDT(s?.total_sell_discount ?? 0)} / {formatBDT(s?.total_purchase_discount ?? 0)}

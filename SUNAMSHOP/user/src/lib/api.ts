@@ -1,4 +1,4 @@
-const LIVE_ORIGIN = 'https://api.sunamshop.com';
+const LIVE_ORIGIN = 'https://api.sunam.shop';
 const DEV_TARGET_KEY = 'sunamshop_user_dev_api_target';
 const TOKEN_KEY = 'sunamshop_user_token';
 
@@ -9,16 +9,17 @@ export function getDevApiTarget(): 'local' | 'live' {
   return localStorage.getItem(DEV_TARGET_KEY) === 'live' ? 'live' : 'local';
 }
 
+function resolveApiOrigin(target: 'local' | 'live'): string {
+  if (isDevMode) {
+    return target === 'live' ? LIVE_ORIGIN : '';
+  }
+  return String(import.meta.env.VITE_API_ORIGIN ?? '').replace(/\/+$/, '');
+}
+
 export function setDevApiTarget(target: 'local' | 'live'): void {
   if (!isDevMode) return;
-  const prevOrigin =
-    isDevMode && getDevApiTarget() === 'live'
-      ? LIVE_ORIGIN
-      : String(import.meta.env.VITE_API_ORIGIN ?? '').replace(/\/+$/, '');
-  const nextOrigin =
-    isDevMode && target === 'live'
-      ? LIVE_ORIGIN
-      : String(import.meta.env.VITE_API_ORIGIN ?? '').replace(/\/+$/, '');
+  const prevOrigin = resolveApiOrigin(getDevApiTarget());
+  const nextOrigin = resolveApiOrigin(target);
   if (target === 'live') {
     localStorage.setItem(DEV_TARGET_KEY, 'live');
   } else {
@@ -30,10 +31,7 @@ export function setDevApiTarget(target: 'local' | 'live'): void {
   window.location.reload();
 }
 
-export const API_ORIGIN =
-  isDevMode && getDevApiTarget() === 'live'
-    ? LIVE_ORIGIN
-    : String(import.meta.env.VITE_API_ORIGIN ?? '').replace(/\/+$/, '');
+export const API_ORIGIN = resolveApiOrigin(getDevApiTarget());
 export const API_BASE = `${API_ORIGIN}/api/V1/User`;
 
 export function getUserToken(): string | null {

@@ -14,8 +14,9 @@ const StockAlertReportPage = lazyPage(() => import('../features/reports/StockAle
 const StockReportPage = lazyPage(() => import('../features/reports/StockReportPage'), 'StockReportPage');
 const LotReportPage = lazyPage(() => import('../features/reports/LotReportPage'), 'LotReportPage');
 const ListAccountsPage = lazyPage(() => import('../features/accounts/ListAccountsPage'), 'ListAccountsPage');
+const MasterCashbookPage = lazyPage(() => import('../features/accounts/MasterCashbookPage'), 'MasterCashbookPage');
+const CashDirectionPage = lazyPage(() => import('../features/accounts/CashDirectionPage'), 'CashDirectionPage');
 const BalanceSheetPage = lazyPage(() => import('../features/accounts/BalanceSheetPage'), 'BalanceSheetPage');
-const CashFlowPage = lazyPage(() => import('../features/accounts/CashFlowPage'), 'CashFlowPage');
 const PaymentAccountReportPage = lazyPage(() => import('../features/accounts/PaymentAccountReportPage'), 'PaymentAccountReportPage');
 const TrendingProductsReportPage = lazyPage(() => import('../features/reports/TrendingProductsReportPage'), 'TrendingProductsReportPage');
 const ActivityLogReportPage = lazyPage(() => import('../features/reports/ActivityLogReportPage'), 'ActivityLogReportPage');
@@ -44,9 +45,13 @@ export function renderReportsAndSettingsRoutes() {
       <Route path="reports/customer-group" element={<RequirePermission permission="report.view"><CustomerGroupReportPage /></RequirePermission>} />
       <Route path="reports/stock-report" element={<RequirePermission permission="report.view"><StockReportPage /></RequirePermission>} />
       <Route path="reports/lot-report" element={<RequirePermission permission="report.view"><LotReportPage /></RequirePermission>} />
+      <Route path="cash/in" element={<RequirePermission permission={['account.view', 'account.manage', 'account.approve']}><CashDirectionPage direction="in" /></RequirePermission>} />
+      <Route path="cash/out" element={<RequirePermission permission={['account.view', 'account.manage', 'account.approve']}><CashDirectionPage direction="out" /></RequirePermission>} />
+      <Route path="cash/report" element={<RequirePermission permission={['account.view', 'account.manage', 'account.approve']}><MasterCashbookPage /></RequirePermission>} />
+      <Route path="account/cashbook" element={<Navigate to="/cash/report" replace />} />
       <Route path="account/account" element={<RequirePermission permission={['account.view', 'account.manage']}><ListAccountsPage /></RequirePermission>} />
       <Route path="account/balance-sheet" element={<RequirePermission permission={['account.view', 'account.manage']}><BalanceSheetPage /></RequirePermission>} />
-      <Route path="account/cash-flow" element={<RequirePermission permission={['account.view', 'account.manage']}><CashFlowPage /></RequirePermission>} />
+      <Route path="account/cash-flow" element={<Navigate to="/cash/report" replace />} />
       <Route path="account/payment-account-report" element={<RequirePermission permission={['account.view', 'account.manage']}><PaymentAccountReportPage /></RequirePermission>} />
       <Route path="reports/stock-adjustment-report" element={<RequirePermission permission="report.view"><StockAdjustmentReportPage /></RequirePermission>} />
       <Route path="reports/trending-products" element={<RequirePermission permission="report.view"><TrendingProductsReportPage /></RequirePermission>} />

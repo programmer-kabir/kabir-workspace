@@ -59,19 +59,24 @@ if ($txType === 'credit' || $txType === 'debit') {
     $params[':ttype'] = $txType;
 }
 
+$hasCl = class_exists('CashLedgerService') && CashLedgerService::tablesReady($pdo);
+$clSelect = $hasCl ? ', cl.source_ref AS cl_source_ref, cl.category AS cl_category' : ', NULL AS cl_source_ref, NULL AS cl_category';
+$clJoin   = $hasCl ? 'LEFT JOIN cash_ledger cl ON cl.account_tx_id = atx.id AND cl.business_id = atx.business_id' : '';
+
 $sql = "SELECT atx.id, atx.account_id, atx.transaction_id, atx.transaction_payment_id,
                atx.type, atx.sub_type, atx.amount, atx.operation_date, atx.note,
                pa.name AS account_name, pa.account_number,
                t.type AS tx_type, t.invoice_no, t.ref_no, t.location_id,
                bl.name AS location_name,
                tp.method AS payment_method, tp.payment_ref_no,
-               u.first_name AS created_by_name
+               u.first_name AS created_by_name{$clSelect}
         FROM account_transactions atx
         INNER JOIN payment_accounts pa ON pa.id = atx.account_id AND pa.business_id = atx.business_id
         LEFT JOIN transactions t ON t.id = atx.transaction_id
         LEFT JOIN business_locations bl ON bl.id = t.location_id
         LEFT JOIN transaction_payments tp ON tp.id = atx.transaction_payment_id
         LEFT JOIN users u ON u.id = atx.created_by
+        {$clJoin}
         WHERE {$where}
         ORDER BY atx.operation_date DESC, atx.id DESC
         LIMIT 1000";

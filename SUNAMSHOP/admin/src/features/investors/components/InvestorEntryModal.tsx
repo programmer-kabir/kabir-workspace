@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AlertCircle, Loader2 } from 'lucide-react';
 import { apiRequest } from '../../../lib/api';
 import { Modal } from '../../../components/ui/Modal';
+import { usePaymentAccounts } from '../../accounts/usePaymentAccounts';
 import type { InvestorRow } from '../types';
 import {
   InvestorEntryFields,
@@ -48,12 +49,27 @@ export function InvestorEntryModal({
   onSaved,
   onRefresh,
 }: InvestorEntryModalProps) {
+  const { data: accounts = [] } = usePaymentAccounts();
   const [form, setForm] = useState<EntryFormState>(EMPTY_FORM);
+  const [accountId, setAccountId] = useState('');
   const [bankName, setBankName] = useState('');
   const [transactionId, setTransactionId] = useState('');
   const [aiScanning, setAiScanning] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
+
+  const pickAccountForMethod = (method: string): string => {
+    const m = method.toLowerCase();
+    const hit = accounts.find((a) => {
+      const n = a.name.toLowerCase();
+      if (m === 'cash') return !n.includes('bkash') && !n.includes('nagad') && !n.includes('rocket') && (n.includes('cash') || n.includes('drawer') || n.includes('ক্যাশ'));
+      if (m === 'bkash') return n.includes('bkash') || n.includes('বিকাশ');
+      if (m === 'nagad') return n.includes('nagad') || n.includes('নগদ');
+      if (m === 'bank_transfer' || m === 'bank_deposit') return n.includes('bank') || n.includes('ব্যাংক');
+      return false;
+    });
+    return hit ? String(hit.id) : (accounts[0] ? String(accounts[0].id) : '');
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -75,15 +91,20 @@ export function InvestorEntryModal({
       });
       setBankName(activeRow.payment_bank_name ?? '');
       setTransactionId(entryMode === 'edit' ? (activeRow.transaction_id ?? '') : '');
+      setAccountId(pickAccountForMethod(activeRow.payment_method ?? 'cash'));
     } else {
       setForm(EMPTY_FORM);
       setBankName('');
       setTransactionId('');
+      setAccountId(pickAccountForMethod('cash'));
     }
-  }, [open, entryMode, activeRow]);
+  }, [open, entryMode, activeRow, accounts]);
 
   const setField = <K extends keyof EntryFormState>(key: K, val: EntryFormState[K]) => {
     setForm((prev) => ({ ...prev, [key]: val }));
+    if (key === 'paymentMethod' && typeof val === 'string') {
+      setAccountId(pickAccountForMethod(val));
+    }
   };
 
   const handleAiScanDoc = async (file: File) => {
@@ -178,6 +199,7 @@ export function InvestorEntryModal({
         fd.append('mode', entryMode);
         if (entryMode === 'approved') {
           fd.append('payment_method', form.paymentMethod);
+          if (accountId) fd.append('account_id', accountId);
           fd.append('bank_name', bankName);
           fd.append('transaction_id', transactionId);
         }
@@ -194,6 +216,7 @@ export function InvestorEntryModal({
         fd.append('action', 'confirm_lead');
         fd.append('investor_id', String(activeRow.id));
         fd.append('payment_method', form.paymentMethod);
+        if (accountId) fd.append('account_id', accountId);
         fd.append('bank_name', bankName);
         fd.append('transaction_id', transactionId);
         const res = await apiRequest<{ message: string }>('/investors/confirm', { method: 'POST', body: fd });
@@ -241,10 +264,13 @@ export function InvestorEntryModal({
           isBn={isBn}
           entryMode={entryMode}
           form={form}
+          accounts={accounts}
+          accountId={accountId}
           bankName={bankName}
           transactionId={transactionId}
           aiScanning={aiScanning}
           onField={setField}
+          onAccountIdChange={setAccountId}
           onBankNameChange={setBankName}
           onTransactionIdChange={setTransactionId}
           onAiPassport={(f) => void handleAiPassportPhoto(f)}

@@ -1,0 +1,78 @@
+@import "tailwindcss";
+
+:root {
+  --ss-sidebar-bg: #0f172a;
+  --ss-sidebar-text: #cbd5e1;
+  --ss-sidebar-active-bg: #2563eb;
+  --ss-sidebar-active-text: #ffffff;
+  --ss-topbar-bg: #ffffff;
+  --ss-topbar-text: #0f172a;
+  --ss-layout-bg: #f1f5f9;
+  --ss-card-bg: #ffffff;
+  --ss-text-primary: #0f172a;
+  --ss-accent: #2563eb;
+}
+
+@layer base {
+  body {
+    font-family: 'Inter', 'Hind Siliguri', ui-sans-serif, system-ui, -apple-system, sans-serif;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+  }
+
+  input, select, textarea, button {
+    font-family: inherit;
+  }
+}
+
+.ss-themed-shell {
+  background-color: var(--ss-layout-bg);
+  color: var(--ss-text-primary);
+}
+
+.ss-themed-main .bg-white:not(.ss-no-theme-card) {
+  background-color: var(--ss-card-bg);
+}
+
+.ss-num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom thin scrollbars */
+.ss-sidebar-scroll::-webkit-scrollbar,
+.ss-thin-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.ss-sidebar-scroll::-webkit-scrollbar-thumb,
+.ss-thin-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+  border-radius: 9999px;
+}
+
+/* 4 Footer Font-Size Scales (mirrors observed site footer controls) */
+html.fs-sm { font-size: 13px; }
+html.fs-md { font-size: 14px; }
+html.fs-lg { font-size: 15px; }
+html.fs-xl { font-size: 16px; }
+
+/* Print Rules for A4 Classic & 80mm / 58mm Thermal Receipts */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  .print-80mm {
+    width: 80mm;
+    margin: 0 auto;
+    font-size: 11px;
+  }
+  .print-58mm {
+    width: 58mm;
+    margin: 0 auto;
+    font-size: 10px;
+  }
+}

@@ -54,6 +54,8 @@ interface InvoiceDetailResponse {
     reward_credits_earned?: number;
     reward_credits_redeemed?: number;
     reward_credit_discount?: number;
+    reward_credits_restored?: number;
+    reward_credit_restored_discount?: number;
     investor_discount_percent?: number;
     investor_discount_amount?: number;
     final_total: number;
@@ -727,6 +729,14 @@ export function PurchasesTab({
                     const itemDiscVal = detailCalc.productDiscTotal;
                     const taxVal = Number(inv.tax_amount || 0);
                     const shipVal = Number(inv.shipping_charges || 0);
+                    const rcDiscVal =
+                      Number(inv.reward_credit_discount || 0) > 0
+                        ? Number(inv.reward_credit_discount || 0)
+                        : Number(inv.reward_credit_restored_discount || 0);
+                    const rcCreditsLabel =
+                      Number(inv.reward_credit_discount || 0) > 0
+                        ? `${Number(inv.reward_credits_redeemed || 0)} cr`
+                        : `${Number(inv.reward_credits_restored || 0)} cr · Restored`;
                     const invDiscVal = Number(inv.investor_discount_amount || 0);
                     const paidVal = Math.max(0, Number(inv.paid_amount ?? 0));
                     const isCancelled = (inv.order_status || '').toLowerCase() === 'cancelled';
@@ -779,6 +789,7 @@ export function PurchasesTab({
                             ${orderDiscVal > 0 ? `<div><span>Order Discount:</span><span>- ৳ ${orderDiscVal.toFixed(2)}</span></div>` : ''}
                             ${taxVal > 0 ? `<div><span>Tax:</span><span>+ ৳ ${taxVal.toFixed(2)}</span></div>` : ''}
                             ${shipVal > 0 ? `<div><span>Shipping:</span><span>+ ৳ ${shipVal.toFixed(2)}</span></div>` : ''}
+                            ${rcDiscVal > 0 ? `<div><span>Reward Credit (${esc(rcCreditsLabel)}):</span><span>- ৳ ${rcDiscVal.toFixed(2)}</span></div>` : ''}
                             ${invDiscVal > 0 ? `<div><span>Investor Discount:</span><span>- ৳ ${invDiscVal.toFixed(2)}</span></div>` : ''}
                             <div class="grand"><span>Net Total:</span><span>৳ ${Number(inv.final_total).toFixed(2)}</span></div>
                             <div><span>Paid:</span><span>৳ ${paidVal.toFixed(2)}</span></div>
@@ -1022,15 +1033,25 @@ export function PurchasesTab({
                       </span>
                     </div>
                   )}
-                  {(detail.invoice.reward_credit_discount ?? 0) > 0 && (
+                  {((detail.invoice.reward_credit_discount ?? 0) > 0 ||
+                    (detail.invoice.reward_credit_restored_discount ?? 0) > 0) && (
                     <div className="flex justify-between font-bold text-amber-700">
                       <span>
-                        {bn
-                          ? `রিওয়ার্ড ক্রেডিট ব্যবহৃত (${detail.invoice.reward_credits_redeemed ?? 0} cr)`
-                          : `Reward Credit Used (${detail.invoice.reward_credits_redeemed ?? 0} cr)`}
+                        {(detail.invoice.reward_credit_discount ?? 0) > 0
+                          ? bn
+                            ? `রিওয়ার্ড ক্রেডিট ব্যবহৃত (${detail.invoice.reward_credits_redeemed ?? 0} cr)`
+                            : `Reward Credit Used (${detail.invoice.reward_credits_redeemed ?? 0} cr)`
+                          : bn
+                            ? `রিওয়ার্ড ক্রেডিট ব্যবহৃত (${detail.invoice.reward_credits_restored ?? 0} cr · ফেরতকৃত)`
+                            : `Reward Credit Used (${detail.invoice.reward_credits_restored ?? 0} cr · Restored)`}
                       </span>
                       <span className="tabular-nums">
-                        -{formatMoney(detail.invoice.reward_credit_discount)}
+                        -
+                        {formatMoney(
+                          (detail.invoice.reward_credit_discount ?? 0) > 0
+                            ? detail.invoice.reward_credit_discount
+                            : detail.invoice.reward_credit_restored_discount
+                        )}
                       </span>
                     </div>
                   )}

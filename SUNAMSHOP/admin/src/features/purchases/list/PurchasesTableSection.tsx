@@ -88,6 +88,7 @@ export function PurchasesTableSection({
               {isColVisible('status') && <th className="py-3 px-3.5 font-bold">{isBn ? 'ক্রয়ের অবস্থা' : 'Status'}</th>}
               {isColVisible('payment_status') && <th className="py-3 px-3.5 font-bold">{isBn ? 'পেমেন্ট অবস্থা' : 'Payment'}</th>}
               {isColVisible('total') && <th className="py-3 px-3.5 font-bold text-right">{isBn ? 'সর্বমোট' : 'Total'}</th>}
+              {isColVisible('paid') && <th className="py-3 px-3.5 font-bold text-right">{isBn ? 'পরিশোধিত' : 'Paid'}</th>}
               {isColVisible('due') && <th className="py-3 px-3.5 font-bold text-right">{isBn ? 'বাকি পেমেন্ট' : 'Due'}</th>}
               {isColVisible('added_by') && <th className="py-3 px-3.5 font-bold">{isBn ? 'যোগ করেছেন' : 'Added By'}</th>}
             </tr>
@@ -96,13 +97,13 @@ export function PurchasesTableSection({
           <tbody className="divide-y divide-slate-500/12">
             {isLoading ? (
               <tr>
-                <td colSpan={10} className="py-12 text-center opacity-55">
+                <td colSpan={11} className="py-12 text-center opacity-55">
                   {isBn ? 'লোড হচ্ছে...' : 'Loading purchases...'}
                 </td>
               </tr>
             ) : pagedPurchases.length === 0 ? (
               <tr>
-                <td colSpan={10} className="py-12 text-center opacity-55">
+                <td colSpan={11} className="py-12 text-center opacity-55">
                   {isBn ? 'কোনো ক্রয় রেকর্ড পাওয়া যায়নি।' : 'No purchase records found.'}
                 </td>
               </tr>
@@ -215,7 +216,7 @@ export function PurchasesTableSection({
                     {isColVisible('supplier') && (
                       <td className="py-3 px-3.5">
                         <div className="font-semibold">{p.supplier_business_name || p.supplier_name}</div>
-                        {p.supplier_business_name && p.supplier_name && (
+                        {p.supplier_business_name && p.supplier_name && p.supplier_business_name.trim().toLowerCase() !== p.supplier_name.trim().toLowerCase() && (
                           <div className="text-[11px] opacity-55">{p.supplier_name}</div>
                         )}
                       </td>
@@ -244,6 +245,16 @@ export function PurchasesTableSection({
                     {isColVisible('total') && (
                       <td className="py-3 px-3.5 text-right font-bold ss-num whitespace-nowrap">
                         {formatBDT(Number(p.final_total))}
+                      </td>
+                    )}
+
+                    {isColVisible('paid') && (
+                      <td className="py-3 px-3.5 text-right font-semibold text-emerald-600 ss-num whitespace-nowrap">
+                        {formatBDT(
+                          p.paid_amount !== undefined && p.paid_amount !== null && p.paid_amount !== ''
+                            ? Number(p.paid_amount)
+                            : Math.max(0, Number(p.final_total) - Number(p.due_amount || 0))
+                        )}
                       </td>
                     )}
 
@@ -276,6 +287,11 @@ export function PurchasesTableSection({
                 )}
                 {isColVisible('total') && (
                   <td className="py-3 px-3.5 text-right ss-num">{formatBDT(totalBill)}</td>
+                )}
+                {isColVisible('paid') && (
+                  <td className="py-3 px-3.5 text-right ss-num text-emerald-600">
+                    {formatBDT(Math.max(0, totalBill - totalDue))}
+                  </td>
                 )}
                 {isColVisible('due') && (
                   <td className="py-3 px-3.5 text-right ss-num text-rose-600">{formatBDT(totalDue)}</td>

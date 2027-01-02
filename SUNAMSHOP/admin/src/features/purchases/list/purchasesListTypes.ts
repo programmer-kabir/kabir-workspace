@@ -80,6 +80,7 @@ export function getPurchaseColumns(isBn: boolean) {
     { key: 'status', label: isBn ? 'ক্রয়ের অবস্থা' : 'Purchase Status' },
     { key: 'payment_status', label: isBn ? 'পেমেন্ট অবস্থা' : 'Payment Status' },
     { key: 'total', label: isBn ? 'সর্বমোট বিল' : 'Grand Total' },
+    { key: 'paid', label: isBn ? 'পরিশোধিত' : 'Paid' },
     { key: 'due', label: isBn ? 'বাকি পেমেন্ট' : 'Purchase Due' },
     { key: 'added_by', label: isBn ? 'যোগ করেছেন' : 'Added By' },
   ];
@@ -97,6 +98,7 @@ export function buildPurchasesExportConfig(isBn: boolean, purchases: PurchaseRow
       isBn ? 'ক্রয়ের অবস্থা' : 'Status',
       isBn ? 'পেমেন্ট অবস্থা' : 'Payment Status',
       isBn ? 'সর্বমোট' : 'Total',
+      isBn ? 'পরিশোধিত' : 'Paid',
       isBn ? 'বাকি' : 'Due',
     ],
     rows: purchases.map((p) => [
@@ -107,6 +109,7 @@ export function buildPurchasesExportConfig(isBn: boolean, purchases: PurchaseRow
       p.status,
       p.payment_status,
       p.final_total,
+      p.paid_amount ?? Math.max(0, Number(p.final_total) - Number(p.due_amount || 0)),
       p.due_amount,
     ]),
   };

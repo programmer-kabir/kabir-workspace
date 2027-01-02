@@ -107,6 +107,30 @@ if ($method === 'POST') {
             Response::error('Source and destination accounts cannot be the same.', 422);
         }
 
+        if (CashLedgerService::tablesReady($pdo)) {
+            try {
+                Database::transaction(function (PDO $db) use ($businessId, $accountId, $fromId, $amount, $opDate, $note, $authUser): void {
+                    if ($fromId > 0) {
+                        CashLedgerService::recordTransfer($db, $businessId, $fromId, $accountId, $amount, $opDate, $note !== '' ? $note : 'Deposit', (int) $authUser['id'], null, 'pending');
+                    } else {
+                        CashLedgerService::recordEntry($db, $businessId, [
+                            'direction'    => 'in',
+                            'category'     => 'deposit',
+                            'account_id'   => $accountId,
+                            'amount'       => $amount,
+                            'entry_date'   => $opDate,
+                            'note'         => $note !== '' ? $note : 'Deposit',
+                            'created_by'   => (int) $authUser['id'],
+                            'force_status' => 'pending',
+                        ]);
+                    }
+                });
+            } catch (RuntimeException $e) {
+                Response::error($e->getMessage(), 422);
+            }
+            Response::json(['message' => 'Deposit submitted to Cashbook Approval Queue. Balance updates after approval.', 'approval_status' => 'pending'], 201);
+        }
+
         Database::transaction(function (PDO $db) use ($businessId, $accountId, $fromId, $amount, $opDate, $note, $authUser): void {
             AccountService::validateAccountId($db, $businessId, $accountId, false);
             if ($fromId > 0) {
@@ -160,6 +184,17 @@ if ($method === 'POST') {
         }
         if ($fromId === $toId) {
             Response::error('Cannot transfer funds to the same account.', 422);
+        }
+
+        if (CashLedgerService::tablesReady($pdo)) {
+            try {
+                Database::transaction(function (PDO $db) use ($businessId, $fromId, $toId, $amount, $opDate, $note, $authUser): void {
+                    CashLedgerService::recordTransfer($db, $businessId, $fromId, $toId, $amount, $opDate, $note, (int) $authUser['id'], null, 'pending');
+                });
+            } catch (RuntimeException $e) {
+                Response::error($e->getMessage(), 422);
+            }
+            Response::json(['message' => 'Fund transfer submitted to Cashbook Approval Queue. Balance updates after approval.', 'approval_status' => 'pending'], 201);
         }
 
         Database::transaction(function (PDO $db) use ($businessId, $fromId, $toId, $amount, $opDate, $note, $authUser): void {

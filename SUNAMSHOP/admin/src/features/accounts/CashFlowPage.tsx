@@ -27,6 +27,8 @@ interface CashFlowRow {
   location_name: string | null;
   payment_method: string | null;
   payment_ref_no: string | null;
+  cl_source_ref?: string | null;
+  cl_category?: string | null;
   created_by_name: string | null;
 }
 
@@ -199,7 +201,7 @@ export function CashFlowPage() {
                     <td className="py-2.5 px-3 whitespace-nowrap ss-num"><div className="font-semibold">{dt.date}</div><div className="text-[10.5px] opacity-55">{dt.time}</div></td>
                     <td className="py-2.5 px-3 font-semibold">{r.account_name}</td>
                     <td className="py-2.5 px-3"><div className="font-medium">{r.note || r.sub_type}</div><div className="text-[10.5px] opacity-55">{r.sub_type}{r.location_name ? ` • ${r.location_name}` : ''}</div></td>
-                    <td className="py-2.5 px-3 ss-num">{r.payment_method ? `${r.payment_method} ` : ''}{r.invoice_no || r.ref_no || r.payment_ref_no || ''}</td>
+                    <td className="py-2.5 px-3 ss-num">{r.payment_method ? `${r.payment_method} ` : ''}{r.invoice_no || r.ref_no || r.payment_ref_no || r.cl_source_ref || r.cl_category || ''}</td>
                     <td className="py-2.5 px-3 text-right ss-num text-rose-600 font-semibold">{r.debit > 0 ? formatBDT(r.debit) : '—'}</td>
                     <td className="py-2.5 px-3 text-right ss-num text-emerald-700 font-semibold">{r.credit > 0 ? formatBDT(r.credit) : '—'}</td>
                     <td className="py-2.5 px-3 text-right ss-num font-bold">{formatBDT(r.running_balance)}</td>

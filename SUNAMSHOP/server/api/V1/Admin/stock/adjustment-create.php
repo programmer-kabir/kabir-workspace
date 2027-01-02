@@ -133,6 +133,33 @@ $res = Database::transaction(function (PDO $db) use (
         ]);
     }
 
+    if ($recovered > 0 && class_exists('CashLedgerService') && CashLedgerService::tablesReady($db)) {
+        $recMethod = strtolower(trim((string) ($input['recovery_method'] ?? 'cash')));
+        $recAid = AccountService::resolveAccountId(
+            $db,
+            $businessId,
+            !empty($input['account_id']) ? (int) $input['account_id'] : null,
+            $locationId,
+            $recMethod
+        );
+        if ($recAid !== null && $recAid > 0) {
+            CashLedgerService::recordEntry($db, $businessId, [
+                'direction'      => 'in',
+                'category'       => 'damage_recovery',
+                'account_id'     => $recAid,
+                'transaction_id' => $txId,
+                'source_key'     => 'stk_rec:' . $txId,
+                'source_ref'     => $refNo,
+                'amount'         => round($recovered, 2),
+                'entry_date'     => $txDate,
+                'payment_method' => $recMethod,
+                'note'           => "Stock adjustment recovery ({$refNo}) — {$reason}",
+                'created_by'     => (int) $authUser['id'],
+                'force_status'   => 'approved',
+            ]);
+        }
+    }
+
     return ['id' => $txId, 'ref_no' => $refNo, 'final_total' => $totalAmount];
 });
 

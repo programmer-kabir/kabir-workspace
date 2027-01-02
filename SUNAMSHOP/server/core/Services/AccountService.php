@@ -133,6 +133,17 @@ final class AccountService
         if ($accountId === null || $accountId <= 0 || $amount <= 0.0001 || self::isIgnoredMethod($method)) {
             return;
         }
+        if (class_exists('CashLedgerService') && CashLedgerService::tablesReady($db)) {
+            try {
+                CashLedgerService::assertDateUnlocked($db, $businessId, $accountId, $operationDate);
+            } catch (RuntimeException $e) {
+                if (str_starts_with($e->getMessage(), 'DATE_LOCKED:')) {
+                    $lockedDate = substr($e->getMessage(), strlen('DATE_LOCKED:'));
+                    Response::error("This account is closed & locked through {$lockedDate}. Reopen the daily close or use a later date.", 409);
+                }
+                throw $e;
+            }
+        }
         $type = $direction === 'credit' ? 'credit' : 'debit';
         $db->prepare(
             'INSERT INTO account_transactions (
@@ -154,6 +165,96 @@ final class AccountService
             ':note'   => $note !== '' ? mb_substr($note, 0, 255) : null,
             ':uid'    => $createdBy > 0 ? $createdBy : null,
         ]);
+        $atxId = (int) $db->lastInsertId();
+        if (class_exists('CashLedgerService') && CashLedgerService::tablesReady($db)) {
+            $dir   = $type === 'credit' ? 'in' : 'out';
+            $cat   = $dir === 'in' ? 'due_collection' : 'supplier_payment';
+            $sRef  = null;
+            $pType = null;
+            $pId   = null;
+            $pName = null;
+            $pPhone = null;
+
+            if ($transactionId !== null && $transactionId > 0) {
+                $uNameSql = UserModel::nameExpr('u');
+                $mStmt = $db->prepare(
+                    "SELECT t.type, t.invoice_no, t.ref_no, t.contact_id, c.type AS ctype, {$uNameSql} AS cname, u.phone AS cphone
+                     FROM transactions t
+                     LEFT JOIN contacts c ON c.id = t.contact_id
+                     LEFT JOIN users u ON u.id = c.user_id
+                     WHERE t.id = :id LIMIT 1"
+                );
+                $mStmt->execute([':id' => $transactionId]);
+                $meta = $mStmt->fetch(PDO::FETCH_ASSOC);
+                if ($meta) {
+                    $txType = (string) ($meta['type'] ?? '');
+                    $cat = match ($txType) {
+                        'sell'            => 'sale',
+                        'sell_return'     => 'sell_return',
+                        'purchase'        => 'purchase',
+                        'purchase_return' => 'purchase_return',
+                        'expense'         => 'expense',
+                        default           => $cat,
+                    };
+                    $sRef = trim((string) ($meta['invoice_no'] ?? $meta['ref_no'] ?? '')) ?: null;
+                    if (!empty($meta['contact_id'])) {
+                        $pId    = (int) $meta['contact_id'];
+                        $pType  = ($meta['ctype'] ?? '') === 'supplier' ? 'supplier' : 'customer';
+                        $pName  = trim((string) ($meta['cname'] ?? '')) ?: null;
+                        $pPhone = trim((string) ($meta['cphone'] ?? '')) ?: null;
+                    }
+                }
+            } elseif ($paymentId !== null && $paymentId > 0) {
+                $uNameSql = UserModel::nameExpr('u');
+                $mStmt = $db->prepare(
+                    "SELECT tp.payment_ref_no, tp.contact_id, c.type AS ctype, {$uNameSql} AS cname, u.phone AS cphone
+                     FROM transaction_payments tp
+                     LEFT JOIN contacts c ON c.id = tp.contact_id
+                     LEFT JOIN users u ON u.id = c.user_id
+                     WHERE tp.id = :id LIMIT 1"
+                );
+                $mStmt->execute([':id' => $paymentId]);
+                $meta = $mStmt->fetch(PDO::FETCH_ASSOC);
+                if ($meta) {
+                    $refStr = strtoupper((string) ($meta['payment_ref_no'] ?? ''));
+                    $sRef   = $refStr !== '' ? $refStr : null;
+                    if (str_starts_with($refStr, 'ADV-') && $dir === 'in') {
+                        $cat = 'customer_advance';
+                    }
+                    if (!empty($meta['contact_id'])) {
+                        $pId    = (int) $meta['contact_id'];
+                        $pType  = ($meta['ctype'] ?? '') === 'supplier' ? 'supplier' : 'customer';
+                        $pName  = trim((string) ($meta['cname'] ?? '')) ?: null;
+                        $pPhone = trim((string) ($meta['cphone'] ?? '')) ?: null;
+                    }
+                }
+            }
+
+            CashLedgerService::syncFromAccountTx(
+                $db,
+                $businessId,
+                $atxId,
+                $accountId,
+                $dir,
+                $cat,
+                round($amount, 2),
+                $operationDate,
+                $createdBy > 0 ? $createdBy : null,
+                [
+                    'source_key'             => ($paymentId !== null && $paymentId > 0) ? ('tp:' . $paymentId) : ('atx:' . $atxId),
+                    'source_ref'             => $sRef,
+                    'transaction_id'         => $transactionId,
+                    'transaction_payment_id' => $paymentId,
+                    'party_type'             => $pType,
+                    'party_id'               => $pId,
+                    'party_name'             => $pName,
+                    'party_phone'            => $pPhone,
+                    'payment_method'         => $method,
+                    'note'                   => $note,
+                    'approval_status'        => 'approved',
+                ]
+            );
+        }
     }
 
     /**
@@ -188,6 +289,26 @@ final class AccountService
             ':opdate' => $operationDate ?: date('Y-m-d H:i:s'),
             ':uid'    => $createdBy > 0 ? $createdBy : null,
         ]);
+        $atxId = (int) $db->lastInsertId();
+        if (class_exists('CashLedgerService') && CashLedgerService::tablesReady($db)) {
+            CashLedgerService::syncFromAccountTx(
+                $db,
+                $businessId,
+                $atxId,
+                $accountId,
+                $type === 'credit' ? 'in' : 'out',
+                'opening_balance',
+                round(abs($openingBalance), 2),
+                $operationDate ?: date('Y-m-d H:i:s'),
+                $createdBy > 0 ? $createdBy : null,
+                [
+                    'source_key'      => 'ob:' . $accountId,
+                    'source_ref'      => 'OB-' . $accountId,
+                    'note'            => 'Opening Balance',
+                    'approval_status' => 'approved',
+                ]
+            );
+        }
     }
 
     /**
@@ -197,6 +318,9 @@ final class AccountService
     {
         if ($transactionId <= 0) {
             return;
+        }
+        if (class_exists('CashLedgerService')) {
+            CashLedgerService::deleteByTransaction($db, $businessId, $transactionId);
         }
         $db->prepare(
             'DELETE at FROM account_transactions at
@@ -209,6 +333,9 @@ final class AccountService
     {
         if ($paymentId <= 0) {
             return;
+        }
+        if (class_exists('CashLedgerService')) {
+            CashLedgerService::deleteByPayment($db, $businessId, $paymentId);
         }
         $db->prepare('DELETE FROM account_transactions WHERE business_id = :biz AND transaction_payment_id = :pid')
            ->execute([':biz' => $businessId, ':pid' => $paymentId]);

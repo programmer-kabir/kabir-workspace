@@ -1,4 +1,30 @@
+import { useEffect, useState } from 'react';
+import { Folder } from 'lucide-react';
+import { resolveUploadUrl } from '../../../components/print/receiptTypes';
 import { ActionButtons } from './CatalogMetaShared';
+
+function CategoryThumb({ src, alt }: { src: string | null; alt: string }) {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  return (
+    <div className="h-8 w-8 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-100 flex items-center justify-center">
+      {src && !failed ? (
+        <img
+          src={src}
+          alt={alt}
+          className="h-full w-full object-cover"
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        <Folder className="h-3.5 w-3.5 text-slate-400" />
+      )}
+    </div>
+  );
+}
 
 export interface DeleteCategoryTarget {
   id: number;
@@ -60,6 +86,8 @@ export function CategoryTableBody({
             const id = Number(r.id);
             const isSub = Number(r.parent_id ?? 0) > 0;
             const isDropTarget = !isSub && dragOverId === id && draggingId !== id;
+            const rawImg = typeof r.image === 'string' ? r.image.trim() : '';
+            const imgSrc = resolveUploadUrl(rawImg);
             return (
               <tr
                 key={id}
@@ -109,6 +137,7 @@ export function CategoryTableBody({
                         Sub
                       </span>
                     )}
+                    <CategoryThumb src={imgSrc} alt={String(r.name ?? '')} />
                     <span className={isSub ? 'font-medium text-slate-700' : 'font-bold text-slate-900'}>
                       {String(r.name)}
                     </span>

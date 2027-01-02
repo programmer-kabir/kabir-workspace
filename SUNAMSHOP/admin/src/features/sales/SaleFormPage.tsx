@@ -114,6 +114,7 @@ export function SaleFormPage() {
           rcApplied={f.rcApplied}
           isBn={isBn}
           isEdit={f.isEdit}
+          initialStatus={f.initialStatus}
           status={f.status}
           saving={f.saving}
           itemsGross={f.itemsGross}

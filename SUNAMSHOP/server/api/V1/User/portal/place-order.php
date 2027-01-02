@@ -330,6 +330,17 @@ $result = Database::transaction(function (PDO $db) use (
         ]);
     }
 
+    // Auto-clear server-side cart for this customer after order succeeds
+    try {
+        $hasCartTbl = (bool) $db->query("SHOW TABLES LIKE 'user_carts'")->fetchColumn();
+        if ($hasCartTbl) {
+            $db->prepare('DELETE FROM user_carts WHERE business_id = :biz AND user_id = :uid')
+               ->execute([':biz' => $businessId, ':uid' => $userId]);
+        }
+    } catch (Throwable) {
+        // Non-blocking cleanup
+    }
+
     return [
         'transaction_id'            => $txId,
         'invoice_no'                => $invoiceNo,

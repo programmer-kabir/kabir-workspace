@@ -27,10 +27,13 @@ interface InvestorEntryFieldsProps {
   isBn: boolean;
   entryMode: EntryMode;
   form: EntryFormState;
+  accounts: { id: number; name: string }[];
+  accountId: string;
   bankName: string;
   transactionId: string;
   aiScanning: boolean;
   onField: <K extends keyof EntryFormState>(key: K, val: EntryFormState[K]) => void;
+  onAccountIdChange: (val: string) => void;
   onBankNameChange: (val: string) => void;
   onTransactionIdChange: (val: string) => void;
   onAiPassport: (f: File) => void;
@@ -41,10 +44,13 @@ export function InvestorEntryFields({
   isBn,
   entryMode,
   form,
+  accounts,
+  accountId,
   bankName,
   transactionId,
   aiScanning,
   onField,
+  onAccountIdChange,
   onBankNameChange,
   onTransactionIdChange,
   onAiPassport,
@@ -227,7 +233,7 @@ export function InvestorEntryFields({
 
         {entryMode !== 'lead' && (
           <>
-            <div className={form.paymentMethod === 'cash' ? 'sm:col-span-2' : ''}>
+            <div>
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                 {isBn ? 'পেমেন্ট মাধ্যম *' : 'Payment Method *'}
               </label>
@@ -244,6 +250,21 @@ export function InvestorEntryFields({
                 ]}
               />
             </div>
+
+            {(entryMode === 'approved' || entryMode === 'confirm_lead') && (
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  {isBn ? 'যে অ্যাকাউন্টে জমা হবে (Cash/Bank) *' : 'Deposit To Account *'}
+                </label>
+                <SelectField
+                  value={accountId}
+                  onChange={onAccountIdChange}
+                  searchable={accounts.length > 5}
+                  placeholder={isBn ? 'অ্যাকাউন্ট নির্বাচন করুন' : 'Select payment account'}
+                  options={accounts.map((a) => ({ value: String(a.id), label: a.name }))}
+                />
+              </div>
+            )}
 
             {form.paymentMethod !== 'cash' && (
               <>

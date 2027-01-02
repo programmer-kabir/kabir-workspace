@@ -190,12 +190,37 @@ $res = Database::transaction(function (PDO $db) use ($businessId, $authUser, $lo
             ':note'    => trim((string) ($input['payment_note'] ?? '')),
             ':uid'     => $authUser['id'],
         ]);
-        AccountService::recordPaymentEntry(
-            $db, $businessId, $accountId, $txId, (int) $db->lastInsertId(), $appliedPay,
-            $payMethod, 'debit', $paidOn,
-            trim((string) ($input['payment_note'] ?? '')) !== '' ? trim((string) ($input['payment_note'] ?? '')) : "Expense {$refNo}",
-            (int) $authUser['id']
-        );
+        $payId = (int) $db->lastInsertId();
+        $expNote = trim((string) ($input['payment_note'] ?? '')) !== '' ? trim((string) ($input['payment_note'] ?? '')) : "Expense {$refNo}";
+        if (
+            $accountId !== null && $accountId > 0
+            && class_exists('CashLedgerService')
+            && CashLedgerService::tablesReady($db)
+            && CashLedgerService::requiresApproval($db, $businessId, 'expense', $appliedPay)
+        ) {
+            CashLedgerService::recordEntry($db, $businessId, [
+                'direction'              => 'out',
+                'category'               => 'expense',
+                'account_id'             => $accountId,
+                'transaction_id'         => $txId,
+                'transaction_payment_id' => $payId,
+                'source_key'             => 'tp:' . $payId,
+                'source_ref'             => $refNo,
+                'amount'                 => $appliedPay,
+                'entry_date'             => $paidOn,
+                'payment_method'         => $payMethod,
+                'note'                   => $expNote,
+                'created_by'             => (int) $authUser['id'],
+                'force_status'           => 'pending',
+            ]);
+        } else {
+            AccountService::recordPaymentEntry(
+                $db, $businessId, $accountId, $txId, $payId, $appliedPay,
+                $payMethod, 'debit', $paidOn,
+                $expNote,
+                (int) $authUser['id']
+            );
+        }
 
         SalesService::recordRegisterMovement($db, $businessId, (int) $authUser['id'], $txId, $appliedPay, $payMethod, 'expense');
     }

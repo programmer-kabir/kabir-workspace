@@ -1,6 +1,7 @@
 import React from 'react';
 import { Upload } from 'lucide-react';
 import { SelectField } from '../../../components/ui/SelectField';
+import { resolveUploadUrl } from '../../../components/print/receiptTypes';
 
 interface BusinessProfileExtrasProps {
   isBn: boolean;
@@ -125,7 +126,7 @@ export function BusinessProfileExtras({
           {Boolean(biz.logo) && (
             <div className="w-16 h-16 rounded-xl border border-slate-500/20 bg-white p-1.5 flex items-center justify-center shrink-0">
               <img
-                src={`/${String(biz.logo)}`}
+                src={resolveUploadUrl(String(biz.logo)) ?? undefined}
                 alt="Business logo"
                 className="max-w-full max-h-full object-contain"
               />

@@ -107,7 +107,9 @@ export function ContactTableRow({
                 )}
               </div>
               <div className="text-[11px] opacity-55 truncate max-w-[240px]">
-                {c.supplier_business_name ||
+                {(c.supplier_business_name && c.supplier_business_name.trim().toLowerCase() !== (c.name || '').trim().toLowerCase()
+                  ? c.supplier_business_name
+                  : '') ||
                   c.city ||
                   (c.is_default
                     ? isBn

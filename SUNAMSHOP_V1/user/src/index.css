@@ -1,0 +1,310 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: 'Plus Jakarta Sans', 'Hind Siliguri', system-ui, -apple-system, sans-serif;
+    background-color: #eef2f9;
+    color: #0f172a;
+    overflow-x: hidden;
+  }
+}
+
+/* =========================================================
+   SunamShop User Portal — Luxury 3D Depth Design System
+   Pure GPU-accelerated CSS: zero heavy JS / 60fps mobile
+   ========================================================= */
+
+.ss-canvas {
+  background:
+    radial-gradient(900px 520px at 8% -6%, rgba(99, 102, 241, 0.14), transparent 62%),
+    radial-gradient(760px 460px at 96% 8%, rgba(16, 185, 129, 0.11), transparent 60%),
+    radial-gradient(640px 480px at 52% 102%, rgba(56, 189, 248, 0.10), transparent 62%),
+    linear-gradient(180deg, #f1f5fc 0%, #eaf0fa 50%, #f2f5fb 100%);
+}
+
+/* Deep midnight-obsidian executive sidebar matching Admin DNA */
+.ss-sidebar-dark {
+  background:
+    radial-gradient(360px 260px at 20% 0%, rgba(99, 102, 241, 0.24), transparent 65%),
+    radial-gradient(300px 240px at 90% 95%, rgba(16, 185, 129, 0.14), transparent 65%),
+    linear-gradient(180deg, #0b1224 0%, #0f172a 55%, #0c1428 100%);
+  box-shadow: 12px 0 38px -18px rgba(2, 6, 23, 0.45);
+}
+
+.ss-nav-active {
+  background: linear-gradient(135deg, #4f46e5 0%, #2563eb 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    0 10px 24px -8px rgba(59, 130, 246, 0.65);
+}
+
+/* Tactile 3D elevated card */
+.ss-card-3d {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(248, 250, 255, 0.96) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.95) inset,
+    0 -1px 0 rgba(148, 163, 184, 0.16) inset,
+    0 2px 6px rgba(15, 23, 42, 0.04),
+    0 14px 30px -14px rgba(30, 41, 59, 0.14);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease, border-color 0.22s ease;
+}
+
+.ss-card-3d-hover:hover {
+  transform: translateY(-4px);
+  border-color: rgba(165, 180, 252, 0.85);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 1) inset,
+    0 6px 14px rgba(15, 23, 42, 0.06),
+    0 24px 44px -16px rgba(79, 70, 229, 0.22);
+}
+
+/* Frosted glass surface */
+.ss-glass {
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border-color: rgba(255, 255, 255, 0.85);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 10px 28px -18px rgba(15, 23, 42, 0.18);
+}
+
+/* Floating mobile 3D glass dock */
+.ss-dock-3d {
+  background: rgba(15, 23, 42, 0.90);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 18px 40px -10px rgba(2, 6, 23, 0.45);
+}
+
+/* 3D metallic luxury hero / Investor card with sheen sweep */
+.ss-hero-3d {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(520px 240px at 88% -15%, rgba(99, 102, 241, 0.42), transparent 60%),
+    radial-gradient(420px 240px at 10% 115%, rgba(16, 185, 129, 0.28), transparent 60%),
+    linear-gradient(135deg, #0b1224 0%, #162044 52%, #0e172a 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 22px 48px -18px rgba(15, 23, 42, 0.48);
+}
+
+.ss-metal-wrap {
+  perspective: 1100px;
+}
+
+.ss-metal-card {
+  position: relative;
+  overflow: hidden;
+  transform-style: preserve-3d;
+  background:
+    radial-gradient(420px 220px at 85% 0%, rgba(129, 140, 248, 0.38), transparent 60%),
+    radial-gradient(320px 220px at 10% 100%, rgba(16, 185, 129, 0.30), transparent 60%),
+    linear-gradient(135deg, #090e1c 0%, #172047 48%, #0b1329 100%);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.35),
+    0 24px 52px -18px rgba(15, 23, 42, 0.55);
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.32s ease;
+}
+
+.ss-metal-card:hover {
+  transform: rotateX(2.5deg) rotateY(-2.5deg) translateY(-4px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 32px 64px -20px rgba(79, 70, 229, 0.42);
+}
+
+.ss-metal-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    115deg,
+    transparent 28%,
+    rgba(255, 255, 255, 0.14) 46%,
+    rgba(255, 255, 255, 0.04) 54%,
+    transparent 70%
+  );
+  transform: translateX(-120%);
+  animation: ss-shine 6.5s ease-in-out infinite;
+}
+
+/* Tactile 3D push buttons */
+.ss-btn-3d {
+  background: linear-gradient(180deg, #6366f1 0%, #4f46e5 55%, #3b47d6 100%);
+  color: #fff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+    0 4px 0 #2e2a8f,
+    0 12px 24px -8px rgba(79, 70, 229, 0.55);
+  transition: transform 0.14s ease, box-shadow 0.14s ease, filter 0.14s ease;
+}
+
+.ss-btn-3d:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 5px 0 #2e2a8f,
+    0 16px 30px -10px rgba(79, 70, 229, 0.62);
+}
+
+.ss-btn-3d:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    0 2px 0 #2e2a8f,
+    0 6px 14px -6px rgba(79, 70, 229, 0.5);
+}
+
+.ss-btn-dark-3d {
+  background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
+  color: #fff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 3px 0 #020617,
+    0 10px 18px -8px rgba(15, 23, 42, 0.42);
+  transition: transform 0.14s ease, box-shadow 0.14s ease, background 0.18s ease;
+}
+
+.ss-btn-dark-3d:hover:not(:disabled) {
+  background: linear-gradient(180deg, #6366f1 0%, #4f46e5 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    0 3px 0 #312e81,
+    0 12px 22px -8px rgba(79, 70, 229, 0.5);
+}
+
+.ss-btn-dark-3d:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 1px 0 #020617;
+}
+
+/* 3D icon badge squircle */
+.ss-icon-3d {
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.55),
+    inset 0 -2px 4px rgba(15, 23, 42, 0.12),
+    0 8px 18px -6px rgba(15, 23, 42, 0.18);
+}
+
+/* Elevated product showcase pedestal */
+.ss-stage-3d {
+  background:
+    radial-gradient(140px 90px at 50% 62%, rgba(99, 102, 241, 0.11), transparent 70%),
+    linear-gradient(180deg, #f8faff 0%, #eef2fb 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 -6px 14px -8px rgba(30, 41, 59, 0.10);
+}
+
+.ss-chip-gold {
+  background: linear-gradient(135deg, #fde68a 0%, #f59e0b 45%, #fef3c7 100%);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.8), 0 4px 10px -2px rgba(245, 158, 11, 0.45);
+}
+
+/* Scrollbar helpers */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@keyframes ss-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes ss-sheet-up {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ss-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ss-shine {
+  0%, 72% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(130%);
+  }
+}
+
+@keyframes ss-float {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+.ss-fade-up {
+  animation: ss-fade-up 0.28s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.ss-sheet-up {
+  animation: ss-sheet-up 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ss-toast-in {
+  animation: ss-toast-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ss-float-slow {
+  animation: ss-float 5.5s ease-in-out infinite;
+}
+
+.ss-delay-1 { animation-delay: 55ms; }
+.ss-delay-2 { animation-delay: 110ms; }
+.ss-delay-3 { animation-delay: 165ms; }
+.ss-delay-4 { animation-delay: 220ms; }
+
+.ss-due-glow {
+  border-color: rgba(251, 113, 133, 0.55) !important;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.95) inset,
+    0 14px 32px -12px rgba(225, 29, 72, 0.25) !important;
+}
+
+.ss-ok-glow {
+  border-color: rgba(52, 211, 153, 0.45) !important;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.95) inset,
+    0 14px 32px -12px rgba(16, 185, 129, 0.20) !important;
+}

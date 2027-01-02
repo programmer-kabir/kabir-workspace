@@ -60,11 +60,12 @@ if ($brandId > 0) {
     $params[':brand'] = $brandId;
 }
 if ($q !== '') {
-    $sql .= ' AND (p.name LIKE :q1 OR p.sku LIKE :q2 OR v.sub_sku LIKE :q3)';
+    $sql .= ' AND (p.name LIKE :q1 OR p.name_en LIKE :q4 OR p.sku LIKE :q2 OR v.sub_sku LIKE :q3)';
     $like = '%' . $q . '%';
     $params[':q1'] = $like;
     $params[':q2'] = $like;
     $params[':q3'] = $like;
+    $params[':q4'] = $like;
 }
 
 $sql .= " ORDER BY p.name ASC LIMIT {$limit}";

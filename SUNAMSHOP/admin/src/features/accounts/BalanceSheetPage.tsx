@@ -8,7 +8,8 @@ import { formatBDT } from '../../lib/formatters';
 
 interface BalanceSheetRes {
   end_date: string;
-  liabilities: { supplier_due: number; customer_advance: number; total: number };
+  liabilities: { supplier_due: number; customer_advance: number; hawlat_payable?: number; total: number };
+  equity?: { investor_net_capital: number; owner_net_capital: number };
   assets: {
     customer_due: number;
     supplier_advance: number;
@@ -93,6 +94,10 @@ export function BalanceSheetPage() {
                   <span>{isBn ? 'কাস্টমার অগ্রিম (Customer Advance)' : 'Customer Advance'}</span>
                   <span className="font-bold ss-num">{formatBDT(data?.liabilities.customer_advance ?? 0)}</span>
                 </div>
+                <div className="flex justify-between px-5 py-3">
+                  <span>{isBn ? 'বাকি হাওলাত (Hawlat Payable)' : 'Hawlat Payable (Personal Loans)'}</span>
+                  <span className="font-bold ss-num text-violet-700">{formatBDT(data?.liabilities.hawlat_payable ?? 0)}</span>
+                </div>
               </div>
               <div className="bg-rose-50/60 px-5 py-3 border-t border-rose-200 flex justify-between font-extrabold text-sm text-rose-800">
                 <span>{isBn ? 'মোট দায়' : 'Total Liabilities'}</span>
@@ -146,6 +151,24 @@ export function BalanceSheetPage() {
               </div>
             </div>
           </div>
+
+          {data?.equity && (
+            <div className="bg-white rounded-2xl border border-indigo-200 shadow-2xs overflow-hidden text-xs">
+              <div className="bg-indigo-50 px-5 py-2.5 border-b border-indigo-200 font-bold text-indigo-800">
+                {isBn ? 'মূলধন ও মালিকানা উৎস (Capital & Equity Sources)' : 'Capital & Equity Sources'}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
+                <div className="flex justify-between px-5 py-3">
+                  <span>{isBn ? 'ইনভেস্টর নিট মূলধন (Investor Net Capital)' : 'Investor Net Capital'}</span>
+                  <span className="font-bold ss-num text-indigo-700">{formatBDT(data.equity.investor_net_capital ?? 0)}</span>
+                </div>
+                <div className="flex justify-between px-5 py-3">
+                  <span>{isBn ? 'মালিকের নিট জমা (Owner Net Capital)' : 'Owner Net Capital'}</span>
+                  <span className="font-bold ss-num text-blue-700">{formatBDT(data.equity.owner_net_capital ?? 0)}</span>
+                </div>
+              </div>
+            </div>
+          )}
 
           <div className="bg-white rounded-2xl border border-slate-500/15 p-5 shadow-2xs flex flex-wrap items-center justify-between gap-2">
             <div>

@@ -229,11 +229,23 @@ export function ExpensesListTable({
 
                   {isColVisible('status') && (
                     <td className="py-3 px-3.5 whitespace-nowrap">
-                      <span
-                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${expenseStatusBadge(r.payment_status)}`}
-                      >
-                        {r.payment_status}
-                      </span>
+                      <div className="flex flex-col items-start gap-1">
+                        <span
+                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${expenseStatusBadge(r.payment_status)}`}
+                        >
+                          {r.payment_status}
+                        </span>
+                        {r.cash_approval_status === 'pending' && (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9.5px] font-bold border border-amber-300 bg-amber-50 text-amber-800">
+                            {isBn ? 'ক্যাশ অনুমোদন বাকি' : 'Pending Cash Approval'}
+                          </span>
+                        )}
+                        {r.cash_approval_status === 'rejected' && (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9.5px] font-bold border border-rose-300 bg-rose-50 text-rose-700">
+                            {isBn ? 'ক্যাশ বাতিলকৃত' : 'Cash Rejected'}
+                          </span>
+                        )}
+                      </div>
                     </td>
                   )}
 

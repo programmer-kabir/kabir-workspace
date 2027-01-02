@@ -25,15 +25,31 @@ export function useSaleForm(isBn: boolean, id?: string) {
   const [searchParams] = useSearchParams();
 
   const queryStatus = searchParams.get('status') ?? 'final';
-  const [status, setStatus] = useState<string>(queryStatus);
+  const [status, setStatusState] = useState<string>(queryStatus);
+  const [initialStatus, setInitialStatus] = useState<string>(queryStatus);
   useEffect(() => {
-    if (!isEdit) setStatus(queryStatus);
+    if (!isEdit) {
+      setStatusState(queryStatus);
+      setInitialStatus(queryStatus);
+    }
   }, [queryStatus, isEdit]);
 
   const [locationId, setLocationId] = useState<number>(() => locations[0]?.id ?? 1);
   const [contactId, setContactId] = useState<number>(0);
   const [commissionAgent, setCommissionAgent] = useState('');
   const [invoiceNo, setInvoiceNo] = useState('');
+
+  const setStatus = (nextStatus: string) => {
+    setStatusState(nextStatus);
+    if (
+      isEdit &&
+      initialStatus !== 'final' &&
+      nextStatus === 'final' &&
+      /^(DR|QT)-/i.test(invoiceNo.trim())
+    ) {
+      setInvoiceNo('');
+    }
+  };
   const [txDate, setTxDate] = useState(() => toLocalDateTimeInput());
   const [lines, setLines] = useState<SaleLine[]>([]);
 
@@ -111,7 +127,9 @@ export function useSaleForm(isBn: boolean, id?: string) {
   useEffect(() => {
     if (!editRes?.sale) return;
     const s = editRes.sale;
-    setStatus(String(s.status ?? 'final'));
+    const loadedStatus = String(s.status ?? 'final');
+    setInitialStatus(loadedStatus);
+    setStatusState(loadedStatus);
     setLocationId(Number(s.location_id ?? 1));
     setContactId(Number(s.contact_id ?? 1));
     setCommissionAgent(s.commission_agent ? String(s.commission_agent) : '');
@@ -260,6 +278,7 @@ export function useSaleForm(isBn: boolean, id?: string) {
     setSaving(true);
     setError(null);
     try {
+      const allowInlinePayment = !isEdit || initialStatus !== 'final';
       const paidVal =
         status !== 'final' || mode === 'due'
           ? 0
@@ -280,7 +299,7 @@ export function useSaleForm(isBn: boolean, id?: string) {
             delivered_to: deliveredTo || null, additional_notes: saleNote, staff_note: staffNote,
             ...(effectiveCouponCode ? { coupon_code: effectiveCouponCode } : {}),
             ...(rcApplied > 0 ? { reward_credits_to_use: rcApplied } : {}),
-            ...(isEdit ? {} : {
+            ...(!allowInlinePayment ? {} : {
               save_mode: mode === 'due' ? 'due' : undefined, paid_amount: paidVal,
               payment_method: payMethod, account_id: accountId ? Number(accountId) : null, paid_on: paidOn, payment_note: payNote,
             }),
@@ -335,7 +354,7 @@ export function useSaleForm(isBn: boolean, id?: string) {
   };
 
   return {
-    isEdit, locations, navigate, status, setStatus, locationId, setLocationId, contactId, setContactId,
+    isEdit, initialStatus, locations, navigate, status, setStatus, locationId, setLocationId, contactId, setContactId,
     commissionAgent, setCommissionAgent, invoiceNo, setInvoiceNo, txDate, setTxDate, lines, setLines,
     discType, setDiscType, discAmount, setDiscAmount, orderTaxId, setOrderTaxId, shippingCharges, setShippingCharges,
     shippingStatus, setShippingStatus, shippingDetails, setShippingDetails, deliveredTo, setDeliveredTo,

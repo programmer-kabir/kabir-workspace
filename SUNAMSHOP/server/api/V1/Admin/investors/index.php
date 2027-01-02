@@ -374,10 +374,38 @@ if ($method === 'POST') {
             ':verified_by'    => $adminId,
         ]);
 
+        // Sync confirmed investor capital into Master Cashbook & Payment Account
+        $bizId = (int) ($user['business_id'] ?? 1);
+        $rawAccountId = isset($body['account_id']) ? (int) $body['account_id'] : 0;
+        if (class_exists('CashLedgerService') && CashLedgerService::tablesReady($pdo)) {
+            $resolveMethod = $paymentMethod === 'bank_deposit' ? 'bank_transfer' : $paymentMethod;
+            $depositAccountId = AccountService::resolveAccountId($pdo, $bizId, $rawAccountId > 0 ? $rawAccountId : null, null, $resolveMethod);
+            if ($depositAccountId !== null && $depositAccountId > 0) {
+                CashLedgerService::recordEntry($pdo, $bizId, [
+                    'direction'      => 'in',
+                    'category'       => 'investor_capital',
+                    'account_id'     => $depositAccountId,
+                    'source_key'     => 'inv_cap:' . $investorId,
+                    'source_ref'     => $slotCode,
+                    'party_type'     => 'investor',
+                    'party_id'       => $investorId,
+                    'party_name'     => $fullName,
+                    'party_phone'    => $phone,
+                    'amount'         => $perSlotAmount,
+                    'entry_date'     => date('Y-m-d H:i:s'),
+                    'payment_method' => $resolveMethod,
+                    'note'           => "Investor Share Confirmed ({$slotCode}) — {$transactionId}",
+                    'created_by'     => $adminId,
+                    'force_status'   => 'approved',
+                ]);
+            }
+        }
+
         InvestorService::writeAuditLog($pdo, $adminId, 'admin_offline_entry', $investorId, [
             'slot_code'      => $slotCode,
             'payment_method' => $paymentMethod,
             'transaction_id' => $transactionId,
+            'account_id'     => $rawAccountId > 0 ? $rawAccountId : null,
         ]);
 
         $pdo->commit();

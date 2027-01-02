@@ -1,5 +1,6 @@
 import { DollarSign, ExternalLink, Trash2 } from 'lucide-react';
 import { formatBDDateTime, formatBDT } from '../../../lib/formatters';
+import { resolveUploadUrl } from '../../../components/print/receiptTypes';
 import { DataTablePagination, DataTableToolbar } from '../../../components/ui/DataTableToolbar';
 import {
   buildPurchaseReturnsExportConfig,
@@ -180,9 +181,9 @@ export function PurchaseReturnsTable({
 
                     {isColVisible('document') && (
                       <td className="py-3 px-3.5 whitespace-nowrap">
-                        {r.document ? (
+                        {r.document && resolveUploadUrl(r.document) ? (
                           <a
-                            href={r.document.startsWith('http') || r.document.startsWith('/') ? r.document : `/${r.document}`}
+                            href={resolveUploadUrl(r.document) ?? undefined}
                             target="_blank"
                             rel="noopener noreferrer"
                             style={{ color: 'var(--ss-accent)' }}

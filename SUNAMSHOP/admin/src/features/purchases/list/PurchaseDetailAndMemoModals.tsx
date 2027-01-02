@@ -134,29 +134,50 @@ export function PurchaseDetailAndMemoModals({
               </div>
             )}
 
-            <div className="flex items-center justify-between pt-2 border-t border-slate-500/15">
-              <div className="flex items-center gap-4 ss-num">
-                <span>
-                  {isBn ? 'মোট বিল:' : 'Grand Total:'}{' '}
-                  <strong>{formatBDT(Number(detail.purchase.final_total))}</strong>
-                </span>
-                <span className="text-rose-600">
-                  {isBn ? 'বাকি:' : 'Due:'}{' '}
-                  <strong>{formatBDT(Number(detail.purchase.due_amount ?? 0))}</strong>
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={onCloseDetail}
-                style={{
-                  backgroundColor: 'var(--ss-accent)',
-                  color: 'var(--ss-sidebar-active-text)',
-                }}
-                className="px-4 py-2 rounded-xl font-semibold cursor-pointer"
-              >
-                {isBn ? 'বন্ধ করুন' : 'Close'}
-              </button>
-            </div>
+            {(() => {
+              const grandTotal = Number(detail.purchase.final_total ?? 0);
+              const paymentsSum = (detail.payments ?? []).reduce(
+                (sum, pay) => sum + Number(pay.amount ?? 0),
+                0
+              );
+              const paidAmount =
+                detail.purchase.paid_amount !== undefined && detail.purchase.paid_amount !== null
+                  ? Number(detail.purchase.paid_amount)
+                  : paymentsSum;
+              const dueAmount =
+                detail.purchase.due_amount !== undefined && detail.purchase.due_amount !== null
+                  ? Number(detail.purchase.due_amount)
+                  : Math.max(0, grandTotal - paidAmount);
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-500/15">
+                  <div className="flex flex-wrap items-center gap-4 ss-num">
+                    <span>
+                      {isBn ? 'মোট বিল:' : 'Grand Total:'}{' '}
+                      <strong>{formatBDT(grandTotal)}</strong>
+                    </span>
+                    <span className="text-emerald-600">
+                      {isBn ? 'পরিশোধিত:' : 'Paid:'}{' '}
+                      <strong>{formatBDT(paidAmount)}</strong>
+                    </span>
+                    <span className={dueAmount > 0 ? 'text-rose-600' : 'text-emerald-600'}>
+                      {isBn ? 'বাকি:' : 'Due:'}{' '}
+                      <strong>{formatBDT(dueAmount)}</strong>
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onCloseDetail}
+                    style={{
+                      backgroundColor: 'var(--ss-accent)',
+                      color: 'var(--ss-sidebar-active-text)',
+                    }}
+                    className="px-4 py-2 rounded-xl font-semibold cursor-pointer"
+                  >
+                    {isBn ? 'বন্ধ করুন' : 'Close'}
+                  </button>
+                </div>
+              );
+            })()}
           </div>
         )}
       </Modal>

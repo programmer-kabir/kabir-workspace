@@ -1,4 +1,4 @@
-const LIVE_ORIGIN = 'https://api.sunamshop.com';
+const LIVE_ORIGIN = 'https://api.sunam.shop';
 const DEV_TARGET_KEY = 'sunamshop_dev_api_target';
 export const ADMIN_TOKEN_KEY = 'sunamshop_admin_token';
 const TOKEN_KEY = ADMIN_TOKEN_KEY;
@@ -11,9 +11,10 @@ export function getDevApiTarget(): 'local' | 'live' {
 }
 
 function resolveApiOrigin(target: 'local' | 'live'): string {
-  return isDevMode && target === 'live'
-    ? LIVE_ORIGIN
-    : String(import.meta.env.VITE_API_ORIGIN ?? '').replace(/\/+$/, '');
+  if (isDevMode) {
+    return target === 'live' ? LIVE_ORIGIN : '';
+  }
+  return String(import.meta.env.VITE_API_ORIGIN ?? '').replace(/\/+$/, '');
 }
 
 export function setDevApiTarget(target: 'local' | 'live'): void {

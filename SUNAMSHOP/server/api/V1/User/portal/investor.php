@@ -81,6 +81,7 @@ try {
          FROM investor_profit_payouts p
          INNER JOIN investor_profit_distributions d ON d.id = p.distribution_id
          WHERE p.investor_id = :iid
+           AND p.status = 'paid'
          ORDER BY d.end_date DESC, p.id DESC
          LIMIT 60"
     );

@@ -4,6 +4,7 @@ import {
   BarChart3,
   Bell,
   BookOpen,
+  Coins,
   FileText,
   Landmark,
   LayoutDashboard,
@@ -38,6 +39,7 @@ export const ICONS: Record<string, React.ComponentType<{ className?: string }>> 
   Landmark,
   Bell,
   BookOpen,
+  Coins,
 };
 
 export const FONT_SCALES = [

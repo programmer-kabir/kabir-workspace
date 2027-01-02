@@ -22,6 +22,7 @@ export interface ExpenseRow {
   final_total: string;
   paid_amount: string;
   payment_due: number;
+  cash_approval_status?: 'pending' | 'approved' | 'rejected' | 'cancelled' | null;
   expense_for_name: string | null;
   contact_name: string | null;
   additional_notes: string | null;

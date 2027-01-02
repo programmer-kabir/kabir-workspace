@@ -17,6 +17,7 @@ interface SalePaymentSummaryCardProps {
   rcApplied?: number;
   isBn: boolean;
   isEdit: boolean;
+  initialStatus?: string;
   status: string;
   saving: boolean;
   itemsGross: number;
@@ -49,6 +50,7 @@ export function SalePaymentSummaryCard({
   rcApplied = 0,
   isBn,
   isEdit,
+  initialStatus = 'final',
   status,
   saving,
   itemsGross,
@@ -73,14 +75,15 @@ export function SalePaymentSummaryCard({
   onSave,
 }: SalePaymentSummaryCardProps) {
   const { data: paymentAccounts = [] } = usePaymentAccounts();
+  const canPayInline = status === 'final' && (!isEdit || initialStatus !== 'final');
   const didAutoMatchRef = useRef(false);
   useEffect(() => {
-    if (!isEdit && !didAutoMatchRef.current && paymentAccounts.length > 0 && !accountId) {
+    if (canPayInline && !didAutoMatchRef.current && paymentAccounts.length > 0 && !accountId) {
       didAutoMatchRef.current = true;
       const matched = matchPaymentAccountId(paymentAccounts, payMethod);
       if (matched) setAccountId(matched);
     }
-  }, [isEdit, paymentAccounts, payMethod, accountId, setAccountId]);
+  }, [canPayInline, paymentAccounts, payMethod, accountId, setAccountId]);
   return (
     <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-500/15 shadow-2xs p-5 space-y-4">
       <h2 className="text-sm font-bold flex items-center gap-2">
@@ -141,7 +144,7 @@ export function SalePaymentSummaryCard({
         </div>
       </div>
 
-      {status === 'final' && !isEdit && (
+      {canPayInline && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
           <div>
             <label className="block font-semibold opacity-75 mb-1">
@@ -226,7 +229,7 @@ export function SalePaymentSummaryCard({
       )}
 
       <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-500/12">
-        {status === 'final' && !isEdit && (
+        {canPayInline && (
           <>
             <button
               type="button"

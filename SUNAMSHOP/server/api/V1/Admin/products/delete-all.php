@@ -14,7 +14,20 @@ $businessId = (int) $authUser['business_id'];
 
 try {
     $result = Database::transaction(function (PDO $db) use ($businessId): array {
-        // Delete linked account ledger rows BEFORE removing payments/transactions
+        // Delete linked cash_ledger & account ledger rows BEFORE removing payments/transactions
+        if (class_exists('CashLedgerService') && CashLedgerService::tablesReady($db)) {
+            $db->prepare(
+                "DELETE cl FROM cash_ledger cl
+                 LEFT JOIN transactions t ON t.id = cl.transaction_id
+                 LEFT JOIN transaction_payments tp ON tp.id = cl.transaction_payment_id
+                 LEFT JOIN transactions t2 ON t2.id = tp.transaction_id
+                 WHERE cl.business_id = :biz
+                   AND (
+                     (t.business_id = :biz2 AND t.type IN ('sell', 'purchase', 'sell_return', 'purchase_return', 'stock_adjustment', 'opening_stock', 'stock_transfer'))
+                     OR (t2.business_id = :biz3 AND t2.type IN ('sell', 'purchase', 'sell_return', 'purchase_return', 'stock_adjustment', 'opening_stock', 'stock_transfer'))
+                   )"
+            )->execute([':biz' => $businessId, ':biz2' => $businessId, ':biz3' => $businessId]);
+        }
         $db->prepare(
             "DELETE atx FROM account_transactions atx
              LEFT JOIN transactions t ON t.id = atx.transaction_id

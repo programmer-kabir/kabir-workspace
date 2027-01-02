@@ -98,9 +98,27 @@ if (!empty($expenses)) {
         $linesByTx[(int) $line['transaction_id']][] = $line;
     }
 
+    $approvalByTx = [];
+    if (class_exists('CashLedgerService') && CashLedgerService::tablesReady($pdo)) {
+        $clStmt = $pdo->prepare(
+            "SELECT transaction_id, approval_status
+             FROM cash_ledger
+             WHERE business_id = ? AND transaction_id IN ({$ph})
+             ORDER BY id DESC"
+        );
+        $clStmt->execute(array_merge([$businessId], $ids));
+        foreach ($clStmt->fetchAll(PDO::FETCH_ASSOC) as $cr) {
+            $tid = (int) $cr['transaction_id'];
+            if (!isset($approvalByTx[$tid])) {
+                $approvalByTx[$tid] = (string) $cr['approval_status'];
+            }
+        }
+    }
+
     foreach ($expenses as &$e) {
-        $e['lines']       = $linesByTx[(int) $e['id']] ?? [];
-        $e['payment_due'] = max(0.0, (float) $e['final_total'] - (float) $e['paid_amount']);
+        $e['lines']                = $linesByTx[(int) $e['id']] ?? [];
+        $e['payment_due']          = max(0.0, (float) $e['final_total'] - (float) $e['paid_amount']);
+        $e['cash_approval_status'] = $approvalByTx[(int) $e['id']] ?? null;
     }
     unset($e);
 }

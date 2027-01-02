@@ -89,10 +89,25 @@ $invoice['offer_meta']                = ($offersReady && is_string($invoice['off
     ? (json_decode($invoice['offer_meta_json'], true) ?: null)
     : null;
 unset($invoice['offer_meta_json']);
-$invoice['reward_credits_earned']     = $rcReady ? round((float) ($invoice['reward_credits_earned'] ?? 0), 2) : 0.0;
-$invoice['reward_credits_redeemed']   = $rcReady ? round((float) ($invoice['reward_credits_redeemed'] ?? 0), 2) : 0.0;
-$invoice['reward_credit_discount']    = $rcReady ? round((float) ($invoice['reward_credit_discount'] ?? 0), 2) : 0.0;
-$invoice['paid_amount']               = round($paidTotal, 2);
+$invoice['reward_credits_earned']           = $rcReady ? round((float) ($invoice['reward_credits_earned'] ?? 0), 2) : 0.0;
+$invoice['reward_credits_redeemed']         = $rcReady ? round((float) ($invoice['reward_credits_redeemed'] ?? 0), 2) : 0.0;
+$invoice['reward_credit_discount']          = $rcReady ? round((float) ($invoice['reward_credit_discount'] ?? 0), 2) : 0.0;
+$invoice['reward_credits_restored']         = 0.0;
+$invoice['reward_credit_restored_discount'] = 0.0;
+if ($rcReady) {
+    $rcRestStmt = $pdo->prepare(
+        "SELECT COALESCE(SUM(credits), 0) AS credits, COALESCE(SUM(taka_value), 0) AS taka
+         FROM reward_credit_ledger
+         WHERE business_id = :biz AND transaction_id = :tid AND entry_type = 'refund_redeem'"
+    );
+    $rcRestStmt->execute([':biz' => $businessId, ':tid' => $transactionId]);
+    $rcRestRow = $rcRestStmt->fetch(PDO::FETCH_ASSOC);
+    if ($rcRestRow) {
+        $invoice['reward_credits_restored']         = round((float) ($rcRestRow['credits'] ?? 0), 2);
+        $invoice['reward_credit_restored_discount'] = round((float) ($rcRestRow['taka'] ?? 0), 2);
+    }
+}
+$invoice['paid_amount']                     = round($paidTotal, 2);
 $invoice['due_amount']                = ($invoice['order_status'] ?? '') === 'cancelled'
     ? 0.0
     : max(0.0, round($invoice['final_total'] - $paidTotal, 2));

@@ -86,6 +86,7 @@ export function BusinessSettingsPage() {
         await apiRequest('/settings/business', { method: 'POST', body: payload });
       }
       await qc.invalidateQueries({ queryKey: ['admin-business-settings'] });
+      await qc.invalidateQueries({ queryKey: ['admin-investor-profit-dist'] });
       await qc.invalidateQueries({ queryKey: ['admin-auth-me'] });
       await refreshMe();
       setMessage(isBn ? 'সেটিংস সফলভাবে আপডেট হয়েছে।' : 'Settings updated successfully.');

@@ -136,31 +136,6 @@ export function BusinessProfileTab({
 
       <div>
         <label className="block font-semibold opacity-80 mb-1.5">
-          {isBn ? 'অর্থবছর শুরুর মাস' : 'Financial Year Start Month'}
-        </label>
-        <SelectField
-          value={String(biz.fy_start_month ?? 1)}
-          onChange={(val) => setBiz({ ...biz, fy_start_month: Number(val) })}
-          searchable={false}
-          options={[
-            'জানুয়ারি / January',
-            'ফেব্রুয়ারি / February',
-            'মার্চ / March',
-            'এপ্রিল / April',
-            'মে / May',
-            'জুন / June',
-            'জুলাই / July',
-            'আগস্ট / August',
-            'সেপ্টেম্বর / September',
-            'অক্টোবর / October',
-            'নভেম্বর / November',
-            'ডিসেম্বর / December',
-          ].map((m, i) => ({ value: String(i + 1), label: m }))}
-        />
-      </div>
-
-      <div>
-        <label className="block font-semibold opacity-80 mb-1.5">
           {isBn ? 'স্টক হিসাবের পদ্ধতি *' : 'Stock Accounting Method *'}
           <InfoTip tip="বিক্রয়ের সময় কোন ব্যাচের ক্রয়মূল্য আগে হিসাব হবে (FIFO / LIFO / AVCO) তা নির্ধারণ করে।" />
         </label>
@@ -192,6 +167,76 @@ export function BusinessProfileTab({
             onChange={(e) => setBiz({ ...biz, transaction_edit_days: Number(e.target.value) })}
             className="w-full px-3 py-2.5 border border-slate-500/25 rounded-r-xl ss-num font-semibold"
           />
+        </div>
+      </div>
+
+      <div className="sm:col-span-2 lg:col-span-3">
+        <label className="block font-semibold opacity-80 mb-1.5">
+          {isBn ? 'বার্ষিক হিসাব ও মুনাফা বণ্টনের নিয়ম' : 'Financial Year Cycle (Profit Distribution)'}
+          <InfoTip tip="একবার সেট করলে ইনভেস্টর মুনাফা বণ্টনের বার্ষিক হিসাব সবসময় এই নিয়মেই সেভ হবে।" />
+        </label>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {(
+            [
+              {
+                month: 1,
+                titleBn: 'ক্যালেন্ডার বছর',
+                titleEn: 'Calendar Year',
+                subBn: 'জানুয়ারি – ডিসেম্বর (১ জানু → ৩১ ডিসে)',
+                subEn: 'January – December (Jan 1 → Dec 31)',
+              },
+              {
+                month: 7,
+                titleBn: 'অর্থবছর',
+                titleEn: 'Fiscal Year',
+                subBn: 'জুলাই – জুন (১ জুলাই → ৩০ জুন)',
+                subEn: 'July – June (Jul 1 → Jun 30)',
+              },
+            ] as const
+          ).map((opt) => {
+            const currentMonth = Number(biz.fy_start_month ?? 1);
+            const active = opt.month === 7 ? currentMonth === 7 : currentMonth !== 7;
+            return (
+              <button
+                key={opt.month}
+                type="button"
+                onClick={() => setBiz({ ...biz, fy_start_month: opt.month })}
+                style={
+                  active
+                    ? {
+                        borderColor: 'var(--ss-accent)',
+                        backgroundColor: 'color-mix(in srgb, var(--ss-accent) 7%, white)',
+                      }
+                    : undefined
+                }
+                className={`flex items-start gap-3 rounded-xl border px-3.5 py-3 text-left transition cursor-pointer ${
+                  active ? 'shadow-2xs' : 'border-slate-500/20 bg-white hover:border-slate-400/50 hover:bg-slate-50/60'
+                }`}
+              >
+                <span
+                  style={active ? { borderColor: 'var(--ss-accent)' } : undefined}
+                  className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 ${
+                    active ? '' : 'border-slate-300'
+                  }`}
+                >
+                  {active && (
+                    <span
+                      style={{ backgroundColor: 'var(--ss-accent)' }}
+                      className="h-2 w-2 rounded-full"
+                    />
+                  )}
+                </span>
+                <span className="min-w-0">
+                  <span className="block font-bold text-slate-900">
+                    {isBn ? opt.titleBn : opt.titleEn}
+                  </span>
+                  <span className="mt-0.5 block text-[11px] text-slate-500">
+                    {isBn ? opt.subBn : opt.subEn}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
 

@@ -24,7 +24,8 @@ import {
   Truck,
   X,
 } from 'lucide-react';
-import { API_ORIGIN, formatMoney, userApi } from '../lib/api';
+import { formatMoney, userApi } from '../lib/api';
+import { resolveStoreImg } from '../components/store/storeTypes';
 import { useAuth } from '../lib/auth';
 import { formatBilingualName, useLang } from '../lib/i18n';
 import { useToast } from '../lib/toast';
@@ -503,6 +504,56 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
 
   const products = data?.products ?? [];
   const deliveryOffer = data?.delivery_offer;
+  const serverCartHydratedRef = useRef(false);
+
+  // Hydrate OrderTab cart from real server-side user_carts (/public/cart.php)
+  // so items added on "/", "/shop", or "/product/..." ALWAYS appear here!
+  useEffect(() => {
+    if (serverCartHydratedRef.current || products.length === 0) return;
+    serverCartHydratedRef.current = true;
+    void (async () => {
+      try {
+        const res = await userApi<{ items?: Array<{ product_id: number; quantity: number }> }>('/public/cart.php');
+        const serverItems = Array.isArray(res?.items) ? res.items : [];
+        if (serverItems.length === 0) return;
+        const hydrated: CartItem[] = [];
+        for (const si of serverItems) {
+          const match = products.find((p) => p.product_id === Number(si.product_id));
+          if (!match) continue;
+          const desired = Math.max(1, Math.round(Number(si.quantity) || 1));
+          const maxQ = match.enable_stock === 1 ? Math.max(0, match.stock_qty) : desired;
+          const qty = Math.min(desired, maxQ > 0 ? maxQ : desired);
+          if (qty > 0) hydrated.push({ ...match, qty });
+        }
+        if (hydrated.length > 0) {
+          setCart(hydrated);
+        }
+      } catch {
+        // Non-blocking fallback to existing state
+      }
+    })();
+  }, [products]);
+
+  // Sync OrderTab wishlist with real server-side wishlist.php
+  useEffect(() => {
+    void (async () => {
+      try {
+        const res = await userApi<{ product_ids?: number[] }>('/public/wishlist.php');
+        if (Array.isArray(res?.product_ids) && res.product_ids.length > 0) {
+          setWishlist(res.product_ids.map(Number));
+        }
+      } catch {
+        // ignore
+      }
+    })();
+  }, []);
+
+  const syncServerCart = (action: 'add' | 'update' | 'remove' | 'clear', productId?: number, quantity?: number) => {
+    void userApi('/public/cart.php', {
+      method: 'POST',
+      body: JSON.stringify({ action, product_id: productId, quantity }),
+    }).catch(() => {});
+  };
 
   // Keep localStorage cart items synced with latest server prices & stock
   useEffect(() => {
@@ -706,10 +757,13 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
         if (prod.enable_stock === 1 && existing.qty >= prod.stock_qty) {
           return prev;
         }
+        const nextQty = existing.qty + 1;
+        syncServerCart('update', prod.product_id, nextQty);
         return prev.map((c) =>
-          c.variation_id === prod.variation_id ? { ...c, qty: c.qty + 1 } : c
+          c.variation_id === prod.variation_id ? { ...c, qty: nextQty } : c
         );
       }
+      syncServerCart('add', prod.product_id, 1);
       return [...prev, { ...prod, qty: 1 }];
     });
   };
@@ -720,8 +774,12 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
         .map((c) => {
           if (c.variation_id !== variationId) return c;
           const next = c.qty + delta;
-          if (next <= 0) return null;
+          if (next <= 0) {
+            syncServerCart('remove', c.product_id);
+            return null;
+          }
           if (delta > 0 && c.enable_stock === 1 && next > c.stock_qty) return c;
+          syncServerCart('update', c.product_id, next);
           return { ...c, qty: next };
         })
         .filter((x): x is CartItem => x !== null)
@@ -927,11 +985,7 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
           <div className="flex items-center justify-center rounded-2xl bg-slate-50 p-6 lg:col-span-5 min-h-[260px] sm:min-h-[320px]">
             {detailProduct.image ? (
               <img
-                src={
-                  detailProduct.image.startsWith('http')
-                    ? detailProduct.image
-                    : `${API_ORIGIN}${detailProduct.image.startsWith('/') ? '' : '/'}${detailProduct.image}`
-                }
+                src={resolveStoreImg(detailProduct.image) ?? ''}
                 alt={title}
                 className="max-h-72 w-full object-contain"
               />
@@ -1296,6 +1350,138 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
           </div>
         )}
 
+        {/* Dedicated Cart & Checkout Hub (Browse products on /shop, manage Cart & Checkout here!) */}
+        <div className="rounded-3xl border border-[#E5EBE7] bg-white p-5 sm:p-6 shadow-[0_18px_40px_-24px_rgba(11,72,35,0.2)] space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5EBE7] pb-4">
+            <div className="flex items-center gap-3">
+              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#106030] text-white shadow-sm">
+                <ShoppingCart className="h-5 w-5 text-[#F89810]" />
+              </div>
+              <div>
+                <h2 className="text-base sm:text-lg font-extrabold text-[#18201C]">
+                  {bn ? 'আপনার অর্ডার কার্ট' : 'Your Order Cart'} ({totalItems})
+                </h2>
+                <p className="text-xs text-[#5E6B64]">
+                  {bn
+                    ? 'শপ থেকে যোগ করা সব পণ্য এখানে সিঙ্ক থাকে — এখান থেকেই অর্ডার কনফার্ম করুন।'
+                    : 'All items added from /shop sync here automatically — review & checkout below.'}
+                </p>
+              </div>
+            </div>
+            <a
+              href="/shop"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#106030] bg-[#F2F6F3] px-4 py-2 text-xs font-extrabold text-[#106030] hover:bg-[#106030] hover:text-white transition"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              {bn ? 'শপে আরও পণ্য দেখুন' : 'Browse More in Shop'}
+            </a>
+          </div>
+
+          {cart.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-[#DCE6DF] bg-[#FAF9F5] py-14 px-6 text-center space-y-4">
+              <ShoppingBag className="h-12 w-12 mx-auto text-[#106030]/35" />
+              <div className="space-y-1">
+                <div className="text-sm font-extrabold text-[#18201C]">
+                  {bn ? 'আপনার কার্টে এখনো কোনো পণ্য নেই' : 'Your cart is currently empty'}
+                </div>
+                <p className="text-xs text-[#5E6B64]">
+                  {bn
+                    ? 'পছন্দের পণ্য যোগ করতে আমাদের শপ পেজে যান, তারপর এখানে এসে অর্ডার কনফার্ম করুন।'
+                    : 'Head to the Shop page to add items, then return here to place your order.'}
+                </p>
+              </div>
+              <a
+                href="/shop"
+                className="inline-flex items-center gap-2 rounded-xl bg-[#106030] px-7 py-3 text-xs font-extrabold uppercase tracking-[0.08em] text-white shadow-md hover:bg-[#0B4823] transition"
+              >
+                <ShoppingBag className="h-4 w-4 text-[#F89810]" />
+                {bn ? 'শপ পেজে যান →' : 'Go to Shop →'}
+              </a>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {cart.map((item) => {
+                const img = resolveStoreImg(item.image);
+                const title = (lang === 'en' && item.name_en ? item.name_en : item.name) || item.name;
+                return (
+                  <div
+                    key={item.variation_id}
+                    className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-4 rounded-2xl border border-[#E5EBE7] bg-[#FAF9F5]/70 p-3.5"
+                  >
+                    <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                      <div className="h-16 w-16 shrink-0 rounded-xl border border-[#E5EBE7] bg-white overflow-hidden flex items-center justify-center p-1.5">
+                        {img ? (
+                          <img src={img} alt={title} className="h-full w-full object-contain" />
+                        ) : (
+                          <Package className="h-6 w-6 text-slate-300" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-extrabold text-[#18201C] truncate">{title}</div>
+                        <div className="text-xs text-[#5E6B64] tabular-nums">
+                          {formatMoney(item.price)} / {item.unit_name || 'pc'} · SKU {item.sku}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-4 shrink-0">
+                      <div className="inline-flex items-center rounded-xl border border-[#E5EBE7] bg-white">
+                        <button
+                          type="button"
+                          onClick={() => updateQty(item.variation_id, -1)}
+                          className="p-2 text-[#18201C] hover:bg-[#F2F6F3] cursor-pointer rounded-l-xl"
+                          aria-label="Decrease"
+                        >
+                          <Minus className="h-3.5 w-3.5" />
+                        </button>
+                        <span className="px-3.5 text-xs font-black tabular-nums">{item.qty}</span>
+                        <button
+                          type="button"
+                          onClick={() => updateQty(item.variation_id, 1)}
+                          className="p-2 text-[#18201C] hover:bg-[#F2F6F3] cursor-pointer rounded-r-xl"
+                          aria-label="Increase"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <div className="min-w-[82px] text-right text-sm font-black text-[#106030] tabular-nums">
+                        {formatMoney(item.price * item.qty)}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => updateQty(item.variation_id, -item.qty)}
+                        className="p-1.5 text-slate-400 hover:text-rose-600 cursor-pointer"
+                        aria-label="Remove"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+
+              <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[#E5EBE7] pt-4">
+                <div>
+                  <div className="text-xs font-bold text-[#5E6B64]">
+                    {bn ? 'কার্ট সাবটোটাল (ছাড় ও ডেলিভারির আগে)' : 'Cart Subtotal (before discounts & delivery)'}
+                  </div>
+                  <div className="text-2xl font-black text-[#106030] tabular-nums">{formatMoney(cartTotal)}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCartOpen(true)}
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#106030] px-7 py-3.5 text-xs font-extrabold uppercase tracking-[0.1em] text-white shadow-md hover:bg-[#0B4823] cursor-pointer transition"
+                >
+                  {bn ? 'কুপন, পেমেন্ট ও অর্ডার কনফার্ম →' : 'Proceed to Payment & Confirm →'}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Hide duplicate product catalog inside /dashboard/order */}
+        {false && (
+        <>
         {/* 1. Dark-Obsidian 3D Storefront Hero Search Banner (dropdowns kept OUTSIDE overflow-hidden!) */}
         <div className="ss-hero-3d rounded-3xl p-4 text-white sm:p-5">
           <div className="pointer-events-none absolute -right-14 -top-14 h-44 w-44 rounded-full bg-indigo-500/30 blur-3xl" />
@@ -1700,7 +1886,7 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
                       <div className="ss-stage-3d my-2.5 flex h-24 sm:h-28 items-center justify-center rounded-2xl p-2">
                         {p.image ? (
                           <img
-                            src={p.image.startsWith('http') ? p.image : `${API_ORIGIN}${p.image.startsWith('/') ? '' : '/'}${p.image}`}
+                            src={resolveStoreImg(p.image) ?? ''}
                             alt={cardTitle}
                             loading="lazy"
                             decoding="async"
@@ -1824,103 +2010,13 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
             })}
           </div>
         )}
+        </>
+        )}
       </div>
 
-      {/* Persistent Floating Bottom Order Cart Bar (ALL screens — Desktop & Mobile!) */}
+      {/* Checkout Drawer Portal (Redundant bottom dock removed on /dashboard/order!) */}
       {createPortal(
         <>
-          {/* Persistent Obsidian Bottom Cart Dock */}
-          <div className="fixed inset-x-3 bottom-[98px] z-[80] lg:bottom-5 lg:left-[calc(16rem+2rem)] lg:right-8">
-            <div className="ss-dock-3d flex items-center justify-between gap-3 rounded-2xl px-4 py-2.5 text-white sm:px-5 sm:py-3">
-              <button
-                type="button"
-                onClick={() => setCartOpen(true)}
-                className="flex min-w-0 flex-1 items-center gap-3 text-left"
-              >
-                <div
-                  className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ring-1 transition ${
-                    totalItems > 0
-                      ? 'bg-indigo-500/25 text-indigo-200 ring-indigo-400/40'
-                      : 'bg-white/10 text-slate-300 ring-white/15'
-                  }`}
-                >
-                  <ShoppingCart className="h-4.5 w-4.5" />
-                  {totalItems > 0 && (
-                    <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-indigo-500 px-1 text-[10px] font-extrabold text-white ring-2 ring-slate-900 tabular-nums">
-                      {totalItems}
-                    </span>
-                  )}
-                </div>
-
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 whitespace-nowrap">
-                    <span className="text-xs font-extrabold text-white sm:text-sm">
-                      {bn ? 'অর্ডার কার্ট' : 'Order Cart'}
-                    </span>
-                    <span className="hidden text-[11px] font-semibold text-slate-300 tabular-nums sm:inline">
-                      · {totalItems}{' '}
-                      {bn ? 'টি পণ্য' : totalItems === 1 ? 'item' : 'items'}
-                      {freeLines.length > 0 ? ` + ${freeLines.reduce((s, f) => s + f.quantity, 0)} ${bn ? 'ফ্রি' : 'free'}` : ''}
-                    </span>
-                    {freeShippingApplied && cart.length > 0 && (
-                      <span className="hidden rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300 ring-1 ring-emerald-400/30 sm:inline-block">
-                        {bn ? 'ফ্রি ডেলিভারি' : 'Free Delivery'}
-                      </span>
-                    )}
-                    {invDiscAmt > 0 && (
-                      <span className="hidden rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300 ring-1 ring-emerald-400/30 sm:inline-block">
-                        Investor -{invDiscPct}%
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-[11px] font-medium text-slate-400 sm:hidden tabular-nums">
-                    {totalItems} {bn ? 'টি পণ্য' : totalItems === 1 ? 'item' : 'items'}
-                    {invDiscAmt > 0 ? ` · -${invDiscPct}%` : ''}
-                  </div>
-                  <div className="hidden truncate text-[11px] font-medium text-slate-400 sm:block">
-                    {cart.length === 0
-                      ? bn
-                        ? 'পণ্য যোগ করতে "+ যোগ করুন" বাটনে ট্যাপ করুন'
-                        : 'Tap "+ Add" on any product to start your order'
-                      : bn
-                        ? 'কার্ট দেখতে বা অর্ডার কনফার্ম করতে ক্লিক করুন'
-                        : 'Click to review items, payment & place order'}
-                  </div>
-                </div>
-              </button>
-
-              <div className="flex shrink-0 items-center gap-2.5 sm:gap-3.5">
-                <div className="text-right">
-                  <div className="hidden text-[10px] font-semibold uppercase tracking-wider text-slate-400 sm:block">
-                    {bn ? 'সর্বমোট' : 'Total'}
-                  </div>
-                  <div className="text-sm font-extrabold text-white tabular-nums sm:text-lg">
-                    {formatMoney(netPayable)}
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setCartOpen(true)}
-                  className={`shrink-0 rounded-xl px-3.5 py-2.5 text-xs font-bold transition active:scale-95 sm:px-5 ${
-                    cart.length > 0
-                      ? 'ss-btn-3d'
-                      : 'border border-white/15 bg-white/10 text-slate-200 hover:bg-white/20'
-                  }`}
-                >
-                  {cart.length > 0 ? (
-                    <>
-                      <span className="sm:hidden">{bn ? 'দেখুন →' : 'Cart →'}</span>
-                      <span className="hidden sm:inline">{bn ? 'কার্ট দেখুন →' : 'Review Order →'}</span>
-                    </>
-                  ) : (
-                    bn ? 'কার্ট' : 'Open Cart'
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>
-
           {/* Slide-Over Cart Drawer (Desktop Right Drawer / Mobile Bottom Sheet) */}
           {cartOpen && (
             <div
@@ -1932,7 +2028,7 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
                 onClick={(e) => e.stopPropagation()}
               >
                 {/* Drawer Obsidian Header */}
-                <div className="ss-sidebar-dark px-5 pb-4 pt-2.5 text-white sm:pt-4">
+                <div className="bg-gradient-to-br from-[#0c4a26] via-[#0d351e] to-[#092114] px-5 pb-4 pt-2.5 text-white sm:pt-4">
                   <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/30 sm:hidden" />
                   <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5">
@@ -1992,7 +2088,10 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
                         <button
                           type="button"
                           disabled={submitting}
-                          onClick={() => setCart([])}
+                          onClick={() => {
+                            setCart([]);
+                            syncServerCart('clear');
+                          }}
                           className="text-[11px] font-bold text-rose-600 hover:underline disabled:opacity-40"
                         >
                           {bn ? 'সব মুছুন' : 'Clear all'}
@@ -2399,7 +2498,7 @@ export function OrderTab({ onOrderSuccess }: { onOrderSuccess: () => void }) {
               onClick={(e) => e.stopPropagation()}
             >
               <div className="mx-auto mt-2.5 h-1 w-10 rounded-full bg-slate-200 sm:hidden" />
-              <div className="ss-sidebar-dark flex items-start justify-between gap-3 px-5 py-4 text-white">
+              <div className="flex items-start justify-between gap-3 bg-gradient-to-br from-[#0c4a26] via-[#0d351e] to-[#092114] px-5 py-4 text-white">
                 <div>
                   <h3 className="text-base font-extrabold text-white">
                     {lang === 'en' && quickSelectGroup.primary.name_en

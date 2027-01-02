@@ -180,7 +180,12 @@ foreach ($accStmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $a) {
     $totalAccounts += $bal;
 }
 
-$totalLiabilities = round($supplierDue + $customerAdvance, 2);
+$fundSnapshot = CashLedgerService::getFundSnapshot($pdo, $businessId);
+$hawlatPayable = (float) ($fundSnapshot['hawlat_payable'] ?? 0.0);
+$investorNetCapital = (float) ($fundSnapshot['investor_net_capital'] ?? 0.0);
+$ownerNetCapital = (float) ($fundSnapshot['owner_net_capital'] ?? 0.0);
+
+$totalLiabilities = round($supplierDue + $customerAdvance + $hawlatPayable, 2);
 $totalAssets      = round($customerDue + $supplierAdvance + $closingStock + $totalAccounts, 2);
 
 $isHistorical = $hasEnd && $endDate < date('Y-m-d');
@@ -195,7 +200,12 @@ Response::json([
         'supplier_due'             => round($supplierDue, 2),
         'supplier_opening_balance' => round($supplierOpening, 2),
         'customer_advance'         => round($customerAdvance, 2),
+        'hawlat_payable'           => round($hawlatPayable, 2),
         'total'                    => $totalLiabilities,
+    ],
+    'equity' => [
+        'investor_net_capital' => round($investorNetCapital, 2),
+        'owner_net_capital'    => round($ownerNetCapital, 2),
     ],
     'assets' => [
         'customer_due'             => round($customerDue, 2),
@@ -206,5 +216,6 @@ Response::json([
         'accounts_total'           => round($totalAccounts, 2),
         'total'                    => $totalAssets,
     ],
+    'fund_snapshot' => $fundSnapshot,
     'net_worth' => round($totalAssets - $totalLiabilities, 2),
 ]);

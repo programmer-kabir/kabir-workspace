@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FolderTree } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
+import { resolveUploadUrl } from '../../components/print/receiptTypes';
 import { useDataTableState } from '../../components/ui/DataTableToolbar';
 import { LuxuryToast, useLuxuryToast } from '../../components/ui/LuxuryToast';
 import { MetaShell } from './meta/CatalogMetaShared';
@@ -21,6 +22,9 @@ export function CategoriesPage() {
   const [shortCode, setShortCode] = useState('');
   const [parentId, setParentId] = useState('0');
   const [description, setDescription] = useState('');
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const [removeImage, setRemoveImage] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<DeleteCategoryTarget | null>(null);
   const [draggingId, setDraggingId] = useState<number | null>(null);
   const [dragOverId, setDragOverId] = useState<number | 'root' | null>(null);
@@ -73,6 +77,11 @@ export function CategoriesPage() {
     return `SUB-${prefixNum}${letter}`;
   };
 
+  const resolveCategoryImage = (val: unknown): string | null => {
+    const raw = typeof val === 'string' ? val.trim() : '';
+    return resolveUploadUrl(raw);
+  };
+
   const openModal = (row?: Record<string, unknown>) => {
     setEditing(row ?? null);
     setName(String(row?.name ?? ''));
@@ -80,36 +89,100 @@ export function CategoriesPage() {
     setParentId(nextParent);
     setShortCode(row ? String(row?.short_code ?? '') : suggestCategoryCode(nextParent));
     setDescription(String(row?.description ?? ''));
+    setImageFile(null);
+    setRemoveImage(false);
+    setImagePreview(resolveCategoryImage(row?.image));
     setOpen(true);
+  };
+
+  const handleImagePick = (file: File | null) => {
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      error(
+        isBn ? 'ফাইলটি অনেক বড়' : 'File Too Large',
+        isBn ? 'সর্বোচ্চ 2MB আকারের JPG/PNG/WebP ছবি দিন।' : 'Please choose a JPG/PNG/WebP image under 2MB.',
+        'Limit'
+      );
+      return;
+    }
+    setImageFile(file);
+    setRemoveImage(false);
+    setImagePreview(URL.createObjectURL(file));
+  };
+
+  const handleImageRemove = () => {
+    setImageFile(null);
+    setImagePreview(null);
+    setRemoveImage(true);
   };
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await apiRequest(editing ? `/products/categories?id=${editing.id}` : '/products/categories', {
-        method: editing ? 'PUT' : 'POST',
-        body: JSON.stringify({
-          name,
-          short_code: shortCode,
-          parent_id: Number(parentId || 0),
-          category_type: 'product',
-          description,
-        }),
-      });
+      const res = await apiRequest<Record<string, unknown>>(
+        editing ? `/products/categories?id=${editing.id}` : '/products/categories',
+        {
+          method: editing ? 'PUT' : 'POST',
+          body: JSON.stringify({
+            name,
+            short_code: shortCode,
+            parent_id: Number(parentId || 0),
+            category_type: 'product',
+            description,
+          }),
+        }
+      );
+
+      const savedId = Number(
+        editing?.id ??
+          res?.id ??
+          (res?.category as Record<string, unknown> | undefined)?.id ??
+          (res?.data as Record<string, unknown> | undefined)?.id ??
+          0
+      );
+
+      let imageErrorMsg: string | null = null;
+      if (savedId > 0 && (imageFile || removeImage)) {
+        try {
+          const fd = new FormData();
+          if (imageFile) {
+            fd.append('image', imageFile);
+          } else if (removeImage) {
+            fd.append('remove_image', '1');
+          }
+          await apiRequest(`/products/categories?id=${savedId}&action=image`, {
+            method: 'POST',
+            body: fd,
+          });
+        } catch (imgErr) {
+          imageErrorMsg = imgErr instanceof Error ? imgErr.message : 'Image upload failed.';
+        }
+      }
+
       setOpen(false);
+      setImageFile(null);
+      setRemoveImage(false);
       await qc.invalidateQueries({ queryKey: ['admin-categories'] });
       await qc.refetchQueries({ queryKey: ['admin-categories'] });
-      success(
-        editing
-          ? isBn
-            ? 'ক্যাটাগরি আপডেট হয়েছে'
-            : 'Category Updated'
-          : isBn
-            ? 'নতুন ক্যাটাগরি যোগ হয়েছে'
-            : 'Category Added',
-        `${name} (${shortCode || 'Auto'})`,
-        editing ? 'Updated' : 'Saved'
-      );
+      if (imageErrorMsg) {
+        error(
+          isBn ? 'ক্যাটাগরি সেভ হয়েছে, কিন্তু ছবি হয়নি' : 'Saved, Image Failed',
+          imageErrorMsg,
+          'Warning'
+        );
+      } else {
+        success(
+          editing
+            ? isBn
+              ? 'ক্যাটাগরি আপডেট হয়েছে'
+              : 'Category Updated'
+            : isBn
+              ? 'নতুন ক্যাটাগরি যোগ হয়েছে'
+              : 'Category Added',
+          `${name} (${shortCode || 'Auto'})`,
+          editing ? 'Updated' : 'Saved'
+        );
+      }
     } catch (err) {
       error(
         isBn ? 'সেভ ব্যর্থ' : 'Save Failed',
@@ -277,6 +350,9 @@ export function CategoriesPage() {
           }}
           description={description}
           setDescription={setDescription}
+          imagePreview={imagePreview}
+          onImagePick={handleImagePick}
+          onImageRemove={handleImageRemove}
           allCategories={all}
           onSubmit={save}
         />

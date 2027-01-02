@@ -92,18 +92,50 @@ export function InvestorTab() {
         const errJson = await res.json().catch(() => null);
         throw new Error(errJson?.error || errJson?.message || 'Document not available yet.');
       }
-      const blob = await res.blob();
+      let blob = await res.blob();
+      let downloadName = filename;
+      const contentType = (res.headers.get('content-type') || blob.type || '').toLowerCase();
+      if (contentType.includes('image/svg+xml') && filename.toLowerCase().endsWith('.png')) {
+        try {
+          const svgUrl = URL.createObjectURL(blob);
+          const pngBlob = await new Promise<Blob | null>((resolve) => {
+            const img = new Image();
+            img.onload = () => {
+              const canvas = document.createElement('canvas');
+              canvas.width = 1000;
+              canvas.height = 600;
+              const ctx = canvas.getContext('2d');
+              if (!ctx) {
+                resolve(null);
+                return;
+              }
+              ctx.drawImage(img, 0, 0, 1000, 600);
+              canvas.toBlob((out) => resolve(out), 'image/png');
+            };
+            img.onerror = () => resolve(null);
+            img.src = svgUrl;
+          });
+          URL.revokeObjectURL(svgUrl);
+          if (pngBlob) {
+            blob = pngBlob;
+          } else {
+            downloadName = filename.replace(/\.png$/i, '.svg');
+          }
+        } catch {
+          downloadName = filename.replace(/\.png$/i, '.svg');
+        }
+      }
       const objUrl = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = objUrl;
-      a.download = filename;
+      a.download = downloadName;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       window.setTimeout(() => URL.revokeObjectURL(objUrl), 4000);
       showToast(bn ? 'ডকুমেন্ট ডাউনলোড শুরু হয়েছে' : 'Document download started', {
         tone: 'success',
-        message: filename,
+        message: downloadName,
       });
     } catch (err) {
       showToast(bn ? 'ডাউনলোড করা যায়নি' : 'Download failed', {
@@ -423,7 +455,7 @@ export function InvestorTab() {
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3.5 sm:px-5">
             <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
               <Coins className="h-4 w-4 text-emerald-600" />
-              <span>{bn ? 'মাসিক লভ্যাংশ ও শপার বোনাস হিস্ট্রি' : 'Profit Dividends & Payout History'} ({dividends.length})</span>
+              <span>{bn ? 'লভ্যাংশ ও শপার বোনাস হিস্ট্রি' : 'Profit Dividends & Payout History'} ({dividends.length})</span>
             </div>
             {divSummary.last_payout_at && (
               <span className="text-[11px] font-medium text-slate-500">

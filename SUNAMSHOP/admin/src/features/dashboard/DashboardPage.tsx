@@ -1,8 +1,10 @@
 import { useState } from 'react';
+import { Navigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { apiRequest } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
+import { usePermission } from '../../lib/permissions';
 import { DashboardAlertTables } from './components/DashboardAlertTables';
 import { DashboardAlertTabsBar } from './components/DashboardAlertTabsBar';
 import { DashboardHeaderBar } from './components/DashboardHeaderBar';
@@ -23,6 +25,14 @@ export function DashboardPage() {
   const { t, i18n } = useTranslation();
   const isBn = i18n.language === 'bn';
   const { business, locations } = useAuth();
+  const canHomeOrReport = usePermission(['home.view', 'report.view']);
+  const canPurchaseDues = usePermission(['home.view', 'purchase.view', 'report.view']);
+  const canSellDues = usePermission(['home.view', 'sell.view', 'report.view']);
+  const canStockAlert = usePermission(['home.view', 'report.view', 'product.view']);
+  const canQuotations = usePermission(['home.view', 'quotation.view', 'sell.view']);
+  const canPosCreate = usePermission('pos.create');
+  const canPosView = usePermission('pos.view');
+
   const [datePreset, setDatePreset] = useState('today');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
@@ -42,37 +52,48 @@ export function DashboardPage() {
   const { data: totals } = useQuery({
     queryKey: ['admin-dashboard-totals', datePreset, customStart, customEnd, locationId],
     queryFn: () => apiRequest<DashboardTotals>(`/dashboard/totals?${qs.toString()}`),
+    enabled: canHomeOrReport,
   });
 
   const { data: chartRes } = useQuery({
     queryKey: ['admin-dashboard-chart', locationId],
     queryFn: () => apiRequest<{ points: ChartPoint[] }>(`/dashboard/sales-chart${locParam}`),
+    enabled: canHomeOrReport,
   });
 
   const { data: stockAlerts } = useQuery({
     queryKey: ['admin-dash-stock-alert', locationId],
     queryFn: () => apiRequest<{ items: StockAlertItem[] }>(`/dashboard/stock-alert${locParam}`),
+    enabled: canStockAlert,
   });
 
   const { data: purchaseDues } = useQuery({
     queryKey: ['admin-dash-pur-dues', locationId],
     queryFn: () => apiRequest<{ dues: PurchaseDueItem[] }>(`/dashboard/purchase-dues${locParam}`),
+    enabled: canPurchaseDues,
   });
 
   const { data: salesDues } = useQuery({
     queryKey: ['admin-dash-sell-dues', locationId],
     queryFn: () => apiRequest<{ dues: SalesDueItem[] }>(`/dashboard/sales-dues${locParam}`),
+    enabled: canSellDues,
   });
 
   const { data: stockExpiry } = useQuery({
     queryKey: ['admin-dash-expiry', locationId],
     queryFn: () => apiRequest<{ items: StockExpiryItem[] }>(`/dashboard/stock-expiry${locParam}`),
+    enabled: canHomeOrReport,
   });
 
   const { data: quotations } = useQuery({
     queryKey: ['admin-dash-quotations', locationId],
     queryFn: () => apiRequest<{ quotations: QuotationItem[] }>(`/dashboard/quotations${locParam}`),
+    enabled: canQuotations,
   });
+
+  if (!canHomeOrReport && (canPosCreate || canPosView)) {
+    return <Navigate to={canPosCreate ? '/pos/create' : '/pos'} replace />;
+  }
 
   return (
     <div className="space-y-5">

@@ -15,6 +15,7 @@ import { getDevApiTarget, isDevMode, setDevApiTarget } from '../../lib/api';
 import { formatHeaderDate } from '../../lib/formatters';
 import { type ThemeConfig } from '../../lib/theme-context';
 import { ShortcutSettingsModal } from '../../components/ShortcutSettingsModal';
+import { resolveUploadUrl } from '../../components/print/receiptTypes';
 import { AdminGlobalSearch } from './AdminGlobalSearch';
 import { AdminNotificationsMenu } from './AdminNotificationsMenu';
 import { ThemeQuickPopover } from './ThemeQuickPopover';
@@ -232,9 +233,9 @@ export function AdminTopbar({
           aria-label={t('nav.profile')}
           className="inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg border border-slate-200 bg-slate-50/90 hover:bg-slate-100 text-slate-700 text-xs font-medium transition-colors"
         >
-          {userPhoto ? (
+          {resolveUploadUrl(userPhoto) ? (
             <img
-              src={`/${userPhoto}`}
+              src={resolveUploadUrl(userPhoto) ?? undefined}
               alt={userFirstName ?? 'Admin'}
               className="w-5 h-5 rounded-full object-cover"
             />

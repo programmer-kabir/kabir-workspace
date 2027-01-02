@@ -16,26 +16,23 @@
 
 .ss-canvas {
   background:
-    radial-gradient(900px 520px at 8% -6%, rgba(99, 102, 241, 0.14), transparent 62%),
-    radial-gradient(760px 460px at 96% 8%, rgba(16, 185, 129, 0.11), transparent 60%),
-    radial-gradient(640px 480px at 52% 102%, rgba(56, 189, 248, 0.10), transparent 62%),
-    linear-gradient(180deg, #f1f5fc 0%, #eaf0fa 50%, #f2f5fb 100%);
+    radial-gradient(900px 520px at 8% -6%, rgba(16, 96, 48, 0.08), transparent 62%),
+    radial-gradient(760px 460px at 96% 8%, rgba(248, 152, 16, 0.07), transparent 60%),
+    radial-gradient(640px 480px at 52% 102%, rgba(46, 154, 70, 0.06), transparent 62%),
+    linear-gradient(180deg, #f4f7f5 0%, #f8faf8 50%, #f3f6f4 100%);
 }
 
-/* Deep midnight-obsidian executive sidebar matching Admin DNA */
+/* Ultra-clean crisp white/soft-gray executive sidebar (Stripe/Linear style) */
 .ss-sidebar-dark {
-  background:
-    radial-gradient(360px 260px at 20% 0%, rgba(99, 102, 241, 0.24), transparent 65%),
-    radial-gradient(300px 240px at 90% 95%, rgba(16, 185, 129, 0.14), transparent 65%),
-    linear-gradient(180deg, #0b1224 0%, #0f172a 55%, #0c1428 100%);
-  box-shadow: 12px 0 38px -18px rgba(2, 6, 23, 0.45);
+  background: linear-gradient(180deg, #ffffff 0%, #fafcfb 100%);
+  box-shadow: 6px 0 28px -22px rgba(14, 34, 22, 0.14);
 }
 
 .ss-nav-active {
-  background: linear-gradient(135deg, #4f46e5 0%, #2563eb 100%);
+  background: linear-gradient(135deg, #106030 0%, #167a3e 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.32),
-    0 10px 24px -8px rgba(59, 130, 246, 0.65);
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    0 10px 24px -8px rgba(16, 96, 48, 0.65);
 }
 
 /* Tactile 3D elevated card */
@@ -52,11 +49,11 @@
 
 .ss-card-3d-hover:hover {
   transform: translateY(-4px);
-  border-color: rgba(165, 180, 252, 0.85);
+  border-color: rgba(16, 96, 48, 0.35);
   box-shadow:
     0 1px 0 rgba(255, 255, 255, 1) inset,
-    0 6px 14px rgba(15, 23, 42, 0.06),
-    0 24px 44px -16px rgba(79, 70, 229, 0.22);
+    0 6px 14px rgba(14, 34, 22, 0.06),
+    0 24px 44px -16px rgba(16, 96, 48, 0.18);
 }
 
 /* Frosted glass surface */
@@ -72,13 +69,13 @@
 
 /* Floating mobile 3D glass dock */
 .ss-dock-3d {
-  background: rgba(15, 23, 42, 0.90);
+  background: rgba(14, 34, 22, 0.92);
   backdrop-filter: blur(22px) saturate(180%);
   -webkit-backdrop-filter: blur(22px) saturate(180%);
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    0 18px 40px -10px rgba(2, 6, 23, 0.45);
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 18px 40px -10px rgba(14, 34, 22, 0.5);
 }
 
 /* 3D metallic luxury hero / Investor card with sheen sweep */
@@ -86,13 +83,13 @@
   position: relative;
   overflow: hidden;
   background:
-    radial-gradient(520px 240px at 88% -15%, rgba(99, 102, 241, 0.42), transparent 60%),
-    radial-gradient(420px 240px at 10% 115%, rgba(16, 185, 129, 0.28), transparent 60%),
-    linear-gradient(135deg, #0b1224 0%, #162044 52%, #0e172a 100%);
+    radial-gradient(520px 240px at 88% -15%, rgba(248, 152, 16, 0.28), transparent 60%),
+    radial-gradient(420px 240px at 10% 115%, rgba(46, 154, 70, 0.30), transparent 60%),
+    linear-gradient(135deg, #0b2617 0%, #106030 52%, #0e2216 100%);
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.22),
-    0 22px 48px -18px rgba(15, 23, 42, 0.48);
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 22px 48px -18px rgba(14, 34, 22, 0.48);
 }
 
 .ss-metal-wrap {
@@ -104,14 +101,14 @@
   overflow: hidden;
   transform-style: preserve-3d;
   background:
-    radial-gradient(420px 220px at 85% 0%, rgba(129, 140, 248, 0.38), transparent 60%),
-    radial-gradient(320px 220px at 10% 100%, rgba(16, 185, 129, 0.30), transparent 60%),
-    linear-gradient(135deg, #090e1c 0%, #172047 48%, #0b1329 100%);
+    radial-gradient(420px 220px at 85% 0%, rgba(248, 152, 16, 0.30), transparent 60%),
+    radial-gradient(320px 220px at 10% 100%, rgba(46, 154, 70, 0.32), transparent 60%),
+    linear-gradient(135deg, #091d12 0%, #104d28 48%, #0e2216 100%);
   border: 1px solid rgba(255, 255, 255, 0.18);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
     inset 0 -1px 0 rgba(0, 0, 0, 0.35),
-    0 24px 52px -18px rgba(15, 23, 42, 0.55);
+    0 24px 52px -18px rgba(14, 34, 22, 0.55);
   transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.32s ease;
 }
 
@@ -119,7 +116,7 @@
   transform: rotateX(2.5deg) rotateY(-2.5deg) translateY(-4px);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.34),
-    0 32px 64px -20px rgba(79, 70, 229, 0.42);
+    0 32px 64px -20px rgba(16, 96, 48, 0.45);
 }
 
 .ss-metal-card::after {
@@ -138,14 +135,14 @@
   animation: ss-shine 6.5s ease-in-out infinite;
 }
 
-/* Tactile 3D push buttons */
+/* Tactile 3D push buttons (SunamShop Forest Green #106030) */
 .ss-btn-3d {
-  background: linear-gradient(180deg, #6366f1 0%, #4f46e5 55%, #3b47d6 100%);
+  background: linear-gradient(180deg, #167a3e 0%, #106030 55%, #0b4823 100%);
   color: #fff;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.38),
-    0 4px 0 #2e2a8f,
-    0 12px 24px -8px rgba(79, 70, 229, 0.55);
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    0 4px 0 #073117,
+    0 12px 24px -8px rgba(16, 96, 48, 0.55);
   transition: transform 0.14s ease, box-shadow 0.14s ease, filter 0.14s ease;
 }
 
@@ -153,35 +150,35 @@
   filter: brightness(1.06);
   transform: translateY(-1px);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.45),
-    0 5px 0 #2e2a8f,
-    0 16px 30px -10px rgba(79, 70, 229, 0.62);
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    0 5px 0 #073117,
+    0 16px 30px -10px rgba(16, 96, 48, 0.62);
 }
 
 .ss-btn-3d:active:not(:disabled) {
   transform: translateY(2px);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.25),
-    0 2px 0 #2e2a8f,
-    0 6px 14px -6px rgba(79, 70, 229, 0.5);
+    0 2px 0 #073117,
+    0 6px 14px -6px rgba(16, 96, 48, 0.5);
 }
 
 .ss-btn-dark-3d {
-  background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
+  background: linear-gradient(180deg, #163322 0%, #0e2216 100%);
   color: #fff;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    0 3px 0 #020617,
-    0 10px 18px -8px rgba(15, 23, 42, 0.42);
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 3px 0 #05110a,
+    0 10px 18px -8px rgba(14, 34, 22, 0.42);
   transition: transform 0.14s ease, box-shadow 0.14s ease, background 0.18s ease;
 }
 
 .ss-btn-dark-3d:hover:not(:disabled) {
-  background: linear-gradient(180deg, #6366f1 0%, #4f46e5 100%);
+  background: linear-gradient(180deg, #167a3e 0%, #106030 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.3),
-    0 3px 0 #312e81,
-    0 12px 22px -8px rgba(79, 70, 229, 0.5);
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 3px 0 #073117,
+    0 12px 22px -8px rgba(16, 96, 48, 0.5);
 }
 
 .ss-btn-dark-3d:active:not(:disabled) {
@@ -307,4 +304,86 @@
   box-shadow:
     0 1px 0 rgba(255, 255, 255, 0.95) inset,
     0 14px 32px -12px rgba(16, 185, 129, 0.20) !important;
+}
+
+/* =========================================================
+   SunamShop Public Storefront — Smooth Butter Animations
+   ========================================================= */
+
+@keyframes ss-drawer-in {
+  from {
+    opacity: 0.7;
+    transform: translateX(100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes ss-menu-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ss-heart-pop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.28); }
+  100% { transform: scale(1); }
+}
+
+@keyframes ss-cart-bump {
+  0% { transform: scale(1); }
+  30% { transform: scale(1.22) rotate(-6deg); }
+  65% { transform: scale(1.1) rotate(4deg); }
+  100% { transform: scale(1); }
+}
+
+.ss-drawer-in {
+  animation: ss-drawer-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ss-menu-drop {
+  animation: ss-menu-drop 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ss-heart-pop {
+  animation: ss-heart-pop 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ss-cart-bump {
+  animation: ss-cart-bump 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ss-store-card {
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease, border-color 0.24s ease;
+}
+
+.ss-store-card:hover {
+  transform: translateY(-3px);
+}
+
+/* Sleek thin green scrollbar for /shop sidebar */
+.ss-thin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(16, 96, 48, 0.28) transparent;
+}
+.ss-thin-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+.ss-thin-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.ss-thin-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(16, 96, 48, 0.25);
+  border-radius: 999px;
+}
+.ss-thin-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(16, 96, 48, 0.45);
 }

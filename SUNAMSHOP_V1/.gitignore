@@ -1,0 +1,27 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.env
+!*.env.example
+
+# Node / Vite build outputs
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+*.local
+
+# PHP / Composer / Runtime storage
+server/vendor/
+server/private_storage/mpdf_tmp/
+server/private_storage/agreements/*.pdf
+server/public/uploads/
+server/public_html/uploads/
+*.log
+
+# OS / Editor junk
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

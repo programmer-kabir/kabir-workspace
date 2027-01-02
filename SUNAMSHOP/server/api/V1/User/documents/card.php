@@ -16,8 +16,13 @@ try {
     $verifyUrl = InvestorService::buildVerifyUrl((string) $investor['slot_code'], (string) $investor['verification_hash']);
 
     if ($format === 'qr') {
-        $qrBytes = InvestorService::generateQrPngBinary($verifyUrl, 10);
-        header('Content-Type: image/png');
+        if (extension_loaded('gd')) {
+            $qrBytes = InvestorService::generateQrPngBinary($verifyUrl, 10);
+            header('Content-Type: image/png');
+        } else {
+            $qrBytes = InvestorService::generateQrSvgBinary($verifyUrl, 10);
+            header('Content-Type: image/svg+xml; charset=utf-8');
+        }
         header('Content-Length: ' . strlen($qrBytes));
         header('X-Content-Type-Options: nosniff');
         header('Cache-Control: private, no-store');
@@ -26,15 +31,22 @@ try {
     }
 
     if ($format === 'png') {
-        $pngBytes = InvestorService::renderMembershipCardPng($investor, $verifyUrl);
-        $filename = sprintf('Sunamshop-Card-%s.png', $investor['slot_code']);
+        if (extension_loaded('gd')) {
+            $cardBytes = InvestorService::renderMembershipCardPng($investor, $verifyUrl);
+            $filename  = sprintf('Sunamshop-Card-%s.png', $investor['slot_code']);
+            $mime      = 'image/png';
+        } else {
+            $cardBytes = InvestorService::renderMembershipCardSvg($investor, $verifyUrl);
+            $filename  = sprintf('Sunamshop-Card-%s.svg', $investor['slot_code']);
+            $mime      = 'image/svg+xml; charset=utf-8';
+        }
 
-        header('Content-Type: image/png');
+        header('Content-Type: ' . $mime);
         header('Content-Disposition: attachment; filename="' . $filename . '"');
-        header('Content-Length: ' . strlen($pngBytes));
+        header('Content-Length: ' . strlen($cardBytes));
         header('X-Content-Type-Options: nosniff');
         header('Cache-Control: private, no-store');
-        echo $pngBytes;
+        echo $cardBytes;
         exit;
     }
 

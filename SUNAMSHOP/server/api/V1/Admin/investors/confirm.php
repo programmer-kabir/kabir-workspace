@@ -132,6 +132,12 @@ try {
              WHERE id = :id"
         )->execute([':id' => $investorId]);
 
+        $verPayStmt = $pdo->prepare(
+            "SELECT id, amount, payment_method FROM investor_payments WHERE investor_id = :id AND payment_status = 'verified' ORDER BY id DESC"
+        );
+        $verPayStmt->execute([':id' => $investorId]);
+        $verifiedPays = $verPayStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
         $pdo->prepare(
             "UPDATE investor_payments
              SET payment_status = 'refunded',
@@ -141,6 +147,32 @@ try {
             ':rnote' => 'Reverted to Waitlist: ' . $reason,
             ':id'    => $investorId,
         ]);
+
+        if (class_exists('CashLedgerService') && CashLedgerService::tablesReady($pdo)) {
+            $invBizId = (int) ($user['business_id'] ?? 1);
+            $explicitAid = !empty($body['account_id']) ? (int) $body['account_id'] : null;
+            foreach ($verifiedPays as $vp) {
+                $aid = AccountService::resolveAccountId($pdo, $invBizId, $explicitAid, null, (string) ($vp['payment_method'] ?? 'bank_transfer'));
+                if ($aid !== null && $aid > 0 && (float) ($vp['amount'] ?? 0) > 0) {
+                    CashLedgerService::recordEntry($pdo, $invBizId, [
+                        'direction'      => 'out',
+                        'category'       => 'investor_refund',
+                        'account_id'     => $aid,
+                        'source_key'     => 'inv_ref:' . (int) $vp['id'],
+                        'source_ref'     => $oldSlotCode !== '' ? $oldSlotCode : ('INV-' . $investorId),
+                        'party_type'     => 'investor',
+                        'party_id'       => $investorId,
+                        'party_name'     => (string) ($investor['full_name'] ?? 'Investor'),
+                        'amount'         => (float) $vp['amount'],
+                        'entry_date'     => date('Y-m-d H:i:s'),
+                        'payment_method' => (string) ($vp['payment_method'] ?? 'bank_transfer'),
+                        'note'           => "Investor slot refund ({$oldSlotCode}) — {$reason}",
+                        'created_by'     => $adminId,
+                        'force_status'   => 'approved',
+                    ]);
+                }
+            }
+        }
 
         InvestorService::writeAuditLog($pdo, $adminId, 'admin_revert_slot', $investorId, [
             'reason'  => $reason,
@@ -298,6 +330,16 @@ try {
             ':vh2' => $verificationHash,
         ]);
 
+        $payRowStmt = $pdo->prepare(
+            "SELECT id, amount, payment_method, transaction_id
+             FROM investor_payments
+             WHERE investor_id = :id AND payment_status IN ('pending_verification', 'expired')
+             ORDER BY id DESC
+             LIMIT 1"
+        );
+        $payRowStmt->execute([':id' => $investorId]);
+        $pendingPay = $payRowStmt->fetch(PDO::FETCH_ASSOC);
+
         $pdo->prepare(
             "UPDATE investor_payments
              SET payment_status = 'verified',
@@ -307,6 +349,34 @@ try {
              ORDER BY id DESC
              LIMIT 1"
         )->execute([':admin_id' => $adminId, ':id' => $investorId]);
+
+        if ($pendingPay && class_exists('CashLedgerService') && CashLedgerService::tablesReady($pdo)) {
+            $invBizId = (int) ($user['business_id'] ?? 1);
+            $explicitAid = !empty($body['account_id']) ? (int) $body['account_id'] : null;
+            $aid = AccountService::resolveAccountId($pdo, $invBizId, $explicitAid, null, (string) ($pendingPay['payment_method'] ?? 'bank_transfer'));
+            if ($aid !== null && $aid > 0 && (float) ($pendingPay['amount'] ?? 0) > 0) {
+                $invNameStmt = $pdo->prepare('SELECT u.first_name, u.phone FROM investors i LEFT JOIN users u ON u.id = i.user_id WHERE i.id = :id LIMIT 1');
+                $invNameStmt->execute([':id' => $investorId]);
+                $invMeta = $invNameStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+                CashLedgerService::recordEntry($pdo, $invBizId, [
+                    'direction'      => 'in',
+                    'category'       => 'investor_capital',
+                    'account_id'     => $aid,
+                    'source_key'     => 'inv_cap:' . (int) $pendingPay['id'],
+                    'source_ref'     => $slotCode,
+                    'party_type'     => 'investor',
+                    'party_id'       => $investorId,
+                    'party_name'     => (string) ($invMeta['first_name'] ?? 'Investor'),
+                    'party_phone'    => (string) ($invMeta['phone'] ?? ''),
+                    'amount'         => (float) $pendingPay['amount'],
+                    'entry_date'     => date('Y-m-d H:i:s'),
+                    'payment_method' => (string) ($pendingPay['payment_method'] ?? 'bank_transfer'),
+                    'note'           => "Investor share capital ({$slotCode}) — Tx: " . (string) ($pendingPay['transaction_id'] ?? ''),
+                    'created_by'     => $adminId,
+                    'force_status'   => 'approved',
+                ]);
+            }
+        }
 
         InvestorService::completePendingCallbacksOnResolution($pdo, $investorId);
         InvestorService::writeAuditLog($pdo, $adminId, 'admin_approve_investor', $investorId, ['slot_code' => $slotCode]);
@@ -595,6 +665,32 @@ try {
             ':slip_file'      => $slipFile,
             ':verified_by'    => $adminId,
         ]);
+        $newInvPayId = (int) $pdo->lastInsertId();
+
+        if ($newInvPayId > 0 && class_exists('CashLedgerService') && CashLedgerService::tablesReady($pdo)) {
+            $invBizId = (int) ($user['business_id'] ?? 1);
+            $explicitAid = !empty($body['account_id']) ? (int) $body['account_id'] : null;
+            $aid = AccountService::resolveAccountId($pdo, $invBizId, $explicitAid, null, $paymentMethod);
+            if ($aid !== null && $aid > 0 && $perSlotAmount > 0) {
+                CashLedgerService::recordEntry($pdo, $invBizId, [
+                    'direction'      => 'in',
+                    'category'       => 'investor_capital',
+                    'account_id'     => $aid,
+                    'source_key'     => 'inv_cap:' . $newInvPayId,
+                    'source_ref'     => $slotCode,
+                    'party_type'     => 'investor',
+                    'party_id'       => $investorId,
+                    'party_name'     => $fullName,
+                    'party_phone'    => $phone,
+                    'amount'         => (float) $perSlotAmount,
+                    'entry_date'     => date('Y-m-d H:i:s'),
+                    'payment_method' => $paymentMethod,
+                    'note'           => "Investor share capital ({$slotCode}) — Tx: {$transactionId}",
+                    'created_by'     => $adminId,
+                    'force_status'   => 'approved',
+                ]);
+            }
+        }
 
         InvestorService::completePendingCallbacksOnResolution($pdo, $investorId);
         InvestorService::writeAuditLog($pdo, $adminId, 'admin_confirm_lead', $investorId, [

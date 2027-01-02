@@ -44,9 +44,19 @@ $linesStmt->execute([':tx' => $id]);
 
 $payStmt = $pdo->prepare('SELECT * FROM transaction_payments WHERE transaction_id = :tx ORDER BY id ASC');
 $payStmt->execute([':tx' => $id]);
+$payments = $payStmt->fetchAll();
+
+$paidAmount = 0.0;
+foreach ($payments as $pRow) {
+    $paidAmount += (float) ($pRow['amount'] ?? 0);
+}
+$paidAmount = round($paidAmount, 2);
+$finalTotal = round((float) ($purchase['final_total'] ?? 0), 2);
+$purchase['paid_amount'] = $paidAmount;
+$purchase['due_amount']  = round(max(0.0, $finalTotal - $paidAmount), 2);
 
 Response::json([
     'purchase' => $purchase,
     'lines'    => $linesStmt->fetchAll(),
-    'payments' => $payStmt->fetchAll(),
+    'payments' => $payments,
 ]);

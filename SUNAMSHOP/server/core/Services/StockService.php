@@ -170,11 +170,37 @@ final class StockService
             $prefix = $fallbackPrefix;
         }
 
+        $year = date('Y');
+        $base = $prefix . '-' . $year . '-';
+        $like = $base . '%';
+        $prefixLen = strlen($base) + 1;
+
         $cntStmt = $db->prepare('SELECT COUNT(*) FROM transactions WHERE business_id = :biz');
         $cntStmt->execute([':biz' => $businessId]);
-        $seq = ((int) $cntStmt->fetchColumn()) + 1;
+        $nextSeq = ((int) $cntStmt->fetchColumn()) + 1;
 
-        return $prefix . '-' . date('Y') . '-' . str_pad((string) $seq, 4, '0', STR_PAD_LEFT);
+        // Guarantee uniqueness across transactions (ref_no) & transaction_payments (payment_ref_no)
+        $maxSeq = 0;
+        if (in_array($prefixKey, ['sell_payment', 'purchase_payment', 'expense_payment', 'payment'], true)) {
+            $mStmt = $db->prepare(
+                'SELECT COALESCE(MAX(CAST(SUBSTRING(payment_ref_no, :pos) AS UNSIGNED)), 0)
+                 FROM transaction_payments
+                 WHERE business_id = :biz AND payment_ref_no LIKE :lk'
+            );
+            $mStmt->execute([':pos' => $prefixLen, ':biz' => $businessId, ':lk' => $like]);
+            $maxSeq = max($maxSeq, (int) $mStmt->fetchColumn());
+        } else {
+            $mStmt = $db->prepare(
+                'SELECT COALESCE(MAX(CAST(SUBSTRING(ref_no, :pos) AS UNSIGNED)), 0)
+                 FROM transactions
+                 WHERE business_id = :biz AND ref_no LIKE :lk'
+            );
+            $mStmt->execute([':pos' => $prefixLen, ':biz' => $businessId, ':lk' => $like]);
+            $maxSeq = max($maxSeq, (int) $mStmt->fetchColumn());
+        }
+
+        $seq = max($nextSeq, $maxSeq + 1);
+        return $base . str_pad((string) $seq, 4, '0', STR_PAD_LEFT);
     }
 
     /**

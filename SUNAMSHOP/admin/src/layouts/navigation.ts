@@ -143,6 +143,18 @@ export const SIDEBAR_MENU: NavGroup[] = [
     ],
   },
   {
+    id: 'cash',
+    section: 'operations',
+    labelKey: 'menu.cash',
+    icon: 'Coins',
+    permission: 'account.view',
+    items: [
+      { labelKey: 'menu.cash_in', to: '/cash/in', permission: 'account.view' },
+      { labelKey: 'menu.cash_out', to: '/cash/out', permission: 'account.view' },
+      { labelKey: 'menu.cash_report', to: '/cash/report', permission: 'account.view' },
+    ],
+  },
+  {
     id: 'payment_accounts',
     section: 'analytics',
     labelKey: 'menu.payment_accounts',
@@ -151,7 +163,6 @@ export const SIDEBAR_MENU: NavGroup[] = [
     items: [
       { labelKey: 'menu.acc_list', to: '/account/account', permission: 'account.view' },
       { labelKey: 'menu.acc_balance_sheet', to: '/account/balance-sheet', permission: 'account.view' },
-      { labelKey: 'menu.acc_cash_flow', to: '/account/cash-flow', permission: 'account.view' },
       { labelKey: 'menu.acc_payment_report', to: '/account/payment-account-report', permission: 'account.view' },
     ],
   },
@@ -235,24 +246,25 @@ export interface QuickLinkItem {
   to: string;
   icon: string;
   badgeClass: string;
+  permission?: string | string[];
 }
 
 export const QUICK_LINKS: QuickLinkItem[] = [
-  { labelBn: 'কন্টাক্ট', labelEn: 'Contacts', to: '/contacts?type=customer', icon: 'Users', badgeClass: 'bg-blue-500 text-white' },
-  { labelBn: 'বাকি টাকার রিপোর্ট', labelEn: 'Customer & Supplier Dues', to: '/reports/customer-supplier', icon: 'FileText', badgeClass: 'bg-rose-500 text-white' },
-  { labelBn: 'পণ্যের তালিকা', labelEn: 'Product List', to: '/products', icon: 'Package', badgeClass: 'bg-emerald-500 text-white' },
-  { labelBn: 'বারকোড / লেবেল প্রিন্ট', labelEn: 'Print Barcode Labels', to: '/labels/show', icon: 'Tag', badgeClass: 'bg-violet-500 text-white' },
-  { labelBn: 'ক্রয় Add', labelEn: 'Add Purchase', to: '/purchases/create', icon: 'ShoppingBag', badgeClass: 'bg-amber-500 text-white' },
-  { labelBn: 'বিক্রি করুন-POS Mode', labelEn: 'POS Mode', to: '/pos/create', icon: 'ShoppingCart', badgeClass: 'bg-teal-500 text-white' },
-  { labelBn: 'ইনভয়েস লিস্ট', labelEn: 'Sales / Invoice List', to: '/sells', icon: 'Receipt', badgeClass: 'bg-indigo-500 text-white' },
-  { labelBn: 'স্টক রিপোর্ট', labelEn: 'Stock Report', to: '/reports/stock-report', icon: 'Layers', badgeClass: 'bg-cyan-600 text-white' },
-  { labelBn: 'খরচ', labelEn: 'Expenses', to: '/expenses', icon: 'Wallet', badgeClass: 'bg-sky-500 text-white' },
-  { labelBn: 'প্রোডাক্ট Add', labelEn: 'Add Product', to: '/products/create', icon: 'PlusSquare', badgeClass: 'bg-lime-600 text-white' },
-  { labelBn: 'ড্যামেজ / স্টক অ্যাডজাস্ট', labelEn: 'Stock Adjustment', to: '/stock-adjustments/create', icon: 'SlidersHorizontal', badgeClass: 'bg-orange-500 text-white' },
-  { labelBn: 'পেমেন্ট রিপোর্ট', labelEn: 'Sell Payment Report', to: '/reports/sell-payment-report', icon: 'DollarSign', badgeClass: 'bg-pink-500 text-white' },
-  { labelBn: 'পণ্য ক্রয় রিপোর্ট', labelEn: 'Product Purchase Report', to: '/reports/product-purchase-report', icon: 'ClipboardList', badgeClass: 'bg-yellow-600 text-white' },
-  { labelBn: 'পণ্য বিক্রয় রিপোর্ট', labelEn: 'Product Sell Report', to: '/reports/product-sell-report', icon: 'BarChart3', badgeClass: 'bg-fuchsia-500 text-white' },
-  { labelBn: 'লাভ / লোকসান রিপোর্ট', labelEn: 'Profit & Loss Report', to: '/reports/profit-loss', icon: 'TrendingUp', badgeClass: 'bg-emerald-600 text-white' },
-  { labelBn: 'প্রোডাক্ট স্টক ট্রান্সফার', labelEn: 'Stock Transfer', to: '/stock-transfers/create', icon: 'ArrowLeftRight', badgeClass: 'bg-purple-600 text-white' },
-  { labelBn: 'কম স্টক', labelEn: 'Low Stock Alert', to: '/reports/product-stock-alert', icon: 'AlertTriangle', badgeClass: 'bg-red-500 text-white' },
+  { labelBn: 'কন্টাক্ট', labelEn: 'Contacts', to: '/contacts?type=customer', icon: 'Users', badgeClass: 'bg-blue-500 text-white', permission: ['customer.view', 'supplier.view'] },
+  { labelBn: 'বাকি টাকার রিপোর্ট', labelEn: 'Customer & Supplier Dues', to: '/reports/customer-supplier', icon: 'FileText', badgeClass: 'bg-rose-500 text-white', permission: 'report.view' },
+  { labelBn: 'পণ্যের তালিকা', labelEn: 'Product List', to: '/products', icon: 'Package', badgeClass: 'bg-emerald-500 text-white', permission: 'product.view' },
+  { labelBn: 'বারকোড / লেবেল প্রিন্ট', labelEn: 'Print Barcode Labels', to: '/labels/show', icon: 'Tag', badgeClass: 'bg-violet-500 text-white', permission: 'product.view' },
+  { labelBn: 'ক্রয় Add', labelEn: 'Add Purchase', to: '/purchases/create', icon: 'ShoppingBag', badgeClass: 'bg-amber-500 text-white', permission: 'purchase.create' },
+  { labelBn: 'বিক্রি করুন-POS Mode', labelEn: 'POS Mode', to: '/pos/create', icon: 'ShoppingCart', badgeClass: 'bg-teal-500 text-white', permission: 'pos.create' },
+  { labelBn: 'ইনভয়েস লিস্ট', labelEn: 'Sales / Invoice List', to: '/sells', icon: 'Receipt', badgeClass: 'bg-indigo-500 text-white', permission: ['sell.view', 'pos.view'] },
+  { labelBn: 'স্টক রিপোর্ট', labelEn: 'Stock Report', to: '/reports/stock-report', icon: 'Layers', badgeClass: 'bg-cyan-600 text-white', permission: 'report.view' },
+  { labelBn: 'খরচ', labelEn: 'Expenses', to: '/expenses', icon: 'Wallet', badgeClass: 'bg-sky-500 text-white', permission: 'expense.manage' },
+  { labelBn: 'প্রোডাক্ট Add', labelEn: 'Add Product', to: '/products/create', icon: 'PlusSquare', badgeClass: 'bg-lime-600 text-white', permission: 'product.create' },
+  { labelBn: 'ড্যামেজ / স্টক অ্যাডজাস্ট', labelEn: 'Stock Adjustment', to: '/stock-adjustments/create', icon: 'SlidersHorizontal', badgeClass: 'bg-orange-500 text-white', permission: 'purchase.create' },
+  { labelBn: 'পেমেন্ট রিপোর্ট', labelEn: 'Sell Payment Report', to: '/reports/sell-payment-report', icon: 'DollarSign', badgeClass: 'bg-pink-500 text-white', permission: 'report.view' },
+  { labelBn: 'পণ্য ক্রয় রিপোর্ট', labelEn: 'Product Purchase Report', to: '/reports/product-purchase-report', icon: 'ClipboardList', badgeClass: 'bg-yellow-600 text-white', permission: 'report.view' },
+  { labelBn: 'পণ্য বিক্রয় রিপোর্ট', labelEn: 'Product Sell Report', to: '/reports/product-sell-report', icon: 'BarChart3', badgeClass: 'bg-fuchsia-500 text-white', permission: 'report.view' },
+  { labelBn: 'লাভ / লোকসান রিপোর্ট', labelEn: 'Profit & Loss Report', to: '/reports/profit-loss', icon: 'TrendingUp', badgeClass: 'bg-emerald-600 text-white', permission: 'report.view' },
+  { labelBn: 'প্রোডাক্ট স্টক ট্রান্সফার', labelEn: 'Stock Transfer', to: '/stock-transfers/create', icon: 'ArrowLeftRight', badgeClass: 'bg-purple-600 text-white', permission: 'purchase.create' },
+  { labelBn: 'কম স্টক', labelEn: 'Low Stock Alert', to: '/reports/product-stock-alert', icon: 'AlertTriangle', badgeClass: 'bg-red-500 text-white', permission: ['report.view', 'product.view', 'home.view'] },
 ];

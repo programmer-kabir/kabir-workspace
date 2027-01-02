@@ -34,6 +34,7 @@ interface AuthContextValue {
   businessName: string;
   loading: boolean;
   login: (loginId: string, password: string) => Promise<void>;
+  register: (payload: { name: string; phone: string; password: string; address: string }) => Promise<void>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
 }
@@ -116,6 +117,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     applySession(data);
   };
 
+  const register = async (payload: {
+    name: string;
+    phone: string;
+    password: string;
+    address: string;
+  }) => {
+    const data = await userApi<AuthResponse>('/auth/register.php', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    if (data.token) {
+      setUserToken(data.token);
+    }
+    applySession(data);
+  };
+
   const logout = async () => {
     try {
       await userApi('/auth/logout.php', { method: 'POST' });
@@ -144,6 +161,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         businessName,
         loading,
         login,
+        register,
         logout,
         refresh,
       }}

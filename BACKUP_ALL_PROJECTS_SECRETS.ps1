@@ -72,7 +72,8 @@ foreach ($filePath in $secretFiles) {
 
 # Create Zip
 if (Test-Path $targetZip) { Remove-Item $targetZip -Force }
-Compress-Archive -Path "$tempDir\*" -DestinationPath $targetZip -Force
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[System.IO.Compression.ZipFile]::CreateFromDirectory($tempDir, $targetZip)
 Remove-Item -Recurse -Force $tempDir
 
 $zipSizeKb = [Math]::Round((Get-Item $targetZip).Length / 1024, 2)

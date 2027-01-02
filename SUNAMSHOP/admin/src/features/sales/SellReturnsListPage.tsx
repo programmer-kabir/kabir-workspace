@@ -42,6 +42,7 @@ export function SellReturnsListPage() {
   const [applyRcOffset, setApplyRcOffset] = useState(false);
   const [retItems, setRetItems] = useState<ReturnLineDraft[]>([]);
   const [paidAmount, setPaidAmount] = useState('0');
+  const paidManualRef = React.useRef(false);
   const [payMethod, setPayMethod] = useState('cash');
   const [payAccountId, setPayAccountId] = useState('');
   const [notes, setNotes] = useState('');
@@ -115,6 +116,7 @@ export function SellReturnsListPage() {
           setPayMethod('cash');
           setPayAccountId(matchPaymentAccountId(paymentAccounts, 'cash'));
           setRetItems(initItems);
+          paidManualRef.current = false;
           setPaidAmount(Math.max(0, initSub - (rcDisc > 0 ? Math.min(initSub, rcDisc) : 0)).toFixed(2));
           setModalOpen(true);
           setSearchParams({}, { replace: true });
@@ -174,6 +176,17 @@ export function SellReturnsListPage() {
   const totalReturnVal = retItems.reduce((s, x) => s + x.quantity * x.unit_price, 0);
   const rcOffsetAmount = applyRcOffset && parentRcDiscount > 0 ? Math.min(totalReturnVal, parentRcDiscount) : 0;
   const effectiveReturnTotal = Math.max(0, totalReturnVal - rcOffsetAmount);
+
+  // Keep Refund Amount synced to Return Total when line QTY changes (unless manually overridden)
+  useEffect(() => {
+    if (!modalOpen) {
+      paidManualRef.current = false;
+      return;
+    }
+    if (!paidManualRef.current) {
+      setPaidAmount(effectiveReturnTotal.toFixed(2));
+    }
+  }, [modalOpen, effectiveReturnTotal]);
 
   const handleAddSearchProduct = (item: SearchProductItem) => {
     setRetItems((prev) => [
@@ -361,7 +374,10 @@ export function SellReturnsListPage() {
         setRetItems={setRetItems}
         onAddSearchProduct={handleAddSearchProduct}
         paidAmount={paidAmount}
-        setPaidAmount={setPaidAmount}
+        setPaidAmount={(val) => {
+          paidManualRef.current = true;
+          setPaidAmount(val);
+        }}
         payMethod={payMethod}
         setPayMethod={(m) => {
           setPayMethod(m);

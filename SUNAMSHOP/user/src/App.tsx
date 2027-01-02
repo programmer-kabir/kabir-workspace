@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import Pusher from 'pusher-js';
 import {
+  ArrowLeft,
   Bell,
   CreditCard,
   Globe,
@@ -19,11 +20,15 @@ import { LangProvider, useLang } from './lib/i18n';
 import { ToastProvider, useToast } from './lib/toast';
 import { DuesTab } from './pages/DuesTab';
 import { InvestorTab } from './pages/InvestorTab';
+import { extractProductIdFromPath } from './components/store/storeTypes';
 import { LoginPage } from './pages/LoginPage';
 import { OrderTab } from './pages/OrderTab';
 import { OverviewTab } from './pages/OverviewTab';
+import { ProductDetailsPage } from './pages/ProductDetailsPage';
 import { ProfileTab } from './pages/ProfileTab';
+import { PublicLandingPage } from './pages/PublicLandingPage';
 import { PurchasesTab } from './pages/PurchasesTab';
+import { ShopPage } from './pages/ShopPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -41,7 +46,6 @@ function PortalShell() {
     contactId,
     investorId,
     isApprovedInvestor,
-    businessName,
     loading,
     logout,
   } = useAuth();
@@ -183,15 +187,21 @@ function PortalShell() {
   };
 
   const TAB_TO_PATH: Record<string, string> = {
-    overview: '/',
-    order: '/order',
-    purchases: '/purchases',
-    dues: '/dues',
-    investor: '/investor',
-    profile: '/profile',
+    overview: '/dashboard',
+    order: '/dashboard/order',
+    purchases: '/dashboard/purchases',
+    dues: '/dashboard/dues',
+    investor: '/dashboard/investor',
+    profile: '/dashboard/profile',
   };
   const PATH_TO_TAB: Record<string, string> = {
-    '/': 'overview',
+    '/dashboard': 'overview',
+    '/dashboard/overview': 'overview',
+    '/dashboard/order': 'order',
+    '/dashboard/purchases': 'purchases',
+    '/dashboard/dues': 'dues',
+    '/dashboard/investor': 'investor',
+    '/dashboard/profile': 'profile',
     '/overview': 'overview',
     '/order': 'order',
     '/purchases': 'purchases',
@@ -302,7 +312,7 @@ function PortalShell() {
     <div className="flex flex-nowrap items-center gap-1 whitespace-nowrap">
       {showCustomer && (
         <span
-          className={`rounded-full bg-indigo-50 font-semibold text-indigo-700 ring-1 ring-indigo-200/80 whitespace-nowrap ${
+          className={`rounded-full bg-[#106030]/10 font-semibold text-[#106030] ring-1 ring-[#106030]/20 whitespace-nowrap ${
             compact ? 'px-1.5 py-0.5 text-[9.5px]' : 'px-2.5 py-0.5 text-[11px]'
           }`}
         >
@@ -325,26 +335,29 @@ function PortalShell() {
 
   return (
     <div className="ss-canvas flex min-h-screen text-slate-900">
-      {/* Luxury Deep-Obsidian 3D Sticky Desktop Sidebar (Admin DNA) */}
-      <aside className="ss-sidebar-dark hidden w-64 shrink-0 flex-col border-r border-white/10 text-slate-200 lg:sticky lg:top-0 lg:flex lg:h-screen">
-        <div className="flex items-center gap-3 border-b border-white/10 px-5 py-5">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-white/95 p-1.5 shadow-[0_8px_20px_-6px_rgba(99,102,241,0.55)]">
-            <img src="/favicon.png" alt="SunamShop" className="h-full w-full object-contain" />
-          </div>
-          <div className="min-w-0">
-            <div className="truncate text-sm font-extrabold tracking-tight text-white">
-              {businessName}
-            </div>
-            <div className="text-[10.5px] font-semibold tracking-wide text-indigo-300/90">
-              Customer & Investor Hub
-            </div>
-          </div>
+      {/* Ultra-clean Crisp White Sticky Desktop Sidebar */}
+      <aside className="ss-sidebar-dark hidden w-64 shrink-0 flex-col border-r border-[#E5EBE7] text-[#18201C] lg:sticky lg:top-0 lg:flex lg:h-screen">
+        <div className="border-b border-[#E5EBE7] px-5 py-4 space-y-3">
+          <a
+            href="/"
+            title="Go to SunamShop Storefront"
+            className="flex items-center justify-center py-1 hover:opacity-90 transition"
+          >
+            <img src="/favicon.png" alt="SunamShop" className="h-10 w-auto object-contain" />
+          </a>
+          <a
+            href="/"
+            className="flex items-center justify-center gap-1.5 rounded-xl border border-[#106030]/20 bg-[#F2F6F3] px-3 py-2 text-[11.5px] font-bold text-[#106030] hover:bg-[#106030] hover:text-white transition"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>{lang === 'bn' ? 'মূল শপে ফিরে যান' : 'Back to Store'}</span>
+          </a>
         </div>
 
-        <div className="px-4 pt-5 pb-2 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400/80">
+        <div className="px-5 pt-5 pb-2 text-[10px] font-extrabold uppercase tracking-[0.18em] text-[#8A9790]">
           Navigation
         </div>
-        <nav className="flex-1 space-y-1.5 overflow-y-auto px-3">
+        <nav className="flex-1 space-y-1 overflow-y-auto px-3">
           {desktopTabs.map((tab) => {
             const Icon = tab.icon;
             const active = currentTab === tab.id;
@@ -353,54 +366,54 @@ function PortalShell() {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`group flex w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-[13px] font-semibold transition-all duration-150 ${
+                className={`group flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-[13px] font-semibold transition-all duration-150 cursor-pointer ${
                   active
                     ? 'ss-nav-active text-white'
-                    : 'text-slate-300 hover:bg-white/8 hover:text-white'
+                    : 'text-[#3F4B44] hover:bg-[#F2F6F3] hover:text-[#106030]'
                 }`}
               >
                 <span
-                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-xl transition ${
+                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition ${
                     active
                       ? 'bg-white/20 text-white'
-                      : 'bg-white/5 text-slate-400 group-hover:bg-white/10 group-hover:text-indigo-200'
+                      : 'bg-[#F4F6F5] text-[#5E6B64] group-hover:bg-white group-hover:text-[#106030]'
                   }`}
                 >
                   <Icon className="h-4 w-4" />
                 </span>
                 <span>{tab.label}</span>
                 {tab.id === 'dues' && hasDue && (
-                  <span className="ml-auto h-2 w-2 rounded-full bg-rose-400 ring-2 ring-white/50 shadow-[0_0_8px_rgba(251,113,133,0.95)]" />
+                  <span className="ml-auto h-2 w-2 rounded-full bg-rose-500 ring-2 ring-white shadow-xs" />
                 )}
                 {active && !(tab.id === 'dues' && hasDue) && (
-                  <span className="ml-auto h-1.5 w-1.5 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.9)]" />
+                  <span className="ml-auto h-1.5 w-1.5 rounded-full bg-[#F89810]" />
                 )}
               </button>
             );
           })}
         </nav>
 
-        <div className="border-t border-white/10 p-3.5">
-          <div className="mb-2.5 flex items-center gap-3 rounded-2xl border border-white/10 bg-white/6 p-2.5 backdrop-blur-md">
+        <div className="border-t border-[#E5EBE7] p-3.5 bg-[#FAFBFB]">
+          <div className="mb-2.5 flex items-center gap-3 rounded-2xl border border-[#E5EBE7] bg-white p-2.5 shadow-2xs">
             <UserAvatar
               photoName={user.profile_photo}
               initials={initials}
               name={user.first_name}
               className="h-9 w-9 rounded-xl"
-              fallbackClassName="bg-gradient-to-br from-indigo-500 to-blue-600 text-white shadow-md"
+              fallbackClassName="bg-gradient-to-br from-[#106030] to-[#2E9A46] text-white shadow-xs"
             />
             <div className="min-w-0 flex-1">
-              <div className="truncate text-xs font-bold text-white">
+              <div className="truncate text-xs font-extrabold text-[#18201C]">
                 {user.first_name} {user.last_name ?? ''}
               </div>
               <div className="mt-1 flex items-center gap-1">
                 {showCustomer && (
-                  <span className="rounded-full bg-indigo-500/25 px-1.5 py-0.5 text-[9.5px] font-bold text-indigo-200 ring-1 ring-indigo-400/30">
+                  <span className="rounded-full bg-[#106030]/10 px-1.5 py-0.5 text-[9.5px] font-bold text-[#106030] ring-1 ring-[#106030]/20">
                     {t('customerBadge')}
                   </span>
                 )}
                 {showInvestor && (
-                  <span className="rounded-full bg-emerald-500/25 px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-200 ring-1 ring-emerald-400/30">
+                  <span className="rounded-full bg-[#F89810]/15 px-1.5 py-0.5 text-[9.5px] font-bold text-[#B46906] ring-1 ring-[#F89810]/30">
                     {isApprovedInvestor ? '★' : ''} {t('investorRoleBadge')}
                   </span>
                 )}
@@ -411,7 +424,7 @@ function PortalShell() {
           <button
             type="button"
             onClick={logout}
-            className="flex w-full items-center justify-center gap-2 rounded-2xl border border-white/12 bg-white/6 px-3 py-2.5 text-xs font-bold text-slate-200 transition hover:border-rose-400/40 hover:bg-rose-500/18 hover:text-rose-200"
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#E5EBE7] bg-white px-3 py-2 text-xs font-bold text-[#5E6B64] transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
           >
             <LogOut className="h-3.5 w-3.5" />
             {t('logout')}
@@ -669,13 +682,73 @@ function PortalShell() {
   );
 }
 
+function RootRouter() {
+  const { user, loading } = useAuth();
+  const [pathname, setPathname] = useState(() =>
+    typeof window !== 'undefined' ? window.location.pathname.replace(/\/+$/, '') || '/' : '/'
+  );
+
+  const navigate = (path: string) => {
+    const clean = path.replace(/\/+$/, '') || '/';
+    if (window.location.pathname !== clean) {
+      window.history.pushState(null, '', clean);
+    }
+    setPathname(clean);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    const onPop = () => setPathname(window.location.pathname.replace(/\/+$/, '') || '/');
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  useEffect(() => {
+    if (!loading && user && (pathname === '/login' || pathname === '/register')) {
+      window.history.replaceState(null, '', '/dashboard');
+      setPathname('/dashboard');
+    }
+  }, [loading, user, pathname]);
+
+  // Public storefront on "/" — NO login required!
+  if (pathname === '/') {
+    return <PublicLandingPage onNavigate={navigate} />;
+  }
+
+  // Dedicated full-width catalog on "/shop" — NO login required!
+  if (pathname === '/shop') {
+    return <ShopPage onNavigate={navigate} />;
+  }
+
+  // Public Single Product Details page: /product/:slug-:id or /product/:id
+  const matchedProdId = extractProductIdFromPath(pathname);
+  if (matchedProdId !== null) {
+    return <ProductDetailsPage productId={matchedProdId} onNavigate={navigate} />;
+  }
+
+  // Dedicated Login / Register page
+  if (pathname === '/login' || pathname === '/register') {
+    if (loading) {
+      return (
+        <div className="flex min-h-screen items-center justify-center bg-slate-50">
+          <div className="h-5 w-5 animate-spin rounded-full border-2 border-slate-300 border-t-slate-900" />
+        </div>
+      );
+    }
+    return user ? <PortalShell /> : <LoginPage />;
+  }
+
+  // Everything else (/dashboard, /dashboard/*, /order, /purchases, etc.) requires login
+  return <PortalShell />;
+}
+
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <LangProvider>
         <ToastProvider>
           <AuthProvider>
-            <PortalShell />
+            <RootRouter />
           </AuthProvider>
         </ToastProvider>
       </LangProvider>

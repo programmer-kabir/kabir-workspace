@@ -392,24 +392,31 @@ final class InvestorService
             throw new RuntimeException('Image dimensions must be between 50x50 and 8000x8000 pixels.');
         }
 
-        $image = match ($mime) {
-            'image/jpeg' => @imagecreatefromjpeg($tmpPath),
-            'image/png'  => @imagecreatefrompng($tmpPath),
-            'image/webp' => @imagecreatefromwebp($tmpPath),
-        };
-
-        if (!$image) {
-            throw new RuntimeException('Failed to decode image.');
-        }
-
         if (!is_dir($destDir) && !mkdir($destDir, 0750, true) && !is_dir($destDir)) {
-            imagedestroy($image);
             throw new RuntimeException('Unable to prepare storage directory.');
         }
 
         $ext = $allowed[$mime];
         $filename = bin2hex(random_bytes(16)) . '.' . $ext;
         $targetPath = rtrim($destDir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . $filename;
+
+        $gdFn = match ($mime) {
+            'image/jpeg' => 'imagecreatefromjpeg',
+            'image/png'  => 'imagecreatefrompng',
+            'image/webp' => 'imagecreatefromwebp',
+        };
+        if (!function_exists($gdFn)) {
+            if (!move_uploaded_file($tmpPath, $targetPath) || !is_file($targetPath)) {
+                throw new RuntimeException('Failed to store uploaded image.');
+            }
+            @chmod($targetPath, 0640);
+            return $filename;
+        }
+
+        $image = @$gdFn($tmpPath);
+        if (!$image) {
+            throw new RuntimeException('Failed to decode image.');
+        }
 
         $saved = false;
         if ($mime === 'image/jpeg') {
@@ -763,9 +770,28 @@ final class InvestorService
         return (new QRCode($options))->render($data);
     }
 
+    public static function generateQrSvgBinary(string $data, int $scale = 6): string
+    {
+        self::ensureComposerLoaded();
+        $options = new QROptions([
+            'outputType'    => QROutputInterface::MARKUP_SVG,
+            'outputBase64'  => false,
+            'eccLevel'      => EccLevel::M,
+            'scale'         => $scale,
+            'quietzoneSize' => 2,
+            'svgUseCss'     => false,
+        ]);
+
+        return (new QRCode($options))->render($data);
+    }
+
     public static function generateQrDataUri(string $data, int $scale = 6): string
     {
-        return 'data:image/png;base64,' . base64_encode(self::generateQrPngBinary($data, $scale));
+        if (extension_loaded('gd')) {
+            return 'data:image/png;base64,' . base64_encode(self::generateQrPngBinary($data, $scale));
+        }
+
+        return 'data:image/svg+xml;base64,' . base64_encode(self::generateQrSvgBinary($data, $scale));
     }
 
     public static function resolveBengaliFontFiles(): array
@@ -966,6 +992,45 @@ final class InvestorService
         imagedestroy($card);
 
         return $pngBytes;
+    }
+
+    public static function renderMembershipCardSvg(array $investor, string $verifyUrl): string
+    {
+        $slotCode    = e((string) ($investor['slot_code'] ?? ''));
+        $displayName = e(mb_strimwidth((string) ($investor['full_name'] ?? ''), 0, 32, '...'));
+        $perSlotVal  = (float) ($investor['setting_per_slot_amount'] ?? $investor['paid_amount'] ?? 20000);
+        $shareText   = e('BDT ' . number_format($perSlotVal, 0) . '  •  Phase 1 (80:20) / Phase 2 (60:40)');
+        $phoneText   = e((string) ($investor['phone'] ?? '') . '  •  VERIFIED & ACTIVE');
+        $qrUri       = 'data:image/svg+xml;base64,' . base64_encode(self::generateQrSvgBinary($verifyUrl, 8));
+
+        return <<<SVG
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="600" viewBox="0 0 1000 600">
+  <rect width="1000" height="600" fill="#062e24"/>
+  <rect width="1000" height="125" fill="#0a4837"/>
+  <rect y="122" width="1000" height="5" fill="#f5c451"/>
+  <text x="48" y="60" fill="#ffffff" font-family="Hind Siliguri, Arial, sans-serif" font-size="34" font-weight="700">SUNAMSHOP.COM</text>
+  <text x="48" y="96" fill="#f5c451" font-family="Hind Siliguri, Arial, sans-serif" font-size="18">SUPPLYLINK BANGLADESH LTD.  |  FOUNDER INVESTOR CARD</text>
+  <text x="952" y="72" text-anchor="end" fill="#34d399" font-family="Hind Siliguri, Arial, sans-serif" font-size="24" font-weight="700">VERIFIED INVESTOR</text>
+
+  <text x="48" y="185" fill="#b4d2c6" font-family="Hind Siliguri, Arial, sans-serif" font-size="17">FOUNDER SLOT ID</text>
+  <text x="48" y="236" fill="#f5c451" font-family="Hind Siliguri, Arial, sans-serif" font-size="44" font-weight="700">{$slotCode}</text>
+
+  <text x="48" y="290" fill="#b4d2c6" font-family="Hind Siliguri, Arial, sans-serif" font-size="17">INVESTOR NAME</text>
+  <text x="48" y="332" fill="#ffffff" font-family="Hind Siliguri, Arial, sans-serif" font-size="29" font-weight="700">{$displayName}</text>
+
+  <text x="48" y="384" fill="#b4d2c6" font-family="Hind Siliguri, Arial, sans-serif" font-size="17">INVESTMENT &amp; PROFIT SHARE</text>
+  <text x="48" y="420" fill="#ffffff" font-family="Hind Siliguri, Arial, sans-serif" font-size="22" font-weight="700">{$shareText}</text>
+
+  <text x="48" y="472" fill="#b4d2c6" font-family="Hind Siliguri, Arial, sans-serif" font-size="17">MOBILE &amp; STATUS</text>
+  <text x="48" y="508" fill="#34d399" font-family="Hind Siliguri, Arial, sans-serif" font-size="21" font-weight="700">{$phoneText}</text>
+
+  <text x="48" y="562" fill="#b4d2c6" font-family="Hind Siliguri, Arial, sans-serif" font-size="15">Scan QR code at Sunamshop.com counter to verify founder investor membership.</text>
+
+  <rect x="670" y="160" width="295" height="335" rx="14" fill="#ffffff"/>
+  <image x="685" y="175" width="265" height="265" href="{$qrUri}"/>
+  <text x="817" y="476" text-anchor="middle" fill="#0f172a" font-family="Hind Siliguri, Arial, sans-serif" font-size="17" font-weight="700">SCAN TO VERIFY</text>
+</svg>
+SVG;
     }
 
     public static function verifyMembershipToken(PDO $pdo, string $code, string $hash): ?array
